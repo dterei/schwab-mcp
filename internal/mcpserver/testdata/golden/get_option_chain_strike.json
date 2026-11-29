@@ -1,0 +1,111 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [],
+  "next_cursor": null,
+  "complete": true,
+  "cut": [],
+  "symbol": "AAPL",
+  "underlying_price": 234.70,
+  "is_index": false,
+  "delayed": false,
+  "from": "2026-11-13",
+  "to": "2026-12-31",
+  "contract_type": "put",
+  "strike_count": null,
+  "strike": 260.00,
+  "expirations": [
+    {
+      "date": "2026-12-18",
+      "days": 35,
+      "root": "AAPL",
+      "kind": "monthly",
+      "strikes": [
+        {
+          "strike": 260.00,
+          "call": null,
+          "put": {
+            "symbol": "AAPL  261218P00260000",
+            "bid": null,
+            "ask": null,
+            "last": null,
+            "mark": null,
+            "volume": 0,
+            "open_interest": 0,
+            "iv": null,
+            "delta": null,
+            "gamma": null,
+            "theta": null,
+            "vega": null,
+            "itm": true,
+            "detail": {
+              "description": "AAPL 12/18/2026 260.00 P",
+              "bid_size": 0,
+              "ask_size": 0,
+              "last_size": 0,
+              "open": null,
+              "high": null,
+              "low": null,
+              "close": null,
+              "change": null,
+              "change_pct": null,
+              "mark_change": null,
+              "mark_change_pct": null,
+              "rho": null,
+              "theoretical_value": null,
+              "intrinsic_value": 25.30,
+              "time_value": null,
+              "break_even": null,
+              "high_52_weeks": null,
+              "low_52_weeks": null,
+              "quote_time": null,
+              "trade_time": null,
+              "penny_pilot": true,
+              "mini": false
+            }
+          }
+        }
+      ],
+      "detail": {
+        "settlement": "PM",
+        "exercise": "american",
+        "last_trading_day": null,
+        "multiplier": 100,
+        "deliverable": "100 AAPL",
+        "non_standard": false
+      }
+    }
+  ],
+  "detail": {
+    "interest_rate": 3.882,
+    "dividend_yield": 0.44,
+    "contracts": 1,
+    "asset_type": "EQUITY",
+    "sub_type": "COE",
+    "underlying": {
+      "description": "Apple Inc",
+      "exchange": "NASDAQ",
+      "bid": 234.60,
+      "ask": 234.75,
+      "last": 234.70,
+      "mark": 234.70,
+      "bid_size": 120,
+      "ask_size": 200,
+      "change": 1.89,
+      "change_pct": 0.81,
+      "open": 232.95,
+      "high": 235.42,
+      "low": 231.90,
+      "close": 232.81,
+      "volume": 41876226,
+      "high_52_weeks": 260.10,
+      "low_52_weeks": 169.21,
+      "quote_time": "2026-11-13T16:19:59.917-05:00",
+      "trade_time": "2026-11-13T16:19:54.834-05:00",
+      "delayed": false,
+      "mark_change": 1.89,
+      "mark_change_pct": 0.81
+    },
+    "problems": []
+  }
+}

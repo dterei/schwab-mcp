@@ -1,0 +1,1022 @@
+{
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string"
+    },
+    "as_of": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "next_cursor": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "cut": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "shown": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "shown",
+          "total"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "symbol": {
+      "type": "string"
+    },
+    "underlying_price": {
+      "type": [
+        "null",
+        "number"
+      ]
+    },
+    "is_index": {
+      "type": "boolean"
+    },
+    "delayed": {
+      "type": "boolean"
+    },
+    "from": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string"
+    },
+    "contract_type": {
+      "type": "string"
+    },
+    "strike_count": {
+      "type": [
+        "null",
+        "integer"
+      ]
+    },
+    "strike": {
+      "type": [
+        "null",
+        "number"
+      ]
+    },
+    "expirations": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "days": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "root": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "strikes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "strike": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "call": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "symbol": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "bid": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "ask": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "last": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "mark": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "volume": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "open_interest": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "iv": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "delta": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "gamma": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "theta": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "vega": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "itm": {
+                      "type": [
+                        "null",
+                        "boolean"
+                      ]
+                    },
+                    "detail": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "description": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        },
+                        "bid_size": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "ask_size": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "last_size": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "open": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "high": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "low": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "close": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "change": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "change_pct": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "mark_change": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "mark_change_pct": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "rho": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "theoretical_value": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "intrinsic_value": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "time_value": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "break_even": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "high_52_weeks": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "low_52_weeks": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "quote_time": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        },
+                        "trade_time": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        },
+                        "penny_pilot": {
+                          "type": [
+                            "null",
+                            "boolean"
+                          ]
+                        },
+                        "mini": {
+                          "type": [
+                            "null",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "description",
+                        "bid_size",
+                        "ask_size",
+                        "last_size",
+                        "open",
+                        "high",
+                        "low",
+                        "close",
+                        "change",
+                        "change_pct",
+                        "mark_change",
+                        "mark_change_pct",
+                        "rho",
+                        "theoretical_value",
+                        "intrinsic_value",
+                        "time_value",
+                        "break_even",
+                        "high_52_weeks",
+                        "low_52_weeks",
+                        "quote_time",
+                        "trade_time",
+                        "penny_pilot",
+                        "mini"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "symbol",
+                    "bid",
+                    "ask",
+                    "last",
+                    "mark",
+                    "volume",
+                    "open_interest",
+                    "iv",
+                    "delta",
+                    "gamma",
+                    "theta",
+                    "vega",
+                    "itm"
+                  ],
+                  "additionalProperties": false
+                },
+                "put": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "symbol": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "bid": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "ask": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "last": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "mark": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "volume": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "open_interest": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "iv": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "delta": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "gamma": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "theta": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "vega": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "itm": {
+                      "type": [
+                        "null",
+                        "boolean"
+                      ]
+                    },
+                    "detail": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "description": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        },
+                        "bid_size": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "ask_size": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "last_size": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "open": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "high": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "low": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "close": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "change": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "change_pct": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "mark_change": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "mark_change_pct": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "rho": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "theoretical_value": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "intrinsic_value": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "time_value": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "break_even": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "high_52_weeks": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "low_52_weeks": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "quote_time": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        },
+                        "trade_time": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        },
+                        "penny_pilot": {
+                          "type": [
+                            "null",
+                            "boolean"
+                          ]
+                        },
+                        "mini": {
+                          "type": [
+                            "null",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "description",
+                        "bid_size",
+                        "ask_size",
+                        "last_size",
+                        "open",
+                        "high",
+                        "low",
+                        "close",
+                        "change",
+                        "change_pct",
+                        "mark_change",
+                        "mark_change_pct",
+                        "rho",
+                        "theoretical_value",
+                        "intrinsic_value",
+                        "time_value",
+                        "break_even",
+                        "high_52_weeks",
+                        "low_52_weeks",
+                        "quote_time",
+                        "trade_time",
+                        "penny_pilot",
+                        "mini"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "symbol",
+                    "bid",
+                    "ask",
+                    "last",
+                    "mark",
+                    "volume",
+                    "open_interest",
+                    "iv",
+                    "delta",
+                    "gamma",
+                    "theta",
+                    "vega",
+                    "itm"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "strike",
+                "call",
+                "put"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "detail": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "settlement": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "exercise": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "last_trading_day": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "multiplier": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "deliverable": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "non_standard": {
+                "type": [
+                  "null",
+                  "boolean"
+                ]
+              }
+            },
+            "required": [
+              "settlement",
+              "exercise",
+              "last_trading_day",
+              "multiplier",
+              "deliverable",
+              "non_standard"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "date",
+          "days",
+          "root",
+          "kind",
+          "strikes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "detail": {
+      "type": [
+        "null",
+        "object"
+      ],
+      "properties": {
+        "interest_rate": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "dividend_yield": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "contracts": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "asset_type": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "sub_type": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "underlying": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "description": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "exchange": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "bid": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "ask": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "last": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "mark": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "bid_size": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "ask_size": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "change": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "change_pct": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "open": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "high": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "low": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "close": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "volume": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "high_52_weeks": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "low_52_weeks": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "quote_time": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "trade_time": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "delayed": {
+              "type": "boolean"
+            },
+            "mark_change": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "mark_change_pct": {
+              "type": [
+                "null",
+                "number"
+              ]
+            }
+          },
+          "required": [
+            "description",
+            "exchange",
+            "bid",
+            "ask",
+            "last",
+            "mark",
+            "bid_size",
+            "ask_size",
+            "change",
+            "change_pct",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            "high_52_weeks",
+            "low_52_weeks",
+            "quote_time",
+            "trade_time",
+            "delayed",
+            "mark_change",
+            "mark_change_pct"
+          ],
+          "additionalProperties": false
+        },
+        "problems": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "what": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "what"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "interest_rate",
+        "dividend_yield",
+        "contracts",
+        "asset_type",
+        "sub_type",
+        "underlying",
+        "problems"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "source",
+    "as_of",
+    "warnings",
+    "next_cursor",
+    "complete",
+    "cut",
+    "symbol",
+    "underlying_price",
+    "is_index",
+    "delayed",
+    "from",
+    "to",
+    "contract_type",
+    "strike_count",
+    "strike",
+    "expirations"
+  ],
+  "additionalProperties": false
+}

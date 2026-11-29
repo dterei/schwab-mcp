@@ -371,8 +371,8 @@ The data your return calculators need, kept complete and current.
 ### M3. MCP server, read-only
 
 The server serves accounts, balances, positions, transactions, orders,
-quotes and price history today (see [the MCP server](mcp.md)); the rest of
-market data comes next.
+quotes, price history, option chains and expirations today (see [the MCP
+server](mcp.md)); the rest of market data comes next.
 
 - [x] `cmd/schwab-mcp` on the official Go MCP SDK, stdio transport first:
       over stdio every MCP protocol version works, including the elicitation
@@ -383,8 +383,11 @@ market data comes next.
       endpoints, with fixtures modeled on captured orders
 - [x] Typed models and fake-server endpoints for quotes and price
       history, with fixtures modeled on captured answers
+- [x] Typed models and fake-server endpoints for option chains and
+      expirations, with fixtures modeled on captured answers: a chain's
+      maps, keyed by expiration and strike, read in order into lists
 - [ ] Typed models and fake-server endpoints for the rest of market data:
-      option chains and expirations, instruments, market hours, movers
+      instruments, market hours, movers
 - [x] The read-only tools for accounts, balances, positions and
       transactions: `auth_status`, `list_accounts`, `get_balances`,
       `get_positions`, `get_transactions` and `get_transaction`, each with
@@ -396,6 +399,10 @@ market data comes next.
 - [x] The read-only tools for quotes and price history, `get_quotes` and
       `get_price_history`, and the error `market_data_not_enabled` for an
       app without the Market Data product
+- [x] The read-only tools for option chains and expirations,
+      `get_option_chain`, always bounded by a strike count or one strike
+      and a window of dates, and paged by expiration, and
+      `get_option_expirations`
 - [ ] The read-only tools for the rest of market data in the
       [tool catalog](#mcp-tool-catalog), with
       input and output schemas, structured results and `readOnlyHint`. The
@@ -407,9 +414,9 @@ market data comes next.
       `Problems` carried along. Build output types around a record with a
       named field, never by embedding it, since its UnmarshalJSON would come
       along
-- [ ] Compact results by default with a `detail` option; pagination for
-      transactions; option chains always bounded. Done but for option
-      chains: answers stop at about 20,000 bytes a page and 24,000 in all
+- [x] Compact results by default with a `detail` option; pagination for
+      transactions; option chains always bounded: answers stop at about
+      20,000 bytes a page and 24,000 in all
 - [x] Account numbers masked everywhere a tool or resource returns data,
       Schwab's JSON included: inside each handler, before the result is
       returned, since the SDK checks results and quotes a failing value in
@@ -597,7 +604,7 @@ used where it is better than the API.
 | `get_orders`, `get_order` | Orders by status and date, or one order | orders | M3 |
 | `get_quotes` | Quotes and fundamentals for up to 500 symbols | quotes | M3 |
 | `get_price_history` | Candles for a symbol and period | pricehistory | M3 |
-| `get_option_chain`, `get_option_expirations` | Option chains with filters, expiration dates | chains, expirationchain | M3 |
+| `get_option_chain`, `get_option_expirations` | Option chains by expiration and strike, always bounded by a strike count or one strike and a window of dates, and paged; expiration dates | chains, expirationchain | M3 |
 | `search_instruments` | Symbol or description search, fundamentals, CUSIP lookup | instruments | M3 |
 | `get_market_hours`, `get_movers` | Market hours by date, top movers by index | markets, movers | M3 |
 | `auth_status` | Whether you are logged in and when the login expires | none | M3 |

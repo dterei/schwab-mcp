@@ -1,0 +1,84 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [],
+  "cut": [],
+  "symbol": "AAPL",
+  "from": "2026-12-01",
+  "to": "2027-03-31",
+  "roots": [
+    "AAPL"
+  ],
+  "expirations": [
+    {
+      "date": "2026-12-04",
+      "days": 21,
+      "kind": "weekly",
+      "settlement": "PM",
+      "roots": [
+        "AAPL"
+      ],
+      "standard": true
+    },
+    {
+      "date": "2026-12-11",
+      "days": 28,
+      "kind": "weekly",
+      "settlement": "PM",
+      "roots": [
+        "AAPL"
+      ],
+      "standard": true
+    },
+    {
+      "date": "2026-12-18",
+      "days": 35,
+      "kind": "monthly",
+      "settlement": "PM",
+      "roots": [
+        "AAPL"
+      ],
+      "standard": true
+    },
+    {
+      "date": "2026-12-31",
+      "days": 48,
+      "kind": "quarterly",
+      "settlement": "PM",
+      "roots": [
+        "AAPL"
+      ],
+      "standard": true
+    },
+    {
+      "date": "2027-01-15",
+      "days": 63,
+      "kind": "monthly",
+      "settlement": "PM",
+      "roots": [
+        "AAPL"
+      ],
+      "standard": true
+    },
+    {
+      "date": "2027-02-19",
+      "days": 98,
+      "kind": "monthly",
+      "settlement": "PM",
+      "roots": [
+        "AAPL"
+      ],
+      "standard": true
+    },
+    {
+      "date": "2027-03-19",
+      "days": 126,
+      "kind": "monthly",
+      "settlement": "PM",
+      "roots": [
+        "AAPL"
+      ],
+      "standard": true
+    }
+  ]
+}

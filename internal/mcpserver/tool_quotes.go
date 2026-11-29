@@ -27,6 +27,8 @@ import (
 func (s *Server) registerMarket() {
 	addTool(s, getQuotesDef, getQuotes)
 	addTool(s, getPriceHistoryDef, getPriceHistory)
+	addTool(s, getOptionChainDef, getOptionChain)
+	addTool(s, getOptionExpirationsDef, getOptionExpirations)
 }
 
 // quoteSymbolMax is the longest symbol that get_quotes takes: an OCC

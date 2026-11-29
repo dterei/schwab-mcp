@@ -1,0 +1,60 @@
+{
+  "type": "object",
+  "properties": {
+    "symbol": {
+      "type": "string",
+      "description": "The underlying, in any case: a stock's or fund's symbol, an index's with its $ ($SPX), a share class with a slash (BRK/B, or BRK.B, which is sent so). Not an option's symbol.",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "contract_type": {
+      "type": "string",
+      "description": "call, put or all (the default).",
+      "enum": [
+        "call",
+        "put",
+        "all"
+      ]
+    },
+    "strike_count": {
+      "type": "integer",
+      "description": "The strikes of each expiration, about half below the underlying's price and half above, 1 to 40, 12 with detail full; 10 when left out. Not with strike.",
+      "minimum": 1,
+      "maximum": 40
+    },
+    "strike": {
+      "type": "number",
+      "description": "One strike, exactly as Schwab lists it (272.5, not 272); the expirations without it are left out. Not with strike_count.",
+      "minimum": 0.001,
+      "maximum": 10000000
+    },
+    "from": {
+      "type": "string",
+      "description": "The first expiration date, a New York date, YYYY-MM-DD, not before today; today when left out.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "to": {
+      "type": "string",
+      "description": "The last expiration date, included; 30 days after from when left out. from to to spans at most 1550 / strike_count days (155 at 10, 38 at 40), or 1100 with strike.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "detail": {
+      "type": "string",
+      "description": "compact (the default) or full, which adds each contract's sizes, the day's open, high, low and previous close, change, rho, theoretical, intrinsic and time value, break-even, times and description; each expiration's settlement, exercise style, last trading day, multiplier and deliverable; and the underlying's quote.",
+      "enum": [
+        "compact",
+        "full"
+      ]
+    },
+    "cursor": {
+      "type": "string",
+      "description": "next_cursor from the previous page, with the same other arguments.",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "required": [
+    "symbol"
+  ],
+  "additionalProperties": false
+}
