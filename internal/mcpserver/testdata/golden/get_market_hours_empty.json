@@ -1,0 +1,70 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [],
+  "next_cursor": null,
+  "complete": true,
+  "cut": [],
+  "markets": [
+    "equity",
+    "option"
+  ],
+  "from": "2026-11-14",
+  "to": "2026-11-15",
+  "days": [
+    {
+      "date": "2026-11-14",
+      "nyse": {
+        "open": false,
+        "close": null
+      },
+      "products": [
+        {
+          "market": "equity",
+          "product": "equity",
+          "has_session": false,
+          "now": null,
+          "pre_market": [],
+          "regular": [],
+          "post_market": []
+        },
+        {
+          "market": "option",
+          "product": "option",
+          "has_session": false,
+          "now": null,
+          "pre_market": [],
+          "regular": [],
+          "post_market": []
+        }
+      ]
+    },
+    {
+      "date": "2026-11-15",
+      "nyse": {
+        "open": false,
+        "close": null
+      },
+      "products": [
+        {
+          "market": "equity",
+          "product": "equity",
+          "has_session": false,
+          "now": null,
+          "pre_market": [],
+          "regular": [],
+          "post_market": []
+        },
+        {
+          "market": "option",
+          "product": "option",
+          "has_session": false,
+          "now": null,
+          "pre_market": [],
+          "regular": [],
+          "post_market": []
+        }
+      ]
+    }
+  ]
+}

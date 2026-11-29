@@ -371,8 +371,9 @@ The data your return calculators need, kept complete and current.
 ### M3. MCP server, read-only
 
 The server serves accounts, balances, positions, transactions, orders,
-quotes, price history, option chains and expirations, and instruments
-today (see [the MCP server](mcp.md)); the rest of market data comes next.
+quotes, price history, option chains and expirations, instruments, market
+hours and movers today (see [the MCP server](mcp.md)); `sync_history`
+comes once `schwabtx sync` exists.
 
 - [x] `cmd/schwab-mcp` on the official Go MCP SDK, stdio transport first:
       over stdio every MCP protocol version works, including the elicitation
@@ -390,8 +391,10 @@ today (see [the MCP server](mcp.md)); the rest of market data comes next.
       pattern, description or CUSIP, with their fundamentals, with
       fixtures modeled on captured answers: the instruments' days read by
       hand
-- [ ] Typed models and fake-server endpoints for the rest of market data:
-      market hours, movers
+- [x] Typed models and fake-server endpoints for market hours and
+      movers, with fixtures modeled on captured answers: hours read two
+      objects deep, by market and product, their sessions' ends read by
+      hand, and the fake's hours made up from the NYSE's calendar
 - [x] The read-only tools for accounts, balances, positions and
       transactions: `auth_status`, `list_accounts`, `get_balances`,
       `get_positions`, `get_transactions` and `get_transaction`, each with
@@ -412,7 +415,11 @@ today (see [the MCP server](mcp.md)); the rest of market data comes next.
       expression or a word, its matches sorted and paged; or by CUSIP; no
       pattern or CUSIP that holds an account number the server knows is
       sent
-- [ ] The read-only tools for the rest of market data in the
+- [x] The read-only tools for market hours and movers,
+      `get_market_hours`, paged by date beside the NYSE calendar's
+      sessions, with a warning where Schwab's calendar differs, and
+      `get_movers`, sorted by the sort asked though Schwab ranks by volume
+- [x] The read-only tools for the rest of market data in the
       [tool catalog](#mcp-tool-catalog), with
       input and output schemas, structured results and `readOnlyHint`. The
       SDK checks every result against its tool's output schema, and the

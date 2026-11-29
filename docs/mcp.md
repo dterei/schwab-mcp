@@ -19,7 +19,7 @@ resources and the prompt, the errors and warnings that answers carry, what
 reaches the model, the limits, and what to do when something fails. The
 command's flags, config file, exit codes and logs are in its
 [README](../cmd/schwab-mcp/README.md). The market data tools need the
-Market Data product on the Schwab app; the rest of market data comes
+Market Data product on the Schwab app; updating the local history comes
 later (see [Later](#later)).
 
 ## Set up
@@ -168,6 +168,8 @@ its next call, with no restart.
 | `get_option_chain` | One underlying's options, by expiration date and root, then strike: each row a call and a put with bid, ask, last, mark, volume, open interest, implied volatility, delta, gamma, theta, vega and whether it is in the money, and each expiration's days and kind. Always bounded: `strike_count` strikes about the price, 10 unless asked, or one `strike`, over expirations from `from` to `to`, today and the next 30 days unless asked. `detail: "full"` adds sizes, the day's range, changes, rho, model, intrinsic and time values, break-even, times, each expiration's terms and the underlying's quote. | "What do AAPL's calls for next month cost?" |
 | `get_option_expirations` | The expiration dates of one underlying's options, soonest first, from today unless asked: each date's days to expiration, kind (monthly, weekly, quarterly or end of month), settlement (PM or AM), option roots and whether the series is standard. | "When do SPX options expire this month?" |
 | `search_instruments` | Instruments in Schwab's reference data, each with its symbol, name, asset type (`ETF` for a fund that trades), exchange and CUSIP: by up to 50 exact symbols, with `fundamentals` adding each one's P/E, EPS, dividends and their dates, market cap, shares, beta, 52-week range and average volumes; by a regular expression over symbols, names or either, or a word of the name; or by a CUSIP. `detail: "full"` adds the ratios, margins, returns and debt of the fundamentals, and each row's problems. | "What is AAPL's dividend yield and when is its next ex-date?" |
+| `get_market_hours` | Schwab's trading hours by New York date, from 7 days back to a year ahead, today unless asked: for each market and product (equity's `EQ`; option's `EQO`, stock and ETF options, and `IND`, index options; bond, future, forex), whether it has a session that date and its pre-market, regular and post-market intervals, and for today which session is on now, beside the NYSE calendar's session. `detail: "full"` adds Schwab's product name and type. | "Is the market open on the day after Thanksgiving, and until when?" |
+| `get_movers` | The top movers of an index (`$DJI`, `$COMPX`, `$SPX`), an exchange (`NYSE`, `NASDAQ`, `OTCBB`) or all of a kind, at most ten: each one's symbol, name, last price, change and change in percent from the previous close, volume, trades and share of the index's volume, an option's contract, and the index's total volume. `sort` orders them by volume, trades or change. | "Which Dow stocks are trading the most today?" |
 
 `get_transactions` reads each account from the local history when the
 history holds every asked day of it whole, and else from Schwab, but never
@@ -201,10 +203,10 @@ needs `account` when the login shares several accounts: each order of
 order type and status means.
 
 `get_quotes`, `get_price_history`, `get_option_chain`,
-`get_option_expirations` and `search_instruments` read Schwab's Market
-Data API, which an app has only once Schwab approves its Market Data
-Production product; without it every call answers
-`market_data_not_enabled`.
+`get_option_expirations`, `search_instruments`, `get_market_hours` and
+`get_movers` read Schwab's Market Data API, which an app has only once
+Schwab approves its Market Data Production product; without it every call
+answers `market_data_not_enabled`.
 
 `get_quotes` asks Schwab once a page, for as many symbols as a page shows,
 50, or 12 with `detail: "full"`, and shows those that fit the page's
@@ -296,6 +298,57 @@ account number it knows is sent or echoed. A CUSIP asked is never
 echoed; a row's symbol that could hold an account number, and its CUSIP
 when it holds one the server knows, are null.
 
+`get_market_hours` asks Schwab once for each date, since Schwab answers
+one date at a time, and pages by date: 7 a page unless `limit` says
+otherwise, at most 14, and fewer when a page reaches its bytes; when the
+call's time runs short first, `complete` is false and the warning
+`partial` says so. The next page asks again from the date after the
+page's last, so each page is as of its own call. `markets` takes
+`equity`, `option`, `bond`, `future` and `forex`, equity and option
+unless asked; `from` and `to` take New York dates, today unless asked,
+from 7 days before today to a year after it, at most 31 of them, as
+Schwab serves; Schwab counts the window from its own date, which need
+not be New York's near midnight, and refuses a date outside it, which is
+`bad_argument`. On a date with a session, equity has `EQ` and option
+`EQO`, stock and ETF options, and `IND`, index options, each with the
+intervals of its sessions, Schwab's own windows rather than the
+exchanges': equity's pre-market from 07:00, options' from 07:30 to
+09:25, five minutes before the regular session, and equity options'
+post-market to 16:15. On a date without one a market has one product, of
+its own name, with no session. `has_session` says whether a product
+trades at all that date, and `now`, on today's date only, which session
+is on at `as_of`. Each date shows the NYSE's session from the server's
+own calendar, the one `schwabtx` counts sessions with, beside Schwab's:
+the two can differ, since Schwab's calendar of the next year, read in
+October 2026, had none of the NYSE's holidays, each answered open with a
+full session; and Schwab has changed a date's hours after first serving
+them, as it added the options' pre- and post-market in October 2026. The
+warning `calendar_differs` names each date where Schwab's stock session,
+equity's `EQ` or option's `EQO`, is not the NYSE's; trust `nyse` for a
+holiday. Forex has been reported closed on every date, and no answer of
+bond or future on a date with a session is known. A product's code, or
+its market type, that is not letters and underscores alone, which could
+hold an account number, is null.
+
+`get_movers` asks Schwab once: at most ten movers, which Schwab ranks by
+volume whatever `sort` asks; the rows are sorted by `sort` here, and the
+warning `sort_ignored` says when Schwab's order was not it, since the
+ten Schwab chose by volume may leave out the biggest movers by change. A
+date without a session gets none, with the warning `no_movers`. The
+movers carry no time: they are as of the call. `change_pct` is in
+percent, as `get_quotes`' is, though Schwab sends a fraction; Schwab has
+sent, after the close, a change equal to the last price, as though the
+previous close were 0, and then `change` and `change_pct` are null, with
+the warning `figures_missing`. `total_volume` is the index's volume for
+the day, the same on every row as Schwab sends it, null when the rows
+disagree or Schwab sends 0, and `share_pct` each mover's percent of it,
+null when Schwab's share is not that. A mover of an option index has its
+contract, read from its OCC symbol, in `option`, since masking can cut
+the dates and strike that Schwab's description spells out. A symbol that
+could hold an account number is null, and so is an option's whose strike
+is one that the server knows from Schwab or the local history, which it
+reads first, even on a session's first call.
+
 ## Arguments and answers
 
 - **Accounts.** `account` takes an account's `account_hash`, from
@@ -307,11 +360,12 @@ when it holds one the server knows, are null.
   `account_ambiguous`.
 - **Detail.** Answers are compact; `detail: "full"` adds fields.
 - **Pages.** `get_positions`, `get_transactions`, `get_orders`,
-  `get_quotes`, `get_price_history`, `get_option_chain` and
-  `search_instruments` answer a page at a time: pass `next_cursor` back
-  as `cursor`, with the same other arguments, until it is null. `limit`
-  caps a page's rows, but for `get_option_chain`, which takes none: its
-  pages hold whole expirations; a search by CUSIP is one page.
+  `get_quotes`, `get_price_history`, `get_option_chain`,
+  `search_instruments` and `get_market_hours` answer a page at a time:
+  pass `next_cursor` back as `cursor`, with the same other arguments,
+  until it is null. `limit` caps a page's rows, or of `get_market_hours`
+  its dates, but for `get_option_chain`, which takes none: its pages hold
+  whole expirations; a search by CUSIP is one page.
   A page also stops at about 20,000 bytes. When the time of a call of
   `get_transactions` runs out before Schwab answered for every asked day,
   the page holds what came, `complete` is false, the totals are null, the
@@ -346,7 +400,8 @@ when it holds one the server knows, are null.
   the legs of `get_transactions` and `get_transaction`, the fills and
   held orders of `get_orders` and `get_order`, and, should Schwab send
   more than its bounds let through, the strikes of an expiration of
-  `get_option_chain` and the dates of `get_option_expirations`. `cut` names
+  `get_option_chain`, the dates of `get_option_expirations`, a date's
+  products of `get_market_hours` and the movers of `get_movers`. `cut` names
   each list, with how many items it shows of how many, and the warning
   `list_cut` says so. The accounts, the coverage and the totals are never
   cut.
@@ -415,7 +470,7 @@ codes are fixed; their sentences may change.
 | `account_ambiguous` | The `account` argument matches several accounts; give more of the last digits, or the `account_hash`. |
 | `account_not_shared` | Schwab no longer shares the account, or a tool that reads Schwab was given one that only the local history knows: run `schwabtx login` and tick it; `get_transactions` with `source` `store` reads its local history. |
 | `not_found` | Schwab or the local history has no transaction or order of that ID, or Schwab does not know the symbol. |
-| `bad_argument` | An argument is not one the tool takes; the error says what it takes. Schwab's refusal of an option chain's symbol or date, or of a search's pattern, is one too. |
+| `bad_argument` | An argument is not one the tool takes; the error says what it takes. Schwab's refusal of an option chain's symbol or date, of a search's pattern, or of a date of market hours, is one too. |
 | `bad_cursor` | The cursor belongs to other arguments or another tool, or the accounts' names changed under it: a new login, or Schwab's account list read for one page and not the other (see [Pages](#arguments-and-answers)). Call again without it. |
 | `no_store` | There is no local history yet; `schwabtx import` makes one. |
 | `store_newer` | A newer `schwabtx` wrote the local history: install `schwab-mcp` of the same version, and restart it. |
@@ -438,7 +493,7 @@ answers the first one's error.
 | `login_expires_soon` | The login lapses within 48 hours: run `schwabtx login` before then. |
 | `nicknames_missing` | Schwab's preferences, which hold the nicknames, could not be read, so every nickname is null. |
 | `extended_hours` | The values are as of now, outside the regular session, at extended-hours prices. |
-| `figures_missing` | Schwab sent no value of a figure, so it is null, and so is any total that needs it. |
+| `figures_missing` | Schwab sent no value of a figure, so it is null, and so is any total that needs it; or, of `get_movers`, a change equal to the last price, as though the previous close were 0, or a share that is not of the volume, which is null too. |
 | `cash_differs` | Schwab's cash for an account is not its value less its holdings, so it is null. |
 | `problems` | Records differed from what Schwab has sent before; a figure that could not be read is null. |
 | `api_unavailable` | Schwab could not be read, so the answer comes from the local history; the reason follows. |
@@ -450,7 +505,10 @@ answers the first one's error.
 | `before_decisions` | Rows read from Schwab carry the rules' category, before your decisions and the local history's pairing. |
 | `empty_not_proof` | Schwab refused an older window as too old, or sent nothing for it, which does not show that there is nothing older. |
 | `delayed` | Schwab sent delayed quotes, not real-time ones, of the symbols named, or of an option chain. |
-| `not_answered` | Schwab neither quoted nor named invalid the symbols named; they are listed in `invalid`. |
+| `not_answered` | Schwab neither quoted nor named invalid the symbols named, which are listed in `invalid`; or sent no hours of the markets named on the dates named. |
+| `calendar_differs` | Schwab's stock session on the dates named is not the NYSE calendar's: Schwab's calendar of the next year has been seen without the NYSE's holidays; `nyse` shows the NYSE's. |
+| `no_movers` | Schwab sent no movers of the index, which it has done on dates without a session. |
+| `sort_ignored` | Schwab's movers did not come in the order asked, so they are sorted by it; they are still the ten Schwab chose by volume. |
 | `no_bars` | There are no bars for the asked days: they hold no NYSE session, or Schwab keeps minute bars only so long, has none of options, futures or symbols it does not know, or the session has not opened. |
 | `forming_bar` | The newest bar's period had not ended at `as_of`, so its close and volume, and the summary's, may still change. |
 | `no_contracts` | Schwab sent no contract of the option chain: the symbol has no options, no expiration falls in the asked days, or, for one `strike`, no expiration lists it. Schwab's answer does not say which. |
@@ -458,7 +516,7 @@ answers the first one's error.
 | `no_instruments` | Schwab found no instrument for the pattern, the word or the CUSIP; the warning says what the search matches. |
 | `narrow_search` | Schwab found over 200 instruments for the pattern; a narrower one, or `asset_types`, finds fewer. |
 | `fund_figures` | The fundamentals of the funds named are Schwab's figures for the fund as a whole: their P/E, EPS, margins and market cap are not a company's. |
-| `partial` | The call's time ran out before every asked day was read, and `next_cursor` goes on from there; or Schwab sent its most rows, or its most orders, 3000, for part of a window, so some may be missing; or a page of `get_orders` on which an account could not be read ends the answer; or Schwab sent about its most bars, 40,000, or minute bars only from a later day than the window's first, as it keeps them only so long, so the oldest of the window are missing. Totals are null, but for `get_price_history`'s summary, which covers the bars sent. |
+| `partial` | The call's time ran out before every asked day was read, or every date of a page of `get_market_hours`, and `next_cursor` goes on from there; or Schwab sent its most rows, or its most orders, 3000, for part of a window, so some may be missing; or a page of `get_orders` on which an account could not be read ends the answer; or Schwab sent about its most bars, 40,000, or minute bars only from a later day than the window's first, as it keeps them only so long, so the oldest of the window are missing. Totals are null, but for `get_price_history`'s summary, which covers the bars sent. |
 | `account_failed` | One account could not be read; its row has the error's code. |
 | `types_filter` | `types` leaves out the local history's rows of History exports, which have no Schwab type. |
 | `raw_omitted` | Schwab's JSON was left out to stay under the size cap. |
@@ -519,8 +577,8 @@ bug report.
 ## Limits
 
 - A page of `get_positions`, `get_transactions`, `get_orders`, `get_quotes`,
-  `get_price_history`, `get_option_chain` or `search_instruments` stops at
-  about 20,000 bytes, and no answer passes 24,000 bytes; one that would is cut (see
+  `get_price_history`, `get_option_chain`, `search_instruments` or
+  `get_market_hours` stops at about 20,000 bytes, and no answer passes 24,000 bytes; one that would is cut (see
   [Cuts](#arguments-and-answers)) or, with nothing left to cut, is
   `too_big`.
 - Each call has 45 seconds (`--call-timeout`, 5 s to 240 s); a walk over
@@ -533,6 +591,8 @@ bug report.
 - One call of `get_option_chain` asks for at most 40 strikes of each
   expiration, 12 with `detail: "full"`, over at most 1550 / `strike_count`
   days of expirations.
+- One call of `get_market_hours` asks Schwab once for each date of its
+  page, at most 14, of at most 31 dates from 7 days back to a year ahead.
 
 ## Troubleshooting
 
@@ -583,10 +643,8 @@ and the logs.
 
 ## Later
 
-These come with later stages of milestone 3 and are not served yet; their
-names are fixed now.
+This comes with a later stage of milestone 3 and is not served yet; its
+name is fixed now.
 
-- **More market data**: `get_market_hours` and `get_movers`, which need
-  the Market Data product on the Schwab app, as `get_quotes` does.
 - **Updating the local history**: `sync_history`, once `schwabtx sync`
   exists.

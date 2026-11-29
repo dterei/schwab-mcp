@@ -1,0 +1,44 @@
+{
+  "type": "object",
+  "properties": {
+    "index": {
+      "type": "string",
+      "description": "What to rank: $DJI, $COMPX or $SPX, an index's members; NYSE, NASDAQ or OTCBB, an exchange's listings; INDEX_ALL or EQUITY_ALL; OPTION_ALL, OPTION_PUT or OPTION_CALL, options.",
+      "enum": [
+        "$DJI",
+        "$COMPX",
+        "$SPX",
+        "NYSE",
+        "NASDAQ",
+        "OTCBB",
+        "INDEX_ALL",
+        "EQUITY_ALL",
+        "OPTION_ALL",
+        "OPTION_PUT",
+        "OPTION_CALL"
+      ]
+    },
+    "sort": {
+      "type": "string",
+      "description": "VOLUME (the default), TRADES, PERCENT_CHANGE_UP or PERCENT_CHANGE_DOWN. Sent to Schwab, which is reported to rank by volume whatever it is sent, and the rows sorted by it here: they are still the ones Schwab chose, so they may leave out the biggest movers in percent.",
+      "enum": [
+        "VOLUME",
+        "TRADES",
+        "PERCENT_CHANGE_UP",
+        "PERCENT_CHANGE_DOWN"
+      ]
+    },
+    "detail": {
+      "type": "string",
+      "description": "compact (the default) or full, which adds each row's problems.",
+      "enum": [
+        "compact",
+        "full"
+      ]
+    }
+  },
+  "required": [
+    "index"
+  ],
+  "additionalProperties": false
+}

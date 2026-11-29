@@ -30,6 +30,8 @@ func (s *Server) registerMarket() {
 	addTool(s, getOptionChainDef, getOptionChain)
 	addTool(s, getOptionExpirationsDef, getOptionExpirations)
 	addTool(s, searchInstrumentsDef, searchInstruments)
+	addTool(s, getMarketHoursDef, getMarketHours)
+	addTool(s, getMoversDef, getMovers)
 }
 
 // quoteSymbolMax is the longest symbol that get_quotes takes: an OCC
