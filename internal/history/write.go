@@ -301,6 +301,9 @@ func (s *Store) retry(ctx context.Context, op string, attempt func() error) erro
 			d = min(d, max(2*time.Second-waited, 0)) // wake up to say so
 		}
 		pause = min(2*pause, time.Second)
+		if s.testPause != nil {
+			s.testPause(d)
+		}
 		t := time.NewTimer(d)
 		select {
 		case <-ctx.Done():
