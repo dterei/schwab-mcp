@@ -138,7 +138,7 @@ func TestClientPriceHistory(t *testing.T) {
 		extended bool
 		bars     int
 		first    string
-	}{{false, 78, "09:30"}, {true, 192, "04:00"}} {
+	}{{false, 78, "09:30"}, {true, 288, "20:00"}} {
 		ph, err := cl.PriceHistory(t.Context(), PriceHistoryQuery{
 			Symbol: "SPY", Frequency: Minute5, Start: day, End: day.Add(23 * time.Hour), ExtendedHours: tc.extended,
 		})

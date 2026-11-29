@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strconv"
@@ -166,17 +167,10 @@ func (h history) stamps() []string {
 	return out
 }
 
-// The fake's candles are made up on the NYSE's sessions: a day's, a week's
-// and a month's at 01:00 in New York, midnight in Chicago, of the session,
-// the Monday and the first day, without a week or month that starts before
-// the window; minute bars on their grid from 09:30, or from 04:00 with
-// extended hours, which they have unless asked not to; an index's volume
-// 0; and the session before the first candle's close when asked.
-func TestPriceHistoryAnswer(t *testing.T) {
-	s, get := loggedIn(t, t)
-	s.LoadFixtures()
-	s.SetNow(func() time.Time { return time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC) })
-	read := func(path string) history {
+// historyReader returns a function that asks get for a path of price
+// history and reads the answer, which must be a 200.
+func historyReader(t *testing.T, get func(path string) *httptest.ResponseRecorder) func(path string) history {
+	return func(path string) history {
 		t.Helper()
 		rec := get(path)
 		if rec.Code != http.StatusOK {
@@ -188,6 +182,21 @@ func TestPriceHistoryAnswer(t *testing.T) {
 		}
 		return h
 	}
+}
+
+// The fake's candles are made up on the NYSE's sessions: a day's, a week's
+// and a month's at 01:00 in New York, midnight in Chicago, of the session,
+// the Monday and the first day, without a week or month that starts before
+// the window; minute bars on their grid from 09:30 to 16:00, on an early
+// close too, or, with extended hours, which they have unless asked not to,
+// from 20:00 the evening before, a Sunday's or a holiday's included, to
+// 20:00, or 17:00 on an early close; an index's volume 0; and the session
+// before the first candle's close when asked.
+func TestPriceHistoryAnswer(t *testing.T) {
+	s, get := loggedIn(t, t)
+	s.LoadFixtures()
+	s.SetNow(func() time.Time { return time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC) })
+	read := historyReader(t, get)
 
 	daily := read(historyPath("AAPL", "daily", "2026-11-20", "2026-11-27", "needPreviousClose=true"))
 	if want := []string{
@@ -225,8 +234,26 @@ func TestPriceHistoryAnswer(t *testing.T) {
 		t.Errorf("5-minute bars of a regular session: %d, %q ... %q", len(st), st[:min(2, len(st))], st[max(len(st)-1, 0):])
 	}
 	extended := read(historyPath("AAPL", "minute", "2026-11-25", "2026-11-25", "frequency=30"))
-	if st := extended.stamps(); len(st) != 32 || st[0] != "2026-11-25 04:00" || st[31] != "2026-11-25 19:30" {
+	if st := extended.stamps(); len(st) != 48 || st[0] != "2026-11-24 20:00" || st[47] != "2026-11-25 19:30" {
 		t.Errorf("30-minute bars with extended hours: %d, %q", len(st), st)
+	}
+	monday := read(historyPath("AAPL", "minute", "2026-11-23", "2026-11-23", "frequency=30&needPreviousClose=true"))
+	nov20 := time.Date(2026, 11, 20, 1, 0, 0, 0, nytime.NewYork()).UnixMilli()
+	if st := monday.stamps(); len(st) != 48 || st[0] != "2026-11-22 20:00" || st[47] != "2026-11-23 19:30" ||
+		monday.PreviousCloseDate == nil || int64(*monday.PreviousCloseDate) != nov20 {
+		t.Errorf("a Monday's 30-minute bars with extended hours, and the previous close: %d, %q, %v", len(st), st, monday.PreviousCloseDate)
+	}
+	// No bars run from Wednesday's evening into Thanksgiving, which has no
+	// session; Friday's, an early close, starts on Thanksgiving's evening
+	// and ends at 17:00. Without extended hours, it is 09:30 to 16:00 still.
+	holiday := read(historyPath("AAPL", "minute", "2026-11-25", "2026-11-27", "frequency=1"))
+	if st := holiday.stamps(); len(st) != 1440+1260 || st[0] != "2026-11-24 20:00" || st[1439] != "2026-11-25 19:59" ||
+		st[1440] != "2026-11-26 20:00" || st[len(st)-1] != "2026-11-27 16:59" {
+		t.Errorf("one-minute bars over Thanksgiving with extended hours: %d", len(st))
+	}
+	early := read(historyPath("AAPL", "minute", "2026-11-27", "2026-11-27", "frequency=1&needExtendedHoursData=false"))
+	if st := early.stamps(); len(st) != 390 || st[0] != "2026-11-27 09:30" || st[389] != "2026-11-27 15:59" {
+		t.Errorf("one-minute bars of an early close without extended hours: %d", len(st))
 	}
 
 	index := read(historyPath("$SPX", "daily", "2026-11-23", "2026-11-25", ""))
@@ -264,6 +291,77 @@ func TestPriceHistoryAnswer(t *testing.T) {
 		rec := get(path)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"detail":"a guess: `) {
 			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+}
+
+// The fake's clock ends the window: no day after its date, however far
+// endDate is, and no minute bar that starts after it, the one in progress
+// being the newest; with extended hours, the session in progress has its
+// bars only from 07:00, and the one that starts at 20:00 none yet. A bar's
+// figures do not depend on the clock.
+func TestPriceHistoryClock(t *testing.T) {
+	s, get := loggedIn(t, t)
+	s.LoadFixtures()
+	read := historyReader(t, get)
+	at := func(ny string) {
+		t.Helper()
+		now, err := time.ParseInLocation("2006-01-02 15:04:05", ny, nytime.NewYork())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.SetNow(func() time.Time { return now })
+	}
+	bar := func(h history, stamp string) string {
+		t.Helper()
+		i := slices.Index(h.stamps(), stamp)
+		if i < 0 {
+			t.Fatalf("no bar at %s", stamp)
+		}
+		b, _ := json.Marshal(h.Candles[i])
+		return string(b)
+	}
+
+	at("2026-11-28 07:00:00")
+	settled := read(historyPath("AAPL", "minute", "2026-11-25", "2026-11-25", "frequency=1"))
+
+	// During Wednesday's session: Tuesday's bars whole, Wednesday's from
+	// 07:00 to the bar in progress.
+	at("2026-11-25 10:17:30")
+	h := read(historyPath("AAPL", "minute", "2026-11-24", "2026-11-25", "frequency=1"))
+	if st := h.stamps(); len(st) != 1440+198 || st[0] != "2026-11-23 20:00" || st[1439] != "2026-11-24 19:59" ||
+		st[1440] != "2026-11-25 07:00" || st[len(st)-1] != "2026-11-25 10:17" {
+		t.Errorf("one-minute bars during a session, with extended hours: %d", len(st))
+	}
+	if bar(h, "2026-11-25 08:00") != bar(settled, "2026-11-25 08:00") {
+		t.Error("a bar's figures depend on the clock")
+	}
+	for _, tc := range []struct {
+		path        string
+		bars        int
+		first, last string
+	}{
+		{historyPath("AAPL", "minute", "2026-11-25", "2026-11-25", "frequency=5"), 40, "2026-11-25 07:00", "2026-11-25 10:15"},
+		{historyPath("AAPL", "minute", "2026-11-25", "2026-11-25", "frequency=1&needExtendedHoursData=false"), 48, "2026-11-25 09:30", "2026-11-25 10:17"},
+		{historyPath("AAPL", "minute", "2026-11-24", "2400-01-01", "frequency=1"), 1440 + 198, "2026-11-23 20:00", "2026-11-25 10:17"},
+		{historyPath("AAPL", "daily", "2026-11-20", "2400-01-01", ""), 4, "2026-11-20 01:00", "2026-11-25 01:00"},
+	} {
+		if st := read(tc.path).stamps(); len(st) != tc.bars || st[0] != tc.first || st[len(st)-1] != tc.last {
+			t.Errorf("%s: %d bars, %q ... %q; want %d, %s ... %s", tc.path, len(st), st[:min(1, len(st))], st[max(len(st)-1, 0):],
+				tc.bars, tc.first, tc.last)
+		}
+	}
+	if h := read(historyPath("AAPL", "daily", "2026-11-30", "2026-12-04", "")); len(h.Candles) != 0 || !h.Empty {
+		t.Errorf("a window after the clock: %+v", h)
+	}
+
+	// Before 07:00, and after Tuesday's session ends at 20:00, Wednesday's
+	// has no bars yet.
+	for _, now := range []string{"2026-11-25 05:57:00", "2026-11-24 21:00:00"} {
+		at(now)
+		if st := read(historyPath("AAPL", "minute", "2026-11-24", "2026-11-25", "frequency=1")).stamps(); len(st) != 1440 ||
+			st[len(st)-1] != "2026-11-24 19:59" {
+			t.Errorf("at %s: %d bars, the last %q", now, len(st), st[max(len(st)-1, 0):])
 		}
 	}
 }

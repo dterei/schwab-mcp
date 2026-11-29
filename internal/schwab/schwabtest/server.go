@@ -181,7 +181,9 @@ func (s *Server) Client() *http.Client { return s.srv.Client() }
 func (s *Server) Addr() string { return s.srv.Listener.Addr().String() }
 
 // SetNow sets the fake's clock, time.Now unless set, by which tokens and
-// codes lapse, and up to which TransactionRules.UpToNow serves a window.
+// codes lapse, up to which TransactionRules.UpToNow serves a window, and
+// up to which price history has candles, minute bars only of the days
+// that Schwab keeps.
 // The fake calls now under its lock, so now must not call the Server.
 func (s *Server) SetNow(now func() time.Time) {
 	s.t.Helper()

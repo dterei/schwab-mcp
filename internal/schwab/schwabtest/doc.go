@@ -64,10 +64,10 @@
 // or LoadFixtures set, in the order asked and each once, a future's root
 // asking for its contract, and lists the others in an errors entry, last;
 // GET /marketdata/v1/pricehistory makes up candles from a stock's, fund's
-// or index's last price on the NYSE's sessions of the window asked, as
-// priceHistoryAnswer says, and sends none for any other symbol. A path under
-// /trader/v1/ or /marketdata/v1/ that no Route serves and nothing else
-// answers gets a 404 that says it is the fake's.
+// or index's last price on the NYSE's sessions of the window asked, up to
+// the fake's clock, as priceHistoryAnswer says, and sends none for any
+// other symbol. A path under /trader/v1/ or /marketdata/v1/ that no Route
+// serves and nothing else answers gets a 404 that says it is the fake's.
 //
 // # How it reads a row
 //
@@ -155,4 +155,13 @@
 //     days, or every account's from 60 days back only, as its spec says.
 //     The fake serves a year of either and refuses the rest with 400s and
 //     a 404 that say they are guesses.
+//   - Price history is made up, on Schwab's grid and hours: a minute bar
+//     for every step, though Schwab sends none for a minute without trades;
+//     the minute bar in progress with a finished bar's figures, though
+//     Schwab's are partial; and a candle of the day in progress, which the
+//     week's and the month's hold too, even before the session opens, when
+//     Schwab has been seen to send none. With extended hours, a window's
+//     first session has its bars from 20:00 the evening before; whether
+//     Schwab sends them for a window that starts on the session's day is
+//     not known.
 package schwabtest

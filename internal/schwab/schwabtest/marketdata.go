@@ -232,16 +232,19 @@ const (
 // priceHistoryAnswer answers GET /marketdata/v1/pricehistory with candles
 // that the fake makes up for a symbol of the world's quotes, from its last
 // price: for each session of the NYSE between startDate's New York day and
-// endDate's, both needed here, at the frequency asked. Minute bars cover
-// 09:30 to 16:00, or 04:00 to 20:00 with needExtendedHoursData, which is
-// true unless sent false, and only the days that Schwab keeps by the
-// fake's clock; a day's, a week's and a month's candle are stamped at
-// midnight in Chicago of the session, of the week's Monday and of the
-// month's first day, and a week or month that starts before startDate's
-// day is left out. An option, a future, a currency pair, another symbol,
-// or a window without sessions, has no candles, as Schwab answers an
-// empty window. needPreviousClose adds the close of the session before
-// the first candle's. It needs the lock.
+// endDate's, both needed here, at the frequency asked. The window ends at
+// the fake's clock: no day after its date has a candle, and no minute bar
+// starts after it, the newest being the one in progress, as Schwab's is,
+// though with a finished bar's figures. Minute bars cover 09:30 to 16:00,
+// on an early close too, or, with needExtendedHoursData, which is true
+// unless sent false, the hours that minuteHours gives; and only the days
+// that Schwab keeps by the fake's clock. A day's, a week's and a month's
+// candle are stamped at midnight in Chicago of the session, of the week's
+// Monday and of the month's first day, and a week or month that starts
+// before startDate's day is left out. An option, a future, a currency
+// pair, another symbol, or a window without sessions, has no candles, as
+// Schwab answers an empty window. needPreviousClose adds the close of the
+// session before the first candle's. It needs the lock.
 func (s *Server) priceHistoryAnswer(q url.Values) answer {
 	symbol := q.Get("symbol")
 	if symbol == "" {
@@ -256,25 +259,33 @@ func (s *Server) priceHistoryAnswer(q url.Values) answer {
 	if !okStart || !okEnd {
 		return s.badRequest("startDate", "the fake serves only windows with a startDate and an endDate")
 	}
+	// Schwab serves nothing after now, so the window ends at the clock,
+	// which also bounds the work of an endDate far in the future.
+	now := s.now()
+	if end.After(now) {
+		end = now
+	}
 	from, to := nytime.DateOf(start), nytime.DateOf(end)
+	// Compared as instants, which order a date of any year.
+	inOrder := !start.After(end) || from == to
 	if size.minutes > 0 {
 		days := oneMinuteDays
 		if size.minutes > 1 {
 			days = fewMinutesDays
 		}
-		if kept := nytime.DateOf(s.now().AddDate(0, 0, -days)); from < kept {
+		if kept := nytime.DateOf(now.AddDate(0, 0, -days)); from < kept {
 			from = kept
 		}
 	}
 	from = max(from, earliestSession)
 	var candles []candle
 	qt := s.quoteFor(symbol)
-	if qt != nil && qt.symbol == symbol && hasCandles(qt.assetType) && from <= to {
+	if qt != nil && qt.symbol == symbol && hasCandles(qt.assetType) && inOrder && from <= to {
 		sessions, err := nyse.Between(from, to)
 		if err != nil {
 			return s.badRequest("startDate", err.Error())
 		}
-		candles = makeCandles(qt, sessions, size, q.Get("needExtendedHoursData") != "false", from)
+		candles = makeCandles(qt, sessions, size, q.Get("needExtendedHoursData") != "false", from, now)
 		if len(candles) > MaxCandles {
 			candles = candles[len(candles)-MaxCandles:]
 		}
@@ -346,9 +357,33 @@ func chicagoMidnight(d nytime.Date) time.Time {
 	return t.Add(time.Hour)
 }
 
+// minuteHours returns the hours of sn's minute bars: 09:30 to 16:00, on
+// an early close too, as Schwab keeps them; or, extended, as Schwab served
+// them in 2026, round the clock from 20:00 the evening before, a Sunday's
+// or a holiday's included, to 20:00, or to 17:00 on an early close. Bars
+// start from first, on its grid, and end before end. Of the session in
+// progress at now, which with extended hours starts at 20:00 the evening
+// before, Schwab serves only the bars from 07:00, and served is then 07:00;
+// otherwise it is first.
+func minuteHours(sn nyse.Session, extended bool, now time.Time) (first, end, served time.Time) {
+	if !extended {
+		return sn.Open, sn.Open.Add(390 * time.Minute), sn.Open
+	}
+	ny := nytime.NewYork()
+	y, m, d := sn.Open.In(ny).Date()
+	first, end = time.Date(y, m, d-1, 20, 0, 0, 0, ny), sn.Close.Add(4*time.Hour)
+	if !now.Before(first) && now.Before(end) {
+		return first, end, time.Date(y, m, d, 7, 0, 0, 0, ny)
+	}
+	return first, end, first
+}
+
 // makeCandles makes qt's candles over sessions, in time order, leaving out
-// a week or a month that starts before from.
-func makeCandles(qt *quote, sessions []nyse.Session, size barSize, extended bool, from nytime.Date) []candle {
+// a week or a month that starts before from, and minute bars that the
+// fake's clock, now, does not serve: those that start after it, and those
+// of the session in progress that minuteHours leaves out. A bar's figures
+// depend on its time alone, not on now.
+func makeCandles(qt *quote, sessions []nyse.Session, size barSize, extended bool, from nytime.Date, now time.Time) []candle {
 	isIndex := strings.HasPrefix(qt.symbol, "$")
 	volume := func(v int64) int64 {
 		if isIndex {
@@ -358,22 +393,22 @@ func makeCandles(qt *quote, sessions []nyse.Session, size barSize, extended bool
 	}
 	var out []candle
 	if size.minutes > 0 {
+		step := time.Duration(size.minutes) * time.Minute
 		for _, sn := range sessions {
-			// Schwab keeps 09:30 to 16:00 on an early close too.
-			first, end := sn.Open, sn.Open.Add(390*time.Minute)
-			if extended {
-				first, end = first.Add(-330*time.Minute), end.Add(4*time.Hour)
-			}
+			first, end, served := minuteHours(sn, extended, now)
 			last := dayClose(qt, sn.Date)
 			prev := cents(last * 0.995)
-			step := time.Duration(size.minutes) * time.Minute
 			bars := int(end.Sub(first) / step)
 			for i := range bars {
+				at := first.Add(time.Duration(i) * step)
+				if at.Before(served) || at.After(now) {
+					continue
+				}
 				f := float64(i) / float64(max(bars-1, 1))
 				o := cents(prev + (last-prev)*f)
 				c := cents(prev + (last-prev)*(f+1/float64(max(bars, 1))))
 				out = append(out, candle{
-					at: first.Add(time.Duration(i) * step), open: o, close: c,
+					at: at, open: o, close: c,
 					high: cents(math.Max(o, c) + 0.05), low: cents(math.Min(o, c) - 0.05),
 					volume: volume(int64(1000 * size.minutes * (1 + i%7))),
 				})

@@ -500,7 +500,9 @@ func quoteFor(a schwab.QuoteAnswer, symbol string, asked []string) (schwab.Quote
 // toolError to word.
 func marketError(c *call, err error) error {
 	for e := err; e != nil; e = errors.Unwrap(e) {
-		if se, ok := e.(*schwab.Error); ok {
+		// Not errors.As, which would look into an error that wraps several,
+		// such as a failed refresh beside the 401 it was for.
+		if se, ok := e.(*schwab.Error); ok { //nolint:errorlint // single wraps only, on purpose
 			if se.Status == http.StatusUnauthorized {
 				te := c.s.errorFor(codeMarketDataNotEnabled)
 				te.detail = c.s.mask.schwabDetail(se)
