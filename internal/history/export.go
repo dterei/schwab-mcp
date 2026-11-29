@@ -217,8 +217,8 @@ type Export struct {
 // wrote with a value of 0 that it could not know (Written), and why.
 type ExportSkip struct {
 	// AccountID is the row's account and Account the account's label in
-	// the files: Schwab and its masked number, with its ref when another
-	// account's number ends the same way.
+	// the files: Schwab and its masked number, with its ref when the number
+	// of an account of a lower ref ends the same way.
 	AccountID int64
 	Account   string
 	Ref       string

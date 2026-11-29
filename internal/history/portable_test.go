@@ -1383,7 +1383,9 @@ func portableFiles(t *testing.T, s *Store, o ExportOptions) (*Export, map[string
 // nickname writes it with a dot (portableNickname), which masking does
 // not join, nor with its digits run together across the dots, commas,
 // dashes, slashes, colons, underscores and spaces between them. Each
-// account has the same label in every export, whatever it selects.
+// account has the same label in every export, whatever it selects, and a
+// row listed carries its account's: A2's rows keep the bare label of its
+// number, which A4, of a higher ref, shares.
 func TestPortableHoldsNoAccountNumber(t *testing.T) {
 	t.Parallel()
 	s := portableStore(t)
@@ -1394,6 +1396,7 @@ func TestPortableHoldsNoAccountNumber(t *testing.T) {
 	runs := regexp.MustCompile(`[0-9][0-9 .,/_:-]*`)
 	notDigit := regexp.MustCompile(`[^0-9]`)
 	for _, format := range []string{"pp", "ghostfolio"} {
+		shared := 0
 		for _, o := range []ExportOptions{{}, {Account: "A1"}, {Account: "A2"}, {From: "2025-01-01"}} {
 			o.Format = format
 			e, files := portableFiles(t, s, o)
@@ -1417,11 +1420,17 @@ func TestPortableHoldsNoAccountNumber(t *testing.T) {
 				t.Errorf("%s %s names no account", format, variantName(o))
 			}
 			for _, sk := range e.Skipped {
+				if sk.AccountID == 2 {
+					shared++
+				}
 				if sk.Account != portableLabels[sk.AccountID] {
 					t.Errorf("%s %s lists A%d %s as of %q, want %q", format, variantName(o), sk.AccountID, sk.Ref, sk.Account,
 						portableLabels[sk.AccountID])
 				}
 			}
+		}
+		if shared == 0 {
+			t.Errorf("%s lists no row of A2, whose number A4 shares: the test checks no bare label of a shared number", format)
 		}
 	}
 }
