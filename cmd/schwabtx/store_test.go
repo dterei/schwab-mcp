@@ -627,9 +627,10 @@ func TestClassifyOverride(t *testing.T) {
 
 // No output of the store's commands holds a full account number, unless
 // -show-accounts or -raw asks for one: the import's report, status, its
-// review and its details, edit, the exports and the store's own commands.
-// An export with -show-accounts to a file is readable only by you, and says
-// that it holds full numbers.
+// review and its details, edit, the exports, Portfolio Performance's and
+// Ghostfolio's too, and the store's own commands. An export with
+// -show-accounts to a file is readable only by you, and says that it holds
+// full numbers.
 func TestStoreCommandsMaskNumbers(t *testing.T) {
 	offline(t)
 	store := newStoreFile(t)
@@ -657,6 +658,9 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 		{"status", "A1"},
 		{"store", "backup", filepath.Join(dir, "backup.db")},
 		{"export", "-what", "all", "-all", "-dir", filepath.Join(dir, "export")},
+		{"export", "-format", "pp", "-dir", filepath.Join(dir, "pp")},
+		{"export", "-format", "ghostfolio"},
+		{"export", "-format", "ghostfolio", "-dir", filepath.Join(dir, "ghostfolio")},
 	} {
 		run(args...)
 	}
@@ -675,16 +679,18 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 		}
 		outputs = append(outputs, fmt.Sprint(err))
 	}
-	entries, err := os.ReadDir(filepath.Join(dir, "export"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		b, err := os.ReadFile(filepath.Join(dir, "export", e.Name()))
+	for _, folder := range []string{"export", "pp", "ghostfolio"} {
+		entries, err := os.ReadDir(filepath.Join(dir, folder))
 		if err != nil {
 			t.Fatal(err)
 		}
-		outputs = append(outputs, e.Name()+"\n"+string(b))
+		for _, e := range entries {
+			b, err := os.ReadFile(filepath.Join(dir, folder, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			outputs = append(outputs, e.Name()+"\n"+string(b))
+		}
 	}
 	for _, o := range outputs {
 		for _, n := range []string{number, other} {

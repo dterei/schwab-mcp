@@ -349,12 +349,27 @@ The data your return calculators need, kept complete and current.
       positions and balances, closed lots, coverage, gaps and flags, with
       raw JSON optional. Each account's coverage by source is printed with
       it, and an export of an unchanged store is the same bytes
-- [ ] Export formats for existing tools: Portfolio Performance and Ghostfolio.
-      What is left is the two formats: the ledger already holds what both
-      need (the type from the category, the security by symbol or CUSIP,
-      shares, gross, fees, net, date; journal pairs mark moves between your
-      accounts), so they will be `schwabtx export -format pp` and
-      `-format ghostfolio` over the same rows
+- [x] Export formats for existing tools: Portfolio Performance and
+      Ghostfolio. `schwabtx export -format pp` writes the ledger as
+      Portfolio Performance's CSV import reads it, its account and its
+      portfolio transactions, with a template to import each through, which
+      reads them alike in every language and locale, and a setup text that
+      names the accounts to make; `-format ghostfolio` writes it as
+      Ghostfolio's JSON import reads it, the accounts with their cash from
+      the snapshots, the activities, and a custom profile for each security
+      that Yahoo would not find. One plan of the counted rows serves both: a
+      row is mapped by what it moves and its signs; a pair counts as one only
+      when it nets, so a journal that the export's days cut in two is cash
+      out of one account and into the other; one day's dividends of a
+      security are written as their sum, a spread leg by leg, a cash
+      merger's two rows as one sale, a bond's accrued interest as a row of
+      its own; and a History file's end of an option closes the position the
+      export holds. A row that neither tool can hold exactly, such as a
+      split, is left out and listed, with why and what to do, never guessed;
+      shares without a price are written at 0 and listed. Accounts are named
+      by their masked number, the same in every export, and no file holds a
+      full account number (see
+      [the store](store.md#portfolio-performance-and-ghostfolio))
 - [x] `schwabtx accounts`, `positions` and `balances` for quick lookups:
       each account's nickname, type and value; its positions, with
       quantity, average cost, value, cost basis and open profit or loss,
@@ -659,7 +674,7 @@ Everything planned, by area.
 | History | Local store of transactions, snapshots and schwab.com's files, with backups | done |
 | History | Import of schwab.com History and Realized Gain/Loss CSVs, each transaction counted once | done |
 | History | CSV and JSON Lines export | done |
-| History | Portfolio Performance and Ghostfolio export | M2 |
+| History | Portfolio Performance and Ghostfolio export | done |
 | Lookups | Accounts, positions and balances at a glance (`schwabtx accounts`, `positions`, `balances`) | done |
 | MCP | Read-only tools for accounts, balances, positions and transactions | done |
 | MCP | Read-only tools for orders | done |

@@ -361,6 +361,8 @@ schwabtx status -review            # what waits for you, each with the command t
 schwabtx status C3a9e21b0.17       # one thing in full
 schwabtx edit T73508261949 -category fee
 schwabtx export > ledger.csv       # the counted transactions, as a calculator reads them
+schwabtx export -format pp -dir pp # the ledger for Portfolio Performance; see pp/pp-setup.txt
+schwabtx export -format ghostfolio > ghostfolio.json
 schwabtx store backup ~/history-backup.db
 ```
 
@@ -477,8 +479,9 @@ your decision.
 ### schwabtx export
 
 ```
-schwabtx export [-store PATH] [-what WHAT] [-format csv|jsonl] [-account ACCOUNT]
+schwabtx export [-store PATH] [-what WHAT] [-format csv|jsonl|pp|ghostfolio] [-account ACCOUNT]
                 [-from DATE] [-to DATE] [-all] [-raw] [-show-accounts] [-o FILE | -dir DIR]
+                [-ghostfolio-manual SYMBOLS]
 ```
 
 Writes the ledger, the counted transactions from the API and from files,
@@ -491,11 +494,28 @@ cover, goes to stderr. The tables (`-what`): `ledger`, `entries`,
 `positions`, `balances`, `lots`, `gaps`, `flags`, `coverage` and
 `securities`; [docs/store.md](../../docs/store.md#exports) has their columns.
 
+`-format pp` and `-format ghostfolio` write the ledger as Portfolio
+Performance and Ghostfolio import it. `pp` needs `-dir`, where it writes two
+CSVs, a template to import each through, and `pp-setup.txt`, which names the
+accounts to make in Portfolio Performance and gives the steps of the import.
+`ghostfolio` writes `ghostfolio.json` to stdout, to `-o`, or to `-dir` with
+`ghostfolio-skipped.txt`, which gives the steps of the import and the Yahoo
+tickers the file holds. Accounts are named by their masked number, as
+`Schwab ...135`. A row that neither tool can hold exactly is left out and
+listed, with why and what you can do: in `pp-setup.txt` or
+`ghostfolio-skipped.txt`, or on stderr without `-dir`, and the summary
+counts them. Both map the counted rows only, and write no account number, so
+they refuse a `-what` other than `ledger`, and `-all`, `-raw` and
+`-show-accounts`.
+[docs/store.md](../../docs/store.md#portfolio-performance-and-ghostfolio)
+has how each row maps, the import's steps and the limits.
+
 ```
 -store PATH       the store's file
 -what WHAT        a table, a comma-separated list of tables, or all (a list or
                   all needs -dir); default ledger
--format FORMAT    csv (the default), or jsonl for JSON Lines
+-format FORMAT    csv (the default), jsonl for JSON Lines, pp for Portfolio
+                  Performance (needs -dir), or ghostfolio for Ghostfolio
 -account ACCOUNT  only this account
 -from DATE        only rows of this day or later
 -to DATE          only rows of this day or earlier
@@ -504,7 +524,13 @@ cover, goes to stderr. The tables (`-what`): `ledger`, `entries`,
                   (includes full account numbers)
 -show-accounts    add each row's full account number
 -o FILE           write to FILE instead of stdout
--dir DIR          write each table to a file of its own in DIR, with manifest.json
+-dir DIR          write each table to a file of its own in DIR, with manifest.json;
+                  with pp or ghostfolio, that format's files
+-ghostfolio-manual SYMBOLS
+                  with -format ghostfolio: stocks, comma-separated, or all, to
+                  give a custom profile in place of their Yahoo ticker, as for
+                  a ticker Yahoo does not know, for which Ghostfolio refuses the
+                  whole file
 ```
 
 ### schwabtx store
