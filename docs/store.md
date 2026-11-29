@@ -1593,27 +1593,43 @@ milestone 4: what came into an account from outside it, or left it.
 - **Flows of an account**: rows of category `deposit`, `withdrawal`,
   `transfer_in`, `transfer_out` and `journal`, positive into the account.
   A cash row's flow is its `gross`, its amount before its own fees, which
-  are part of the return; shares moved in or out are a flow of their value
+  are part of the return. Shares moved in or out are a flow of their value
   at the row's price, or at its journal partner's, a bond's in percent of
-  its face, and of unknown value without one. A journal that your decision
-  paired within one account, and that nets, is none.
-- **Flows of the set**: those of its accounts, less the journals between
-  two of them on one day, which cancel (`Internal`). A journal whose two
-  sides are a day apart stays a flow at both ends, which keeps a daily
-  return neutral; one whose other account is outside the set, or whose
-  other side is outside the days, is a flow of the set.
-- **No flows**: trades, dividends, interest, fees and taxes, which are the
-  return; sweeps, a History file's holdings and corporate actions, cancels.
-- **Warnings**: `unvalued_shares` (shares moved without a price),
-  `shares_with_cash`, `unknown_amount` (an amount off the grid),
-  `unclassified_shares` (a row the probes have not settled that moves
-  shares: if it is a transfer, set its category), `unclassified_cash`
-  (cash booked `other` that nothing classifies, counted as return),
-  `unexpected_sign`, `unpaired_journal` (a journal you booked without its
-  other side), `late_api_row` (a file row that may count twice), and
-  `not_whole`: days from the account's first row, or `-from`, to its last,
-  or `-to`, that neither the API nor a complete History file covers. File
-  transactions waiting for you are counted, and hold no flow.
+  its face, with the cash the row moved besides them before its own fees (a
+  History file row's Fees & Comm, an API row's legs of a fee type), and of
+  unknown value without a price. An API row of several securities, which
+  the ledger keeps without a quantity, moves the shares of each of its legs
+  of a security, each at its leg's price or at its partner's for that
+  security; its value is unknown when one of them has no price, or a
+  quantity off the grid. A journal that your decision paired within one
+  account, and that nets, is none; one whose other side `-from` or `-to`
+  cuts off is a flow on its side inside the days, as the exports map it
+  (see [Portfolio Performance and
+  Ghostfolio](#portfolio-performance-and-ghostfolio)).
+- **Flows of the set**: those of its accounts, less the pairs of journals
+  between two of them on one day that net, of opposite cash and no shares
+  or of opposite shares of one security and no cash, which cancel
+  (`Internal`). A pair that your decision made of rows that do not net, or
+  of shares of several securities, stays a flow at both ends, as the
+  exports map it row by row. A journal whose two sides are a day apart
+  stays a flow at both ends, which keeps a daily return neutral; one whose
+  other account is outside the set, or whose other side is outside the
+  days, is a flow of the set.
+- **No flows**: trades, those the rules could not read and booked `other`
+  among them, dividends, interest, fees and taxes, which are the return;
+  sweeps, a History file's holdings and corporate actions, cancels.
+- **Warnings**: `unvalued_shares` (shares moved without a price, or of a
+  quantity off the grid), `shares_with_cash` (cash besides the row's own
+  fees), `unknown_amount` (an amount off the grid), `unclassified_shares` (a
+  row booked `other` that moves shares, by its quantity or a leg's, or a
+  journal or transfer of shares of a quantity off the grid: if it is a
+  transfer, set its category), `unclassified_cash` (cash booked `other`
+  that nothing classifies, counted as return), `unexpected_sign`,
+  `unpaired_journal` (a journal you booked without its other side),
+  `late_api_row` (a file row that may count twice), and `not_whole`: days
+  from the account's first row, or `-from`, to its last, or `-to`, that
+  neither the API nor a complete History file covers. File transactions
+  waiting for you are counted, and hold no flow.
 
 The return math itself is `internal/returns`: the time-weighted return,
 daily as Portfolio Performance's TTWROR, `(V_t + O_t) / (V_{t−1} + I_t)` with

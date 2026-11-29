@@ -18,10 +18,11 @@ import (
 // an account from outside it, or left it, as opposed to what it earned or
 // paid. Deposits, withdrawals, transfers of shares in or out, and journals
 // between accounts are flows of their account; a journal between two
-// accounts of a set, on one day, is none of the set's. Trades, income,
-// fees and taxes are no flows: they are the return. Rows that may be flows
-// but that the store cannot tell, or cannot value, are said, so that a
-// return over them can say it is not to be trusted.
+// accounts of a set, on one day, that nets with its other side is none of
+// the set's. Trades, income, fees and taxes are no flows: they are the
+// return. Rows that may be flows but that the store cannot tell, or cannot
+// value, are said, so that a return over them can say it is not to be
+// trusted.
 
 // A FlowQuery says whose flows, over which days.
 type FlowQuery struct {
@@ -44,25 +45,31 @@ type CashFlow struct {
 	Category, Kind, Description string
 	// Cents is the flow, positive into the account: a cash row's amount
 	// before its own fees, which are part of the return; shares' value at
-	// the row's price. Nil when it is not known: shares without a price.
+	// their prices, with the cash the row moved besides them before its
+	// own fees. Nil when it is not known: shares without a price, or of a
+	// quantity the store could not read exactly.
 	Cents *int64
-	// Shares are what it moved without cash, nil for cash.
-	Shares *FlowShares
+	// Shares are the shares it moved, one for each security: the row's,
+	// or each of its legs' of a security when the ledger has no quantity
+	// for it, as for an API row of several. None for cash.
+	Shares []FlowShares
 	// PairRef and PairAccountID name the other side of a journal between
 	// two accounts, "" and 0 for none.
 	PairRef       string
 	PairAccountID int64
 	// Internal says that it is no flow of the set: the other side of its
-	// journal is the set's, on the same day, so the two cancel.
+	// journal is the set's, on the same day, and the two net, so they
+	// cancel.
 	Internal bool
 }
 
 // FlowShares are shares that a flow moved: of a security, by symbol and
-// key, a quantity (contracts for an option) and the price per share the
-// row had, nil for none.
+// key, a quantity (contracts for an option), nil when the store could not
+// read it exactly, and the price per share the row or its leg had, nil for
+// none.
 type FlowShares struct {
 	Symbol, SecurityKey string
-	QuantityMicros      int64
+	QuantityMicros      *int64
 	Price               *float64
 }
 
@@ -196,14 +203,13 @@ func flowsOf(p *portable, set map[int64]bool, out *FlowReport) {
 		switch x.Category {
 		case "deposit", "withdrawal", "transfer_in", "transfer_out", "journal":
 		case "other":
-			otherWarning(x, warn)
+			otherWarning(p, x, warn)
 			continue
 		default:
 			continue // trades, income, fees and taxes are the return
 		}
 		o := byKey[portableKey{x.PairAccountID, x.PairRef}]
-		if x.PairKind == "journal" && x.PairAccountID == x.AccountID && o != nil && opposite(x.AmountCents, o.AmountCents) &&
-			opposite(x.QuantityMicros, o.QuantityMicros) {
+		if x.PairKind == "journal" && x.PairAccountID == x.AccountID && journalNets(x, o) {
 			continue // a journal within one account that nets: nothing moved in or out
 		}
 		f := CashFlow{
@@ -212,23 +218,28 @@ func flowsOf(p *portable, set map[int64]bool, out *FlowReport) {
 		}
 		if x.PairKind == "journal" && x.PairAccountID != x.AccountID {
 			f.PairRef, f.PairAccountID = x.PairRef, x.PairAccountID
-			f.Internal = o != nil && set[o.AccountID] && o.Day == x.Day
+			f.Internal = journalNets(x, o) && set[o.AccountID] && o.Day == x.Day
 		}
+		shares := sharesOf(p, x)
 		switch {
 		case x.AmountCents == nil:
 			warn(x, "unknown_amount", "a flow whose amount the store could not read exactly", nil)
-		case x.QuantityMicros != nil && *x.QuantityMicros != 0:
-			f.Shares = &FlowShares{Symbol: x.Symbol, SecurityKey: x.SecurityKey, QuantityMicros: *x.QuantityMicros, Price: x.Price}
-			value := shareFlowValue(p, x, o)
-			if value != nil {
-				v := *value + *x.AmountCents
+		case len(shares) > 0:
+			f.Shares = shares
+			var partner []FlowShares
+			if o != nil {
+				partner = sharesOf(p, o)
+			}
+			cash := shareCash(p, x)
+			if value := sharesValue(p, shares, partner); value != nil {
+				v := *value + cash
 				f.Cents = &v
 			} else {
 				warn(x, "unvalued_shares", "shares moved in or out, whose value the store does not know: the account's "+
 					"return over this day counts them as gain or loss", nil)
 			}
-			if *x.AmountCents != 0 {
-				warn(x, "shares_with_cash", "shares moved in or out with cash: the flow is both", x.AmountCents)
+			if cash != 0 {
+				warn(x, "shares_with_cash", "shares moved in or out with cash: the flow is both", &cash)
 			}
 		default:
 			cents := *x.AmountCents
@@ -277,20 +288,102 @@ func flowsOf(p *portable, set map[int64]bool, out *FlowReport) {
 	}
 }
 
-// shareFlowValue returns the value in cents of the shares x moved, at its
-// price, or its partner's, times their units; a bond's price is a percent
-// of its face. Nil when neither has a price.
-func shareFlowValue(p *portable, x, o *LedgerRow) *int64 {
-	in, ok := p.instrumentOf(x.SecurityKey, x.Symbol)
+// journalNets reports whether x and o, the two sides of a journal, net as
+// the export plan's pair requires: of opposite cash and no shares, or of
+// opposite shares of one security and no cash.
+func journalNets(x, o *LedgerRow) bool {
+	if o == nil || x.AmountCents == nil || o.AmountCents == nil {
+		return false
+	}
+	cash := noShares(x) && noShares(o) && *x.AmountCents != 0 && opposite(x.AmountCents, o.AmountCents)
+	shares := !noShares(x) && opposite(x.QuantityMicros, o.QuantityMicros) && *x.AmountCents == 0 && *o.AmountCents == 0 &&
+		sameSecurity(x, o)
+	return cash || shares
+}
+
+// sharesOf returns the shares x moved: its quantity of its security, or,
+// when the ledger has none, as for an API row of several securities, the
+// shares of each of its legs of a security whose quantity is not 0, which
+// is nil when the store could not read it exactly. None for cash.
+func sharesOf(p *portable, x *LedgerRow) []FlowShares {
+	if x.QuantityMicros != nil {
+		if *x.QuantityMicros == 0 {
+			return nil
+		}
+		return []FlowShares{{Symbol: x.Symbol, SecurityKey: x.SecurityKey, QuantityMicros: x.QuantityMicros, Price: x.Price}}
+	}
+	var shares []FlowShares
+	for _, l := range p.legs[portableKey{x.AccountID, x.Ref}] {
+		if l.AssetType != "CURRENCY" && (l.QuantityMicros == nil || *l.QuantityMicros != 0) {
+			shares = append(shares, FlowShares{
+				Symbol: l.Symbol, SecurityKey: l.SecurityKey, QuantityMicros: l.QuantityMicros, Price: l.Price,
+			})
+		}
+	}
+	return shares
+}
+
+// shareCash returns the cash that x, a row that moves shares, moved
+// besides them, before its own fees, which are part of the return: a
+// History file row's gross, its amount before its Fees & Comm; an API
+// row's amount with the fees of its legs of a fee type added back, so that
+// the cash of its other legs of cash stays part of it.
+func shareCash(p *portable, x *LedgerRow) int64 {
+	cash := *x.AmountCents
+	if x.Source == "file" {
+		if x.GrossCents != nil {
+			cash = *x.GrossCents
+		}
+		return cash
+	}
+	for _, l := range p.legs[portableKey{x.AccountID, x.Ref}] {
+		if l.AssetType == "CURRENCY" && l.FeeType != "" && l.CostCents != nil {
+			cash -= *l.CostCents // a fee leg's cost is minus its fee
+		}
+	}
+	return cash
+}
+
+// sharesValue returns the value in cents of shares, a row's: the sum of
+// each one's (shareFlowValue), with partner the shares of the row's other
+// side. Nil when one of them has no value.
+func sharesValue(p *portable, shares, partner []FlowShares) *int64 {
+	var sum int64
+	for _, s := range shares {
+		v := shareFlowValue(p, s, partner)
+		if v == nil {
+			return nil
+		}
+		sum += *v
+	}
+	return &sum
+}
+
+// shareFlowValue returns the value in cents of the shares s, at their
+// price, or at that of the shares of their security in partner, times
+// their units; a bond's price is a percent of its face. Nil when neither
+// has a price, or when s's quantity is not known.
+func shareFlowValue(p *portable, s FlowShares, partner []FlowShares) *int64 {
+	if s.QuantityMicros == nil {
+		return nil
+	}
+	in, ok := p.instrumentOf(s.SecurityKey, s.Symbol)
 	if !ok || in.multiplier == 0 {
 		return nil
 	}
-	units := new(big.Rat).SetFrac64(*x.QuantityMicros, 1e6)
+	units := new(big.Rat).SetFrac64(*s.QuantityMicros, 1e6)
 	units.Mul(units, new(big.Rat).SetFloat64(in.multiplier))
-	var prices []*float64
-	prices = append(prices, x.Price)
-	if o != nil {
-		prices = append(prices, o.Price)
+	prices := []*float64{s.Price}
+	for _, o := range partner {
+		// One security as sameSecurity names it: by key, or by symbol when
+		// neither has a key.
+		if s.SecurityKey != "" || o.SecurityKey != "" {
+			if s.SecurityKey == o.SecurityKey {
+				prices = append(prices, o.Price)
+			}
+		} else if s.Symbol != "" && strings.EqualFold(s.Symbol, o.Symbol) {
+			prices = append(prices, o.Price)
+		}
 	}
 	if units.Sign() < 0 {
 		v, _ := shareValue(in, new(big.Rat).Neg(units), prices...)
@@ -305,17 +398,22 @@ func shareFlowValue(p *portable, x, o *LedgerRow) *int64 {
 }
 
 // otherWarning warns of a row booked other that may move money or shares
-// in or out: one the probes have not settled that moves shares, and cash
-// that nothing classifies. Sweeps, a History file's holdings and corporate
-// actions, and rows of nothing move nothing in or out.
-func otherWarning(x *LedgerRow, warn func(*LedgerRow, string, string, *int64)) {
+// in or out: one that moves shares, by its quantity or a leg's, or a
+// journal or transfer of shares of a quantity the store could not read
+// exactly, and cash that nothing classifies. Sweeps, a History file's
+// holdings and corporate actions, trades that the rules could not read,
+// which are the return, and rows of nothing move nothing in or out.
+func otherWarning(p *portable, x *LedgerRow, warn func(*LedgerRow, string, string, *int64)) {
 	switch {
-	case x.Rule == "journal.sweep" || x.Rule == "file.sweep" || x.Rule == "file.holding":
+	case x.Rule == "journal.sweep" || x.Rule == "file.sweep" || x.Rule == "file.holding" || strings.HasPrefix(x.Rule, "trade."):
 	case x.AmountCents == nil:
 		warn(x, "unknown_amount", "a row whose amount the store could not read exactly, booked other", nil)
-	case slices.Contains(x.Flags, "awaits_probe") && x.QuantityMicros != nil && *x.QuantityMicros != 0:
-		warn(x, "unclassified_shares", "shares moved in or out by a kind of row the probes have not settled: if it is "+
-			"a transfer, set its category (schwabtx edit), or a return over this day is not to be trusted", nil)
+	case x.QuantityMicros == nil && slices.Contains(x.Flags, "inexact") && (x.Rule == "file.shares" || x.Rule == "journal.shares"):
+		warn(x, "unclassified_shares", "shares moved in or out, of a quantity the store could not read exactly, by a "+
+			"row booked other: if it is a transfer, a return over this day is not to be trusted", nil)
+	case slices.ContainsFunc(sharesOf(p, x), func(s FlowShares) bool { return s.QuantityMicros != nil }):
+		warn(x, "unclassified_shares", "shares moved in or out by a row booked other: if it is a transfer, set its "+
+			"category (schwabtx edit), or a return over this day is not to be trusted", nil)
 	case *x.AmountCents != 0:
 		warn(x, "unclassified_cash", "cash that nothing classifies, booked other: counted as part of the return; "+
 			"set its category with schwabtx edit if it came in or went out", x.AmountCents)

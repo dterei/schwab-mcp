@@ -15,8 +15,8 @@ import (
 // runFlows prints the external cash flows of accounts, from the store
 // (docs/store.md "Cash flows"): what came into each account from outside
 // it, or left it, and the set's total, in which a journal between two of
-// its accounts on one day cancels; then what a return over those days
-// should say.
+// its accounts on one day that nets with its other side cancels; then what
+// a return over those days should say.
 func runFlows(ctx context.Context, args []string, stdout, stderr io.Writer) (err error) {
 	fl := flag.NewFlagSet("schwabtx flows", flag.ContinueOnError)
 	fl.SetOutput(stderr)
@@ -28,7 +28,7 @@ func runFlows(ctx context.Context, args []string, stdout, stderr io.Writer) (err
 	fl.Usage = func() {
 		fmt.Fprint(fl.Output(), "Usage of schwabtx flows:\n\n  schwabtx flows [flags]\n\nPrints the external cash flows of "+
 			"your accounts: deposits, withdrawals, shares moved in\nor out, and journals between accounts, which cancel in "+
-			"the total when both\nare in it on one day. Trades, income, fees and taxes are no flows.\n\n")
+			"the total when both\nare in it on one day and net. Trades, income, fees and taxes are no flows.\n\n")
 		fl.PrintDefaults()
 	}
 	rest, err := parseInterspersed(fl, args)
@@ -83,18 +83,23 @@ func writeFlows(w io.Writer, r *history.FlowReport) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight|tabwriter.Debug)
 	fmt.Fprintln(tw, "day\taccount\tref\tcategory\tamount\tshares\tin the total\tdescription\t")
 	for _, f := range r.Flows {
-		amount, shares, total := "-", "", "yes"
+		amount, total := "-", "yes"
 		if f.Cents != nil {
 			amount = money(*f.Cents)
 		}
-		if f.Shares != nil {
-			shares = fmt.Sprintf("%s %s", quantityText(f.Shares.QuantityMicros), plainCell(f.Shares.Symbol))
+		var shares []string
+		for _, s := range f.Shares {
+			quantity := "?"
+			if s.QuantityMicros != nil {
+				quantity = quantityText(*s.QuantityMicros)
+			}
+			shares = append(shares, quantity+" "+plainCell(s.Symbol))
 		}
 		if f.Internal {
 			total = "no, with " + f.PairRef
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n", f.Day, plainCell(f.Account), f.Ref, f.Category, amount, shares,
-			total, plainCell(f.Description))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n", f.Day, plainCell(f.Account), f.Ref, f.Category, amount,
+			strings.Join(shares, ", "), total, plainCell(f.Description))
 	}
 	_ = tw.Flush()
 	fmt.Fprintln(w)
@@ -140,13 +145,14 @@ func quantityText(m int64) string {
 }
 
 // writeFlowsJSON prints a report as JSON: money as dollars with two
-// places, from cents, as numbers.
+// places, from cents, as numbers; each flow's shares as a list, empty for
+// cash, of quantities null when the store could not read them exactly.
 func writeFlowsJSON(w io.Writer, r *history.FlowReport) error {
 	type shares struct {
-		Symbol      string      `json:"symbol"`
-		SecurityKey string      `json:"security_key"`
-		Quantity    json.Number `json:"quantity"`
-		Price       *float64    `json:"price"`
+		Symbol      string       `json:"symbol"`
+		SecurityKey string       `json:"security_key"`
+		Quantity    *json.Number `json:"quantity"`
+		Price       *float64     `json:"price"`
 	}
 	type flowJSON struct {
 		Account     string       `json:"account"`
@@ -157,7 +163,7 @@ func writeFlowsJSON(w io.Writer, r *history.FlowReport) error {
 		Kind        string       `json:"kind"`
 		Description string       `json:"description"`
 		Amount      *json.Number `json:"amount"`
-		Shares      *shares      `json:"shares"`
+		Shares      []shares     `json:"shares"`
 		PairRef     string       `json:"pair_ref,omitempty"`
 		PairAccount int64        `json:"pair_account_id,omitempty"`
 		InTotal     bool         `json:"in_total"`
@@ -211,13 +217,15 @@ func writeFlowsJSON(w io.Writer, r *history.FlowReport) error {
 		j := flowJSON{
 			Account: f.Account, AccountID: f.AccountID, Ref: f.Ref, Day: string(f.Day), Category: f.Category,
 			Kind: f.Kind, Description: f.Description, Amount: cents(f.Cents), PairRef: f.PairRef,
-			PairAccount: f.PairAccountID, InTotal: !f.Internal,
+			PairAccount: f.PairAccountID, InTotal: !f.Internal, Shares: []shares{},
 		}
-		if f.Shares != nil {
-			j.Shares = &shares{
-				Symbol: f.Shares.Symbol, SecurityKey: f.Shares.SecurityKey,
-				Quantity: json.Number(quantityText(f.Shares.QuantityMicros)), Price: f.Shares.Price,
+		for _, s := range f.Shares {
+			var quantity *json.Number
+			if s.QuantityMicros != nil {
+				n := json.Number(quantityText(*s.QuantityMicros))
+				quantity = &n
 			}
+			j.Shares = append(j.Shares, shares{Symbol: s.Symbol, SecurityKey: s.SecurityKey, Quantity: quantity, Price: s.Price})
 		}
 		out.Flows = append(out.Flows, j)
 	}

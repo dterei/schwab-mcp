@@ -544,14 +544,16 @@ outside it, or left it, as opposed to what it earned or paid. Deposits,
 withdrawals, shares moved in or out, and journals between your accounts are
 flows; trades, dividends, interest, fees and taxes are not, since they are
 the return. A row's own fees, a wire's say, are part of the return, so its
-flow is the amount before them. Shares moved in or out are a flow at the
-row's price, or of unknown value when the store has none. Each account's
-sums follow, then the total's, in which a journal between two of the
-accounts on one day cancels; one a day apart stays a flow at both ends.
-Warnings say what a return over these days should: shares without a value,
-rows the probes have not settled that move shares, cash that nothing
-classifies, rows that may count twice, and days that neither the API nor a
-complete History file covers.
+flow is the amount before them. Shares moved in or out are a flow of their
+value at the row's price, each security's at its own when a row moves
+several, with any cash the row moved besides its fees, or of unknown value
+when the store has no price. Each account's sums follow, then the total's,
+in which a journal between two of the accounts on one day that nets with
+its other side cancels; one a day apart, or one that does not net, stays a
+flow at both ends. Warnings say what a return over these days should:
+shares without a value, rows booked other that move shares, cash that
+nothing classifies, rows that may count twice, and days that neither the
+API nor a complete History file covers.
 [docs/store.md](../../docs/store.md#cash-flows) has the rules.
 
 ```
