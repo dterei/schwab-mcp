@@ -40,6 +40,9 @@ type portable struct {
 	// latest closed-phase snapshot of each date that has a cash figure, by
 	// date.
 	cash map[int64][]portableCash
+	// newest are the History files, by the prefix of their refs, that list
+	// the newest first, as all their rows in the store say (newestFirst).
+	newest map[string]bool
 }
 
 // A portableKey names a row: a ref is unique only within an account.
@@ -48,10 +51,10 @@ type portableKey struct {
 	ref     string
 }
 
-// A portableAccount is an account exported, with its label: its nickname
-// when no other account exported has it, else Schwab and its masked
-// number, with its ref when even that repeats. A label never holds a full
-// number: nicknames are masked when stored.
+// A portableAccount is an account exported, with its label (labelAccounts):
+// Schwab and its masked number, with its ref when another account's number
+// ends the same way; and its nickname, as the files show it beside the
+// label (cleanNickname).
 type portableAccount struct {
 	id                      int64
 	masked, nickname, label string
@@ -90,6 +93,21 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 	}, entrySelect+where+" ORDER BY e.day, e.time, e.account_id, e.ref", args...); err != nil {
 		return nil, err
 	}
+	// A file's order is that of all its rows, by the day each was posted,
+	// not only of those in the days exported: those may be of one day, or
+	// "as of" days listed above rows posted before them.
+	var files []*LedgerRow
+	if err := queryEach(w, func(rows *sql.Rows) error {
+		x := &LedgerRow{}
+		var day string
+		err := rows.Scan(&x.Ref, &day)
+		x.Day = nytime.Date(day)
+		files = append(files, x)
+		return err
+	}, `SELECT e.ref, coalesce(e.posted_date, e.day, '') FROM entries e WHERE e.source = 'file'`); err != nil {
+		return nil, err
+	}
+	p.newest = newestFirst(files)
 	where, args = exportFilter(exportTable{day: "day", counted: true}, o, account)
 	if err := queryEach(w, func(rows *sql.Rows) error {
 		var k portableKey
@@ -506,7 +524,8 @@ func (p *portable) twoRowEvents() map[portableKey]*LedgerRow {
 	cash, shares := map[day][]*LedgerRow{}, map[day][]*LedgerRow{}
 	for i := range p.rows {
 		x := &p.rows[i]
-		if !slices.Contains(x.Flags, "two_row_event") || x.Symbol == "" || x.AmountCents == nil {
+		if !slices.Contains(x.Flags, "two_row_event") || slices.Contains(x.Flags, "late_api_row") ||
+			slices.Contains(x.Flags, "inexact") || x.PairKind != "" || x.Symbol == "" || x.AmountCents == nil {
 			continue
 		}
 		d := day{x.AccountID, x.Day, strings.ToUpper(x.Symbol)}

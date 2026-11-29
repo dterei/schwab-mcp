@@ -115,7 +115,10 @@ func planRows(p *portable) *plan {
 		rows[i] = &p.rows[i]
 		byKey[portableKey{rows[i].AccountID, rows[i].Ref}] = rows[i]
 	}
-	newest := newestFirst(rows)
+	newest := p.newest
+	if newest == nil {
+		newest = newestFirst(rows)
+	}
 	slices.SortStableFunc(rows, func(a, b *LedgerRow) int { return compareRows(p, newest, a, b) })
 	done := map[portableKey]bool{}
 	events := p.twoRowEvents()
@@ -133,7 +136,7 @@ func planRows(p *portable) *plan {
 	}
 	for k, n := range pl.short {
 		if n.Sign() > 0 {
-			pl.notes[fmt.Sprintf("%s sells %s %s more than the export holds of it, such as shares bought before its first "+
+			pl.notes[fmt.Sprintf("%s sells or moves out %s %s more than the export holds of it, such as shares bought before its first "+
 				"day or before the store's history: the tool will show a short position. Export from an earlier day.",
 				p.account(k.account).label, ratText(n, 6), k.id)] = true
 		}
@@ -249,7 +252,8 @@ func dividendGroups(rows []*LedgerRow) map[portableKey][]*LedgerRow {
 	out := map[portableKey][]*LedgerRow{}
 	for _, x := range rows {
 		if x.Category != "dividend" || x.AmountCents == nil || x.PairKind != "" || x.Day == "" ||
-			(x.QuantityMicros != nil && *x.QuantityMicros != 0) || slices.Contains(x.Flags, "inexact") {
+			(x.QuantityMicros != nil && *x.QuantityMicros != 0) || slices.Contains(x.Flags, "inexact") ||
+			slices.Contains(x.Flags, "late_api_row") {
 			continue
 		}
 		k := key{x.AccountID, x.Day, cmp.Or(x.SecurityKey, "s:"+strings.ToUpper(x.Symbol))}
@@ -283,13 +287,19 @@ func (pr *planner) row(x *LedgerRow) {
 	pr.alone(x)
 }
 
-// partner returns x's partner when the export holds it: counted, of an
-// account exported, inside the days.
+// partner returns x's partner when the export holds it and maps it: counted,
+// of an account exported, inside the days, and not listed by row (no day,
+// inexact, a late API row).
 func (pr *planner) partner(x *LedgerRow) *LedgerRow {
 	if x.PairRef == "" {
 		return nil
 	}
-	return pr.byKey[portableKey{x.PairAccountID, x.PairRef}]
+	o := pr.byKey[portableKey{x.PairAccountID, x.PairRef}]
+	if o == nil || o.Day == "" || o.AmountCents == nil || slices.Contains(o.Flags, "inexact") ||
+		slices.Contains(o.Flags, "late_api_row") {
+		return nil
+	}
+	return o
 }
 
 // pair plans a row that is paired with another, when the pair holds as the
@@ -320,7 +330,7 @@ func (pr *planner) pair(x *LedgerRow) bool {
 			return true
 		}
 	case "journal":
-		if o == nil || slices.Contains(o.Flags, "inexact") || o.AmountCents == nil {
+		if o == nil {
 			return false
 		}
 		cash := noShares(x) && noShares(o) && *x.AmountCents != 0 && opposite(x.AmountCents, o.AmountCents)
@@ -343,11 +353,14 @@ func (pr *planner) pair(x *LedgerRow) bool {
 			return true
 		}
 		in, ok := pr.security(from)
-		if !ok {
-			return true
+		var units *big.Rat
+		if ok {
+			units, ok = pr.units(from, in, *from.QuantityMicros)
 		}
-		units, ok := pr.units(from, in, *from.QuantityMicros)
 		if !ok {
+			// The other side is listed too, for the reason its partner was.
+			last := pr.pl.skips[len(pr.pl.skips)-1]
+			pr.pl.skips = append(pr.pl.skips, planSkip{x: to, reason: last.reason, hint: last.hint})
 			return true
 		}
 		m := move{kind: moveShareTransfer, x: from, refs: from.Ref, to: to, in: in, sec: true, units: units}
@@ -486,7 +499,7 @@ func (pr *planner) dividend(x *LedgerRow) {
 		return
 	}
 	m := move{kind: moveDividend, x: x, refs: strings.Join(refs, "+"), cents: sum, in: in, sec: true}
-	if slices.Contains(x.Flags, "return_of_capital") {
+	if slices.ContainsFunc(group, func(d *LedgerRow) bool { return slices.Contains(d.Flags, "return_of_capital") }) {
 		m.note = "a return of capital"
 		pr.pl.notes["Returns of capital are written as dividends, as income: neither tool takes an activity that lowers "+
 			"a holding's cost. Their notes say which."] = true
@@ -523,7 +536,7 @@ func (pr *planner) cashTrade(x *LedgerRow) {
 		pr.skip(x, "cash_in_lieu", "cash for shares the row does not name, such as cash in lieu of a fraction of a "+
 			"share; book it with its corporate action")
 	default:
-		pr.skip(x, "zero_quantity", "a trade that names no shares; see schwabtx show "+x.Ref)
+		pr.skip(x, "zero_quantity", "a trade that names no shares; see schwabtx status "+x.Ref)
 	}
 }
 
@@ -564,7 +577,7 @@ func (pr *planner) shares(x *LedgerRow) {
 		pr.trade(x, x.Ref, "")
 	default:
 		pr.skip(x, "sign_mismatch", "its cash and its shares move the same way, as a sale whose fees are more than its "+
-			"proceeds would; see schwabtx show "+x.Ref)
+			"proceeds would; see schwabtx status "+x.Ref)
 	}
 }
 
@@ -607,7 +620,7 @@ func (pr *planner) trade(x *LedgerRow, refs, note string) {
 		m.gross = m.cents + m.fees
 	}
 	if m.gross < 0 {
-		pr.skip(x, "sign_mismatch", "its fees are more than its cash; see schwabtx show "+x.Ref)
+		pr.skip(x, "sign_mismatch", "its fees are more than its cash; see schwabtx status "+x.Ref)
 		return
 	}
 	if accrued := bondAccrued(in, units, x.Price, m.gross); accrued > 0 {
@@ -686,13 +699,13 @@ func (pr *planner) spread(x *LedgerRow) bool {
 	var sum int64
 	for _, l := range legs {
 		if l.QuantityMicros == nil || *l.QuantityMicros == 0 || l.CostCents == nil {
-			pr.skip(x, "inexact", "a leg's quantity or cost could not be read exactly; see schwabtx show "+x.Ref)
+			pr.skip(x, "inexact", "a leg's quantity or cost could not be read exactly; see schwabtx status "+x.Ref)
 			return true
 		}
 		sum += *l.CostCents
 	}
 	if slices.Contains(x.Flags, "legs_mismatch") || sum-fees != *x.AmountCents {
-		pr.skip(x, "legs_mismatch", "its legs' cash does not add up to its amount; see schwabtx show "+x.Ref)
+		pr.skip(x, "legs_mismatch", "its legs' cash does not add up to its amount; see schwabtx status "+x.Ref)
 		return true
 	}
 	carrier := -1 // the leg that takes the fees
@@ -723,7 +736,7 @@ func (pr *planner) spread(x *LedgerRow) bool {
 		}
 		q, cost := *l.QuantityMicros, *l.CostCents
 		if (cost < 0) != (q > 0) && cost != 0 {
-			pr.skip(x, "sign_mismatch", "a leg's cash and shares move the same way; see schwabtx show "+x.Ref)
+			pr.skip(x, "sign_mismatch", "a leg's cash and shares move the same way; see schwabtx status "+x.Ref)
 			return true
 		}
 		m := move{
@@ -748,7 +761,7 @@ func (pr *planner) spread(x *LedgerRow) bool {
 				m.gross, m.note = m.cents, "a credit of fees, in the price"
 			}
 			if m.cents < 0 {
-				pr.skip(x, "sign_mismatch", "its fees are more than the cash of the leg that takes them; see schwabtx show "+x.Ref)
+				pr.skip(x, "sign_mismatch", "its fees are more than the cash of the leg that takes them; see schwabtx status "+x.Ref)
 				return true
 			}
 		}
@@ -797,11 +810,11 @@ func (pr *planner) other(x *LedgerRow) {
 		pr.add(m)
 	case slices.Contains(x.Flags, "awaits_probe"):
 		pr.skip(x, "awaits_probe", "a kind of row the probes have not settled; set its category with schwabtx edit")
+	case kind == "expired" || kind == "assigned" || kind == "exercised" || strings.Contains(kind, "exercise"):
+		pr.skip(x, "option_event", "an option's expiration, assignment or exercise; book the option's end by hand")
 	case isCorporateAction(kind):
 		pr.skip(x, "corporate_action", "a split, merger or other corporate action, which %s cannot import; apply it "+
 			"there by hand. A History file may already show quantities as after a split (flag restated_quantity)")
-	case kind == "expired" || kind == "assigned" || kind == "exercised" || strings.Contains(kind, "exercise"):
-		pr.skip(x, "option_event", "an option's expiration, assignment or exercise; book the option's end by hand")
 	case x.Rule == "file.sweep" || x.Rule == "journal.sweep":
 		pr.skip(x, "sweep", "a sweep without its opposite: cash moved between the account and a sweep, which the export "+
 			"cannot tell from cash in or out")
@@ -935,7 +948,11 @@ func positionKey(account int64, in instrument) string {
 	return fmt.Sprintf("A%d %s", account, in.id())
 }
 
-// skip lists x.
+// skip lists x; with the cash row of an event of two rows, its share row
+// too, which the plan holds for it and would otherwise leave out unsaid.
 func (pr *planner) skip(x *LedgerRow, reason, hint string) {
 	pr.pl.skips = append(pr.pl.skips, planSkip{x: x, reason: reason, hint: hint})
+	if s := pr.events[portableKey{x.AccountID, x.Ref}]; s != nil {
+		pr.pl.skips = append(pr.pl.skips, planSkip{x: s, reason: reason, hint: hint})
+	}
 }
