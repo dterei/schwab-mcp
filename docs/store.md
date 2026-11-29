@@ -1187,7 +1187,8 @@ read against Portfolio Performance 0.90:
 3. Once, add the templates: File > Import > CSV files, choose
    `pp-account-transactions.csv`, then the gear button > Import
    configuration..., once for each `.json` file. They then sit in File >
-   Import > Templates.
+   Import > Templates. Portfolio Performance keeps them only once it has
+   been closed normally: close it, and open it again.
 4. Import `pp-account-transactions.csv` with File > Import > Templates >
    "schwabtx v1: account transactions", then
    `pp-portfolio-transactions.csv` with "schwabtx v1: portfolio
@@ -1201,8 +1202,12 @@ read against Portfolio Performance 0.90:
    cancel.
 5. On the review page, leave "Convert buy/sell transactions into
    deliveries" unticked and "Import notes" ticked, leave unticked the rows
-   it marks as possible duplicates, and check the account columns before
-   Finish.
+   marked "Transaction does already exist", and check the account columns
+   before Finish. When Portfolio Performance then offers quote providers
+   for the new securities, choose "Do not change configuration": a provider
+   it picks may change a ticker, and the next import would then make the
+   security again. Until both files are in, it may warn that an account
+   holds fewer shares than it sells.
 6. Book by hand, or with Portfolio Performance's own tools, the rows that
    `pp-setup.txt` lists.
 
@@ -1361,9 +1366,8 @@ category:
 - **What the export holds.** The tools learn your holdings only from the
   export's rows. A sale, a delivery or a transfer out of more than the
   export's own rows hold, but for a short sale or a written option, is
-  written as it is, and a
-  note names the account, the security and how much: the tool will show a
-  short position. Export from an earlier day.
+  written as it is, and a note names the account, the security and how
+  much: the tool will show a short position. Export from an earlier day.
 
 **Listed.** A row that neither format can map exactly is left out and
 listed, with its reason and what you can do:
@@ -1424,14 +1428,15 @@ import.
 
 **Notes** say, where it applies: that options whose multiplier the store
 does not know are written as 100 units a contract; that returns of capital
-are written as dividends; how much of which security an account sells
-beyond what the export holds; that short sales and written options are
+are written as dividends; how much of which security an account sells or
+moves out beyond what the export holds; that short sales and written options are
 plain sales; in Portfolio Performance, that a CUSIP is in WKN and that a
 bond's shares are its face value; in Ghostfolio, that custom profiles are
 valued at their last trade's price, which accounts have no cash in the
 export's days, which dates of an account's cash are left out because of a
-margin or short balance, that its cash comes only from snapshots, that a
-later import adds activities but not cash, that its Import dividends would
+margin or short balance, that its cash comes only from snapshots, that its
+balances are dated midnight UTC, that a later import adds activities but
+not cash, that its Import dividends would
 add each dividend again, and that the file is over the 10 MB that
 Ghostfolio takes, when it is.
 
@@ -1447,11 +1452,15 @@ is its day, the trade day in New York:
 - Portfolio Performance writes Date as `yyyy-MM-dd`, and Time as the row's
   time of day in New York, `HH:mm`, when it has one on its day; else Time is
   empty.
-- Ghostfolio writes an activity's date as its day at its time of day in New
-  York, written as if it were UTC, `2024-04-04T11:54:14.000Z`, so that the
-  date stays the day and one day's activities keep their order; at
-  `T00:00:00.000Z` when it has no time on its day. A balance's date is its
-  market date at `T00:00:00.000Z`.
+- Ghostfolio writes an activity's date as its day at noon UTC, and a row
+  with a time on its day its New York time of day over 24 after noon, to
+  the millisecond: 11:54:14 is `2024-04-04T12:29:45.583Z`. Ghostfolio gives
+  an activity the day its server's time zone reads, and an hour about noon
+  UTC is the same day from UTC−11 to UTC+11, where midnight would be the day
+  before on a server behind UTC; the time keeps one day's activities in
+  their order, which Ghostfolio would otherwise draw by lot. A balance's
+  date is its market date at `T00:00:00.000Z`, as Ghostfolio writes them,
+  so a server behind UTC shows it a day early; a note says so.
 
 A row's amounts are dollars with two places, without grouping, and never
 negative: its type says which way they go. Shares have up to six places, and
@@ -1488,7 +1497,7 @@ and `ghostfolio.json` the three activities:
   "comment": "schwabtx A1 T73508261950",
   "currency": "USD",
   "dataSource": "YAHOO",
-  "date": "2024-04-04T11:54:14.000Z",
+  "date": "2024-04-04T12:29:45.583Z",
   "fee": 0.00,
   "quantity": 1,
   "symbol": "BND",
@@ -1500,7 +1509,7 @@ and `ghostfolio.json` the three activities:
   "comment": "schwabtx A1 T73508261954",
   "currency": "USD",
   "dataSource": "MANUAL",
-  "date": "2024-04-04T11:54:15.000Z",
+  "date": "2024-04-04T12:29:45.625Z",
   "fee": 1.16,
   "quantity": 0,
   "symbol": "864c0603-a50c-5292-8578-cea571fb0156",
@@ -1512,7 +1521,7 @@ and `ghostfolio.json` the three activities:
   "comment": "schwabtx A1 T73508261946",
   "currency": "USD",
   "dataSource": "YAHOO",
-  "date": "2024-04-04T11:56:07.000Z",
+  "date": "2024-04-04T12:29:50.291Z",
   "fee": 0.00,
   "quantity": 0.0378,
   "symbol": "BND",
@@ -1552,6 +1561,44 @@ figure leaves them out, and a note names it.
   since, is not found again.
 - **Ghostfolio takes up to 10 MB** in one file; a note says when the file is
   over, and `-from` and `-to` make it smaller.
+
+## Cash flows
+
+`schwabtx flows` (and `Store.Flows`) reads the external cash flows of a set
+of accounts over days, from the ledger's counted rows, for the returns of
+milestone 4: what came into an account from outside it, or left it.
+
+- **Flows of an account**: rows of category `deposit`, `withdrawal`,
+  `transfer_in`, `transfer_out` and `journal`, positive into the account.
+  A cash row's flow is its `gross`, its amount before its own fees, which
+  are part of the return; shares moved in or out are a flow of their value
+  at the row's price, or at its journal partner's, a bond's in percent of
+  its face, and of unknown value without one. A journal that your decision
+  paired within one account, and that nets, is none.
+- **Flows of the set**: those of its accounts, less the journals between
+  two of them on one day, which cancel (`Internal`). A journal whose two
+  sides are a day apart stays a flow at both ends, which keeps a daily
+  return neutral; one whose other account is outside the set, or whose
+  other side is outside the days, is a flow of the set.
+- **No flows**: trades, dividends, interest, fees and taxes, which are the
+  return; sweeps, a History file's holdings and corporate actions, cancels.
+- **Warnings**: `unvalued_shares` (shares moved without a price),
+  `shares_with_cash`, `unknown_amount` (an amount off the grid),
+  `unclassified_shares` (a row the probes have not settled that moves
+  shares: if it is a transfer, set its category), `unclassified_cash`
+  (cash booked `other` that nothing classifies, counted as return),
+  `unexpected_sign`, `unpaired_journal` (a journal you booked without its
+  other side), `late_api_row` (a file row that may count twice), and
+  `not_whole`: days from the account's first row, or `-from`, to its last,
+  or `-to`, that neither the API nor a complete History file covers. File
+  transactions waiting for you are counted, and hold no flow.
+
+The return math itself is `internal/returns`: the time-weighted return,
+daily as Portfolio Performance's TTWROR, `(V_t + O_t) / (V_{t−1} + I_t)` with
+flows in from the day's start and out from its end, bridged by Modified
+Dietz over days without a value; the money-weighted return, the XIRR of the
+investor's cash; and annualized rates only over a year or more, as GIPS
+asks. Valuing each day is the next part of milestone 4.
 
 ## Backup and restore
 

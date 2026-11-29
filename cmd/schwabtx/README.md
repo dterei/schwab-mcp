@@ -533,6 +533,35 @@ has how each row maps, the import's steps and the limits.
                   whole file
 ```
 
+### schwabtx flows
+
+```
+schwabtx flows [-store PATH] [-account ACCOUNTS] [-from DATE] [-to DATE] [-json]
+```
+
+Prints the external cash flows of your accounts: what came into each from
+outside it, or left it, as opposed to what it earned or paid. Deposits,
+withdrawals, shares moved in or out, and journals between your accounts are
+flows; trades, dividends, interest, fees and taxes are not, since they are
+the return. A row's own fees, a wire's say, are part of the return, so its
+flow is the amount before them. Shares moved in or out are a flow at the
+row's price, or of unknown value when the store has none. Each account's
+sums follow, then the total's, in which a journal between two of the
+accounts on one day cancels; one a day apart stays a flow at both ends.
+Warnings say what a return over these days should: shares without a value,
+rows the probes have not settled that move shares, cash that nothing
+classifies, rows that may count twice, and days that neither the API nor a
+complete History file covers.
+[docs/store.md](../../docs/store.md#cash-flows) has the rules.
+
+```
+-store PATH       the store's file
+-account ACCOUNTS only these accounts, comma-separated (default: all)
+-from DATE        only flows of this day or later
+-to DATE          only flows of this day or earlier
+-json             print the flows and the warnings as JSON
+```
+
 ### schwabtx store
 
 ```

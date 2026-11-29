@@ -1520,3 +1520,28 @@ func TestPortableLateRowsListed(t *testing.T) {
 		}
 	})
 }
+
+// Ghostfolio's activities are dated about noon UTC: a row without a time at
+// noon, one with a time its New York time of day over 24 after noon, to the
+// millisecond, so that rows a second apart keep their order; a time on
+// another day than the row's is not used.
+func TestGhostfolioActivityDates(t *testing.T) {
+	t.Parallel()
+	ny := nytime.NewYork()
+	at := func(day nytime.Date, tm time.Time) *LedgerRow { return &LedgerRow{Day: day, Time: tm} }
+	for _, c := range []struct {
+		x    *LedgerRow
+		want string
+	}{
+		{at("2024-04-04", time.Time{}), "2024-04-04T12:00:00.000Z"},
+		{at("2024-04-04", time.Date(2024, 4, 4, 0, 0, 0, 0, ny)), "2024-04-04T12:00:00.000Z"},
+		{at("2024-04-04", time.Date(2024, 4, 4, 11, 54, 14, 0, ny)), "2024-04-04T12:29:45.583Z"},
+		{at("2024-04-04", time.Date(2024, 4, 4, 11, 54, 15, 0, ny)), "2024-04-04T12:29:45.625Z"},
+		{at("2024-04-04", time.Date(2024, 4, 4, 23, 59, 59, 0, ny)), "2024-04-04T12:59:59.958Z"},
+		{at("2024-04-05", time.Date(2024, 4, 4, 20, 0, 0, 0, ny)), "2024-04-05T12:00:00.000Z"},
+	} {
+		if got := gfDateTime(c.x); got != c.want {
+			t.Errorf("gfDateTime(%s at %v) = %s, want %s", c.x.Day, c.x.Time, got, c.want)
+		}
+	}
+}

@@ -482,9 +482,10 @@ comes once `schwabtx sync` exists.
 
 ### M4. Returns and performance
 
-- [ ] Per-account and whole-portfolio views of the cash flows classified in
+- [x] Per-account and whole-portfolio views of the cash flows classified in
       milestone 2 (a journal between two of your accounts is external to each
-      but internal to the total)
+      but internal to the total): `schwabtx flows`, with what a return over
+      them should warn of
 - [ ] Valuation series: exact from snapshots where they exist. Before the
       first snapshot, holdings and cash are rebuilt backwards from it by
       undoing each transaction, so positions bought or transferred in before
@@ -494,7 +495,9 @@ comes once `schwabtx sync` exists.
       options, bonds), the gap is reported rather than guessed
 - [ ] Time-weighted return (daily chain-linked, Modified Dietz where daily
       values are missing) and money-weighted return (XIRR), per account and
-      in total, over any period
+      in total, over any period. The math is done (`internal/returns`), with
+      Portfolio Performance's, Excel's and LibreOffice's examples as tests;
+      the returns wait for the valuation series
 - [ ] Benchmarks from price history, such as an S&P 500 ETF. Total return
       needs the benchmark's dividends, which the API does not keep: price bars
       carry none and a quote shows only the latest one. Unless daily bars
@@ -681,7 +684,7 @@ Everything planned, by area.
 | MCP | Read-only tools for market data | done |
 | MCP | Resources, a prompt, structured output, tool annotations, masked account numbers | done |
 | MCP | Streamable HTTP on `127.0.0.1`, with a token and an `Origin` check | M7 |
-| Returns | Per-account and whole-portfolio cash flows | M4 |
+| Returns | Per-account and whole-portfolio cash flows | done |
 | Returns | Daily valuation series, exact or rebuilt, with gaps reported | M4 |
 | Returns | TWR, MWR/XIRR, Modified Dietz, per account and in total | M4 |
 | Returns | Benchmarks, income, fees, realized and unrealized gains | M4 |

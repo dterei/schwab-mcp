@@ -260,9 +260,9 @@ func TestExportPortable(t *testing.T) {
 		activities = append(activities, strings.Join([]string{a.Date, a.Type, a.Symbol, a.DataSource, a.Quantity.String(), a.UnitPrice.String()}, " "))
 	}
 	if want := []string{
-		"2026-09-02T00:00:00.000Z BUY AAPL YAHOO 10 150",
-		"2026-09-03T00:00:00.000Z DIVIDEND AAPL YAHOO 1 2.4",
-		"2026-09-04T00:00:00.000Z BUY MSFT YAHOO 4 0",
+		"2026-09-02T12:00:00.000Z BUY AAPL YAHOO 10 150",
+		"2026-09-03T12:00:00.000Z DIVIDEND AAPL YAHOO 1 2.4",
+		"2026-09-04T12:00:00.000Z BUY MSFT YAHOO 4 0",
 	}; !slices.Equal(activities, want) {
 		t.Errorf("the activities are\n%s\nwant\n%s", strings.Join(activities, "\n"), strings.Join(want, "\n"))
 	}

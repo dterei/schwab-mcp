@@ -410,20 +410,20 @@ func priceText(r *big.Rat) string {
 func gfDate(d nytime.Date) string { return string(d) + "T00:00:00.000Z" }
 
 // gfDateTime returns x's date as an activity's: its day, at noon UTC,
-// and for a row with a time on that day, as many seconds after noon as
-// its New York time of day has, over 24, so that one day's activities keep
-// their order, which Ghostfolio would otherwise draw by lot. Ghostfolio
-// gives an activity the day its server's time zone reads, so an hour
-// about noon UTC is the same day from UTC-11 to UTC+11, where midnight is
-// the day before behind UTC.
+// and for a row with a time on that day, its New York time of day over 24
+// after noon, in milliseconds, so that one day's activities keep their
+// order, which Ghostfolio would otherwise draw by lot, and rows a second
+// apart stay apart. Ghostfolio gives an activity the day its server's time
+// zone reads, so an hour about noon UTC is the same day from UTC-11 to
+// UTC+11, where midnight is the day before behind UTC.
 func gfDateTime(x *LedgerRow) string {
-	at := 12 * 3600
+	ms := 12 * 3600 * 1000
 	if !x.Time.IsZero() {
 		if t := x.Time.In(nytime.NewYork()); nytime.DateOf(t) == x.Day {
-			at += (t.Hour()*3600 + t.Minute()*60 + t.Second()) / 24
+			ms += (t.Hour()*3600 + t.Minute()*60 + t.Second()) * 1000 / 24
 		}
 	}
-	return fmt.Sprintf("%sT%02d:%02d:%02d.000Z", x.Day, at/3600, at/60%60, at%60)
+	return fmt.Sprintf("%sT%02d:%02d:%02d.%03dZ", x.Day, ms/3600000, ms/60000%60, ms/1000%60, ms%1000)
 }
 
 // uuidV5 returns the version 5 UUID of name in namespace (RFC 4122 4.3).
