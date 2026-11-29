@@ -70,11 +70,15 @@ const (
 	// keyedRecords is one object whose members are records, each under
 	// its key, but for an errors entry, as quotes come by symbol.
 	keyedRecords
+	// twiceKeyedRecords is one object whose members are objects whose
+	// members are records, each under its two keys, as hours come by
+	// market and product.
+	twiceKeyedRecords
 )
 
 // String names the shape, for a test's report.
 func (s answerShape) String() string {
-	return [...]string{"one record", "a list", "records by key"}[s]
+	return [...]string{"one record", "a list", "records by key", "records by two keys"}[s]
 }
 
 // testdataKinds are the records that the endpoints answer with, in the
@@ -99,6 +103,9 @@ var testdataKinds = []struct {
 	{schwabtest.ExpirationChainRoute, reflect.TypeFor[ExpirationChain](), oneRecord},
 	{schwabtest.InstrumentsRoute, reflect.TypeFor[InstrumentAnswer](), oneRecord},
 	{schwabtest.InstrumentRoute, reflect.TypeFor[InstrumentAnswer](), oneRecord},
+	{schwabtest.MarketsRoute, reflect.TypeFor[MarketHours](), twiceKeyedRecords},
+	{schwabtest.MarketRoute, reflect.TypeFor[MarketHours](), twiceKeyedRecords},
+	{schwabtest.MoversRoute, reflect.TypeFor[Movers](), oneRecord},
 }
 
 // A testdataAnswer is a fixture that answers an endpoint of testdataKinds
@@ -137,14 +144,16 @@ func testdataAnswers(t testing.TB) []testdataAnswer {
 // answerRecords returns the records of an answer of shape as the client
 // reads them: each element of a list, for an endpoint that answers with a
 // list; the value of each member of an object but its errors entry, for one
-// that answers with records by key, in the order sent; or one object, which
-// a list of one may hold, since Schwab's spec has some endpoints answer so.
-// Each record must be an object.
+// that answers with records by key, in the order sent; the value of each
+// member of each member's value, for one that answers with records by two
+// keys, in the order sent; or one object, which a list of one may hold,
+// since Schwab's spec has some endpoints answer so. Each record must be an
+// object.
 func answerRecords(b []byte, shape answerShape) ([]json.RawMessage, error) {
 	list := shape == recordList
 	var records []json.RawMessage
 	switch trimmed := bytes.TrimSpace(b); {
-	case shape == keyedRecords:
+	case shape == keyedRecords || shape == twiceKeyedRecords:
 		if len(trimmed) == 0 || trimmed[0] != '{' {
 			return nil, errors.New("not an object")
 		}
@@ -154,8 +163,15 @@ func answerRecords(b []byte, shape answerShape) ([]json.RawMessage, error) {
 		}
 		records = []json.RawMessage{}
 		for i, k := range keys {
-			if k != "errors" {
+			switch {
+			case shape == keyedRecords && k != "errors":
 				records = append(records, values[i])
+			case shape == twiceKeyedRecords:
+				_, inner, ok := jsonMembers(bytes.TrimSpace(values[i]))
+				if !ok {
+					return nil, fmt.Errorf("the value of %q is not an object", k)
+				}
+				records = append(records, inner...)
 			}
 		}
 	case len(trimmed) > 0 && trimmed[0] == '[':
@@ -208,6 +224,13 @@ func TestAnswerRecords(t *testing.T) {
 		{`{"A":5}`, keyedRecords, nil},
 		{`[{"a":1}]`, keyedRecords, nil},
 		{`{"A":{"a":1}`, keyedRecords, nil},
+		{`{"B":{"b":{"b":2},"c":{"c":3}}, "A":{"a":{"a":1}}}`, twiceKeyedRecords, []string{`{"b":2}`, `{"c":3}`, `{"a":1}`}},
+		{` {} `, twiceKeyedRecords, []string{}},
+		{`{"A":{}}`, twiceKeyedRecords, []string{}},
+		{`{"A":{"a":5}}`, twiceKeyedRecords, nil},
+		{`{"A":[{"a":1}]}`, twiceKeyedRecords, nil},
+		{`{"A":{"a":1}}`, twiceKeyedRecords, nil},
+		{`[{"a":1}]`, twiceKeyedRecords, nil},
 	} {
 		records, err := answerRecords([]byte(tc.body), tc.shape)
 		got := []string{}
@@ -245,6 +268,13 @@ func TestTestdataAnswers(t *testing.T) {
 		"expirationchain.json: 1 ExpirationChain",
 		"instruments.json: 1 InstrumentAnswer",
 		"instruments_fundamental.json: 1 InstrumentAnswer",
+		"markets.json: 3 MarketHours",
+		"markets_2027_holiday.json: 3 MarketHours",
+		"markets_closed.json: 5 MarketHours",
+		"markets_early_close.json: 3 MarketHours",
+		"markets_equity.json: 1 MarketHours",
+		"movers.json: 1 Movers",
+		"movers_closed.json: 1 Movers",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("read %q, want %q", got, want)

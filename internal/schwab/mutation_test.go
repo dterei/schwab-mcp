@@ -165,7 +165,8 @@ func takes(kind string, raw []byte) bool {
 //   - a number, string or boolean sent twice, the same, is no problem, and
 //     an object or array sent twice is one;
 //   - the key in another case, or a key that no field takes beside it,
-//     changes nothing, and Raw is the bytes sent.
+//     changes nothing, and Raw is the bytes sent, but for a key beside a
+//     session of market hours, which is a session that the record names.
 //
 // An account's problems include its positions'. Each member is changed in
 // the first record that has its path, and a record of a shape seen already,
@@ -204,7 +205,7 @@ func TestEveryMemberMutated(t *testing.T) {
 		"quote.52WeekHigh", "fundamental.divExDate", "reference.product", "candles.datetime", "previousCloseDate",
 		"callExpDateMap", "callExpDateMap.expirationDate", "putExpDateMap.optionDeliverablesList.currencyType", "underlying.bid",
 		"expirationList.expirationDate", "instruments.cusip", "instruments.fundamental.marketCap",
-		"instruments.fundamental.nextDividendPayDate",
+		"instruments.fundamental.nextDividendPayDate", "sessionHours.regularMarket.end", "date", "screeners.volume",
 	} {
 		if !mutated[path] {
 			t.Errorf("no member at %s was changed", path)
@@ -245,6 +246,11 @@ func mutateMembers(t *testing.T, typ reflect.Type, i int, raw []byte, done map[s
 		}
 		f, at, ok := fieldAt(typ, keys)
 		key := strings.ToLower(at)
+		var beside []string
+		if pf, pat, ok := fieldAt(typ, keys[:len(keys)-1]); ok && len(keys) > 1 && derefType(pf.Type) == reflect.TypeFor[SessionHours]() {
+			// A record of hours names a session it does not know.
+			beside = []string{pat + `: Schwab sent the session "zzUnknown", which the record does not know; Raw has it`}
+		}
 		copies := 0
 		for _, k := range m.obj.keys {
 			if strings.EqualFold(k, m.obj.keys[m.i]) {
@@ -302,7 +308,7 @@ func mutateMembers(t *testing.T, typ reflect.Type, i int, raw []byte, done map[s
 		m.obj.keys[m.i] = strings.ToUpper(m.obj.keys[m.i])
 		check("in upper case", nil, original)
 		m.obj.keys, m.obj.vals = slices.Insert(m.obj.keys, m.i, "zzUnknown"), slices.Insert(m.obj.vals, m.i, &node{raw: []byte(`"a"`)})
-		check("beside an unknown key", nil, original)
+		check("beside an unknown key", beside, original)
 	}
 	return paths
 }

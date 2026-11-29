@@ -422,6 +422,13 @@ var liveKeys = map[reflect.Type][]string{
 		"avg10DaysVolume", "avg1DayVolume", "avg3MonthVolume", "declarationDate", "dividendFreq", "eps", "dtnVolume",
 		"nextDividendPayDate", "nextDividendDate", "fundLeverageFactor",
 	},
+	reflect.TypeFor[MarketHours]():  {"date", "marketType", "product", "productName", "isOpen", "sessionHours"},
+	reflect.TypeFor[SessionHours](): {"preMarket", "regularMarket", "postMarket"},
+	reflect.TypeFor[Interval]():     {"start", "end"},
+	reflect.TypeFor[Movers]():       {"screeners"},
+	reflect.TypeFor[Mover](): {
+		"description", "volume", "lastPrice", "netChange", "marketShare", "totalVolume", "trades", "netPercentChange", "symbol",
+	},
 }
 
 // field is a struct field as JSON sees it.
@@ -1079,7 +1086,8 @@ func TestDropAnyAlwaysPresentKey(t *testing.T) {
 		"securitiesAccount.currentBalances", "instrument.assetType", "accounts.nickName",
 		"transferItems.instrument.optionDeliverables.deliverable.symbol", "callExpDateMap.optionDeliverablesList.symbol",
 		"putExpDateMap.expirationDate", "underlying.quoteTime", "expirationList.expirationDate",
-		"instruments.exchange", "instruments.fundamental.dtnVolume",
+		"instruments.exchange", "instruments.fundamental.dtnVolume", "date", "sessionHours.regularMarket.start",
+		"screeners", "screeners.symbol", "screeners.totalVolume",
 	} {
 		if !seen[path] {
 			t.Errorf("no case takes out %s", path)
@@ -1448,6 +1456,9 @@ var baseRecords = []struct {
 	{reflect.TypeFor[ExpirationChain](), baseExpirationChain},
 	{reflect.TypeFor[InstrumentAnswer](), baseInstrumentAnswer},
 	{reflect.TypeFor[MarketInstrument](), baseMarketInstrument},
+	{reflect.TypeFor[MarketHours](), baseMarketHours},
+	{reflect.TypeFor[Movers](), baseMoversAnswer},
+	{reflect.TypeFor[Mover](), baseMover},
 }
 
 // baseQuote is a quote with every key that Schwab sends on every quote.
@@ -1553,6 +1564,7 @@ var recordTypes = []reflect.Type{
 	reflect.TypeFor[Fundamental](), reflect.TypeFor[PriceHistory](), reflect.TypeFor[OptionChain](),
 	reflect.TypeFor[OptionContract](), reflect.TypeFor[ExpirationChain](), reflect.TypeFor[Expiration](),
 	reflect.TypeFor[InstrumentAnswer](), reflect.TypeFor[MarketInstrument](), reflect.TypeFor[InstrumentFundamental](),
+	reflect.TypeFor[MarketHours](), reflect.TypeFor[Interval](), reflect.TypeFor[Movers](), reflect.TypeFor[Mover](),
 }
 
 // reachable adds t, if it is a struct, and the struct types that it holds,
@@ -1669,8 +1681,8 @@ func fieldIndex(typ reflect.Type, name string) []int {
 
 // problemsField returns the problems of v, a record, whether exported or not:
 // those of an instrument, an execution's leg, a quote's fundamental block,
-// a chain's contract, an expiration and an instrument's fundamental block
-// are unexported.
+// a chain's contract, an expiration, an instrument's fundamental block and
+// a session's interval are unexported.
 func problemsField(v reflect.Value) []Problem {
 	if f := v.FieldByName("Problems"); f.IsValid() {
 		return f.Interface().([]Problem)
@@ -1689,6 +1701,9 @@ func problemsField(v reflect.Value) []Problem {
 	}
 	if f, ok := reflect.TypeAssert[*InstrumentFundamental](v.Addr()); ok {
 		return f.problems
+	}
+	if iv, ok := reflect.TypeAssert[*Interval](v.Addr()); ok {
+		return iv.problems
 	}
 	return v.Addr().Interface().(*Instrument).problems
 }

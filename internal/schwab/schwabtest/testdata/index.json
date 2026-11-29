@@ -114,6 +114,139 @@
     "cr": 0
   },
   {
+    "file": "markets.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/markets",
+      "query": "markets=equity%2Coption&date=2026-11-13"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on the answers of market hours that evargas963/Ed-s-Console-App (2026, 383 answers read from 2026-10-07 to 2026-11-19), jwplatta/schwab_rb (2025) and z-Wind/schwab_api (2024) keep: equity's and option's hours of 2026-11-13, a session of the NYSE's calendar, in the windows that Schwab has served since 2026-10-20, option before equity, as most answers have them, each record keyed by its product, its keys in the order of every capture, and times in New York's with their offset",
+    "cr": 0
+  },
+  {
+    "file": "markets_2027_holiday.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/markets",
+      "query": "markets=equity%2Coption&date=2027-01-01"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on evargas963/Ed-s-Console-App's answers read on 2026-10-07 (2026): New Year's Day of 2027, on which the NYSE has no session, answered open with a full session, as Schwab answered each of 2027's holidays then, and options with a regular session alone, as every answer read that day has them; the fake does not serve it",
+    "cr": 0
+  },
+  {
+    "file": "markets_closed.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/markets",
+      "query": "markets=equity%2Coption%2Cbond%2Cfuture%2Cforex&date=2026-11-15"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on the answers of market hours that evargas963/Ed-s-Console-App (2026, 383 answers read from 2026-10-07 to 2026-11-19), jwplatta/schwab_rb (2025) and z-Wind/schwab_api (2024) keep: the five markets on a Sunday, each one record named by its market, closed, without productName or sessionHours, as jwplatta/schwab_rb's answer of 2025-07-20 has them",
+    "cr": 0
+  },
+  {
+    "file": "markets_early_close.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/markets",
+      "query": "markets=equity%2Coption&date=2026-11-27"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on the answers of market hours that evargas963/Ed-s-Console-App (2026, 383 answers read from 2026-10-07 to 2026-11-19), jwplatta/schwab_rb (2025) and z-Wind/schwab_api (2024) keep: the early close of 2026-11-27 at 13:00, equity's post-market to 17:00 and index options' regular session to 13:15 as Schwab answered for that date on 2026-10-07; the options' pre- and post-market windows of an early close are a guess, since no answer read after 2026-10-20 is of one",
+    "cr": 0
+  },
+  {
+    "file": "markets_equity.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/markets/equity",
+      "query": "date=2026-11-13"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on the answers of market hours that evargas963/Ed-s-Console-App (2026, 383 answers read from 2026-10-07 to 2026-11-19), jwplatta/schwab_rb (2025) and z-Wind/schwab_api (2024) keep and Schwabdev's print of market_hour(\"equity\") (2024): one market, in the same two levels as an answer of several",
+    "cr": 0
+  },
+  {
+    "file": "movers.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/movers/$DJI",
+      "query": "sort=VOLUME"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on the answers of movers that z-Wind/schwab_api (2024), 2020dataanalysis/2024schwab (2024) and jwplatta/schwab_rb (2025) keep: ten of the Dow's members by volume, largest first, as of the close of 2026-11-13, their keys in the order of every capture, descriptions in either case as Schwab's short names come, netPercentChange a fraction to 4 places, marketShare each volume's percent of totalVolume, the index's, the same on every row; AAPL's figures are its quote's in quotes.json",
+    "cr": 0
+  },
+  {
+    "file": "movers_closed.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/movers/$DJI",
+      "query": "sort=VOLUME"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on what schwab-py's live tests of 2026 assert of every index on a date without a session: no movers",
+    "cr": 0
+  },
+  {
     "file": "order.json",
     "request": {
       "method": "GET",

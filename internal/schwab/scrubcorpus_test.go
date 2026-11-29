@@ -660,6 +660,21 @@ func TestScrubberPlantedCorpus(t *testing.T) {
 			},
 		},
 		{
+			name: "answers of market hours and movers, which the scrubber does not scrub yet", amounts: keep, accounts: 3,
+			answers: func(corpusBase) ([]testAnswer, []string) {
+				return []testAnswer{
+					jsonAnswer("/marketdata/v1/markets", "date=2026-10-08&markets=equity", 200, `{"equity":{"EQ":`+baseMarketHours+`}}`),
+					jsonAnswer("/marketdata/v1/markets/equity", "", 200, `{"equity":{"equity":`+baseClosedHours+`}}`),
+					jsonAnswer("/marketdata/v1/movers/$DJI", "sort=VOLUME", 200, moversOf(baseMover)),
+				}, nil
+			},
+			leftOut: map[string]string{
+				"002": "an answer of markets, which the scrubber does not scrub until a recording of it has been read",
+				"003": "an answer of market, which the scrubber does not scrub until a recording of it has been read",
+				"004": "an answer of movers, which the scrubber does not scrub until a recording of it has been read",
+			},
+		},
+		{
 			name: "an answer of market data, of no kind the policy covers", amounts: keep, accounts: 3,
 			answers: func(corpusBase) ([]testAnswer, []string) {
 				return []testAnswer{jsonAnswer("/marketdata/v1/XYZ/quotes", "", 200, `{"XYZ":{"assetMainType":"EQUITY"}}`)}, nil

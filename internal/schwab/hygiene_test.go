@@ -296,8 +296,9 @@ func (c *valueChecker) checkJSON(file, kind string, tab *table, root *node) {
 
 // recordPath returns path, a key path in an answer of kind, as a path in
 // its record: path without a chain's expiration and strike keys, or, in an
-// answer of records by key, path without the key of the record; or nil for
-// a path in the errors entry of such an answer, which no record holds.
+// answer of records by key, path without the key of the record, or by two
+// keys, without both; or nil for a path in the errors entry of such an
+// answer, or above its records, which no record holds.
 func recordPath(kind string, path []string) []string {
 	k, ok := kindByName(kind)
 	switch {
@@ -306,6 +307,11 @@ func recordPath(kind string, path []string) []string {
 			return nil
 		}
 		return path[1:]
+	case ok && k.shape == twiceKeyedRecords:
+		if len(path) < 2 {
+			return nil
+		}
+		return path[2:]
 	case ok:
 		path, _ = recordKeys(k.typ, path)
 	}
@@ -893,6 +899,27 @@ func TestValueHygieneCatches(t *testing.T) {
 			"instruments.fundamental.beta: not a number",
 		},
 		{"a block's key that no field takes", "instruments_fundamental.json", addAt("zzNote", `"short"`, "instruments", "fundamental"), ""},
+
+		// An answer of hours holds each record to the table's rules by its
+		// path within the record, past its market's and product's keys.
+		{"an hours' date that is a time", "markets.json", setAt(`"2026-11-13T00:00:00-05:00"`, "option", "EQO", "date"), "option.EQO.date: not a date"},
+		{
+			"a session's end that is no time", "markets.json",
+			setAt(`"16:00"`, "equity", "EQ", "sessionHours", "regularMarket", "end"), "equity.EQ.sessionHours.regularMarket.end: not a time",
+		},
+		{"a market type off the list", "markets_closed.json", setAt(`"BONDS"`, "bond", "bond", "marketType"), "bond.bond.marketType: not a value of its closed list"},
+		{"a product with a space", "markets_equity.json", setAt(`"E Q"`, "equity", "EQ", "product"), "equity.EQ.product: not a product's code"},
+		{"eight digits in a product's name", "markets.json", setAt(`"equity 12345678"`, "equity", "EQ", "productName"), "eight digits"},
+		{"a session that no field takes", "markets.json", addAt("overnight", `[]`, "option", "IND", "sessionHours"), ""},
+		{"a market's value that is no object", "markets.json", setAt(`5`, "equity"), "equity: no rule of the scrub policy for markets covers it"},
+
+		// An answer of movers holds each mover to the table's rules, and
+		// no text to eight digits; its volumes, numbers, may have eight.
+		{"a mover's symbol that is no symbol", "movers.json", setAt(`"AAPL!"`, "screeners", "symbol"), "screeners.symbol: not a symbol"},
+		{"eight digits in a mover's description", "movers.json", setAt(`"NVIDIA Corp 12345678"`, "screeners", "description"), "eight digits"},
+		{"a mover's figure that is no number", "movers.json", setAt(`"0.0081"`, "screeners", "netPercentChange"), "screeners.netPercentChange: not a number"},
+		{"a direction off the list", "movers.json", addAt("direction", `"UP"`, "screeners"), "screeners.direction: not a value of its closed list"},
+		{"a mover's key that no field takes", "movers.json", addAt("zzNote", `"short"`, "screeners"), ""},
 		{"an error with a key of no error's", "errors/invalid_account_400.json", addAt("accountNumber", `"29470135"`), "an answer of no kind"},
 		{
 			"an account's answer that is a page", "accounts.json", replaceText(string(readTestdata(t, "accounts.json")), "<html><body>Hi</body></html>"),

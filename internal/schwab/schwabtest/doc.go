@@ -84,9 +84,17 @@
 // or descriptions, in the world's order; {} when nothing is found. GET
 // /marketdata/v1/instruments/{cusip} sends the instrument of that CUSIP,
 // and answers any other with 400 and an error whose status is "404", as
-// Schwab is reported to. A path under /trader/v1/ or /marketdata/v1/ that
-// no Route serves and nothing else answers gets a 404 that says it is the
-// fake's.
+// Schwab is reported to. GET /marketdata/v1/markets, and
+// /marketdata/v1/markets/{market_id} for one market, send the hours of the
+// markets asked on the date asked, or the fake's New York date, from the
+// NYSE's calendar (package nyse) in Schwab's windows of 2026, as
+// MarketHoursBody says, and refuse a date more than 7 days before the
+// fake's date or more than a year after it with Schwab's 400s. GET
+// /marketdata/v1/movers/{symbol_id} sends the movers that SetMovers or
+// LoadFixtures set for the index on a date of the fake's clock with a
+// session, and none on a date without one, as moversAnswer says. A path
+// under /trader/v1/ or /marketdata/v1/ that no Route serves and nothing
+// else answers gets a 404 that says it is the fake's.
 //
 // # How it reads a row
 //
@@ -196,4 +204,26 @@
 //     own and of a short pattern carry its words as a client's tests keep
 //     them, in a body whose title is a guess; the 400 to an unknown CUSIP
 //     and to a pattern that is no regular expression say they are guesses.
+//   - Of market hours, the options' pre-market from 07:30 to 09:25 and
+//     equity options' post-market of 15 minutes are as Schwab served them
+//     in each answer of its own date from 2026-10-20 on; the fake serves
+//     them on every date, though no answer read since then of a later
+//     date is known, and on an early close too, after its close at 13:00,
+//     which no answer shows;
+//     bond and future are closed on every date, as forex is reported to
+//     be, though no answer of either on a date with a session is known;
+//     the markets come option first, then equity, then the rest, in no
+//     order Schwab is known to keep. Schwab's calendar of 2027, read in
+//     October 2026, held none of the NYSE's holidays; the fake's follows
+//     the NYSE's (markets_2027_holiday.json keeps Schwab's answer). Its
+//     answers to a market it does not know, to one asked twice, to a date
+//     not written 2006-01-02 and to a path of a market it does not know
+//     are not recorded, and the fake's say they are guesses.
+//   - Of movers, Schwab is reported to ignore the sort and the frequency,
+//     and the fake does too; it sends an index's movers at every hour of a
+//     date with a session, though what Schwab sends before the open or
+//     after the close in 2026 is not known, and in 2024 it sent rows whose
+//     change was their last price then. Its answers to an index, a sort or
+//     a frequency that is none of the spec's are not recorded, and the
+//     fake's say they are guesses.
 package schwabtest

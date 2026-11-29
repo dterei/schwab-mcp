@@ -135,6 +135,22 @@ var quotesKind = answerKind{
 	},
 }
 
+// marketHoursKindOf returns the kind of the hours' answer called name,
+// which route answers with: records of hours by market and product,
+// decoded as Client.MarketHours decodes them.
+func marketHoursKindOf(name string, route schwabtest.Route) answerKind {
+	return answerKind{
+		name: name, route: route, typ: reflect.TypeFor[MarketHours](), shape: twiceKeyedRecords,
+		decode: func(r *reply) ([]reflect.Value, []Problem, error) {
+			a, err := decodeMarketHours(r.body)
+			if err != nil {
+				return nil, nil, &decodeError{what: "the market hours", err: err}
+			}
+			return valuesOf(a.Hours), a.Problems, nil
+		},
+	}
+}
+
 // answerKinds are the kinds of answer that checkAnswer reads, each named
 // after its route.
 var answerKinds = []answerKind{
@@ -153,6 +169,9 @@ var answerKinds = []answerKind{
 	answerKindOf[ExpirationChain]("expirationChain", schwabtest.ExpirationChainRoute, oneRecord),
 	answerKindOf[InstrumentAnswer]("instruments", schwabtest.InstrumentsRoute, oneRecord),
 	answerKindOf[InstrumentAnswer]("instrument", schwabtest.InstrumentRoute, oneRecord),
+	marketHoursKindOf("markets", schwabtest.MarketsRoute),
+	marketHoursKindOf("market", schwabtest.MarketRoute),
+	answerKindOf[Movers]("movers", schwabtest.MoversRoute, oneRecord),
 }
 
 // kindOfRoute returns the kind of answer that route answers with, if it is
@@ -240,13 +259,25 @@ func checkAnswer(kind string, body []byte) []finding {
 // recordsOf returns the records of v, an answer of k decoded as any that
 // k's decoder took: each element of a list, a list of one taken for one
 // record among them; the value of each member of an object of records by
-// key but its errors entry, in no order; or else v.
+// key but its errors entry, in no order; the value of each member of each
+// member's value, of an object of records by two keys, in no order; or
+// else v.
 func (k answerKind) recordsOf(v any) []any {
 	if m, ok := v.(map[string]any); ok && k.shape == keyedRecords {
 		var records []any
 		for _, key := range slices.Sorted(maps.Keys(m)) {
 			if key != "errors" {
 				records = append(records, m[key])
+			}
+		}
+		return records
+	}
+	if m, ok := v.(map[string]any); ok && k.shape == twiceKeyedRecords {
+		var records []any
+		for _, key := range slices.Sorted(maps.Keys(m)) {
+			inner, _ := m[key].(map[string]any)
+			for _, product := range slices.Sorted(maps.Keys(inner)) {
+				records = append(records, inner[product])
 			}
 		}
 		return records
@@ -377,6 +408,33 @@ func TestCheckAnswer(t *testing.T) {
 			"unknown key: description: no field takes it", "unknown key: exchange: no field takes it",
 			"unknown key: symbol: no field takes it",
 		}},
+		{"hours", "markets", string(readTestdata(t, "markets_closed.json")), nil},
+		{"one market's hours", "market", `{"equity":{"EQ":` + baseMarketHours + `}}`, nil},
+		{"no hours", "markets", `{}`, nil},
+		{"hours' problems and unknown keys", "markets", `{"equity":{"EQ":` + withKeys(hoursWith(`{"regularMarket":[`+
+			withKeys(baseInterval, "end", `"16:00"`, "zz", "1")+`],"overnight":[]}`), "isOpen", "1", "zz", "1") + `}}`, []string{
+			"problem: isOpen: Schwab sent a number where a boolean was expected",
+			`problem: sessionHours.regularMarket.end: Schwab sent "…", which is not a time`,
+			`problem: sessionHours: Schwab sent the session "…", which the record does not know; Raw has it`,
+			"unknown key: sessionHours.overnight: no field takes it",
+			"unknown key: sessionHours.regularMarket.zz: no field takes it",
+			"unknown key: zz: no field takes it",
+		}},
+		{"a market sent twice", "markets", `{"equity":{"equity":` + baseClosedHours + `},"equity":{"EQ":` + baseMarketHours + `}}`, []string{
+			"problem: equity: Schwab sent it more than once; the last copy counts",
+			"repeated key: equity: sent 2 times, an object or array among the copies",
+		}},
+		{"a product that is no record", "markets", `{"option":{"EQO":null}}`, []string{
+			"problem: option.EQO: Schwab sent null where an object was expected",
+		}},
+		{"hours as a list", "markets", `[` + baseMarketHours + `]`, []string{"problem: the answer is an array, not an object"}},
+		{"movers", "movers", string(readTestdata(t, "movers.json")), nil},
+		{"no movers", "movers", baseMoversAnswer, nil},
+		{"a mover's problems and unknown keys", "movers", moversOf(withKeys(baseMover, "trades", `"5"`, "zz", "1"), "null"), []string{
+			"problem: screeners.trades: Schwab sent a string where a number was expected",
+			"problem: screeners: Schwab sent null where an object was expected",
+			"unknown key: screeners.zz: no field takes it",
+		}},
 
 		{"an object for a list", "accounts", `{"x":1,"x":1}`, []string{"problem: the answer is an object, not a list"}},
 		{"null for a list", "transactions", "null", []string{"problem: the answer is null, not a list"}},
@@ -447,11 +505,11 @@ func TestCheckAnswer(t *testing.T) {
 		}
 	}
 	defer func() {
-		if r := recover(); fmt.Sprint(r) != `checkAnswer: no kind of answer is called "movers"` {
+		if r := recover(); fmt.Sprint(r) != `checkAnswer: no kind of answer is called "streamer"` {
 			t.Errorf("checkAnswer of a kind it does not read: %v", r)
 		}
 	}()
-	checkAnswer("movers", []byte("{}"))
+	checkAnswer("streamer", []byte("{}"))
 }
 
 // valueFree takes out each value that a problem quotes, a string or a
@@ -1281,6 +1339,19 @@ func TestCheckTheFakesAnswers(t *testing.T) {
 		check("instruments", "/marketdata/v1/instruments", q)
 	}
 	check("instrument", "/marketdata/v1/instruments/037833100", nil)
+	// The hours of each market, on dates with and without a session, by
+	// either path, and the movers of the fixtures' index and of one
+	// without movers, on a date with a session, testNow's, and without.
+	f.SetNow(func() time.Time { return testNow })
+	for _, date := range []string{"2026-10-08", "2026-10-10", "2026-11-26", "2026-11-27"} {
+		check("markets", "/marketdata/v1/markets", url.Values{"markets": {"equity,option,bond,future,forex"}, "date": {date}})
+	}
+	check("market", "/marketdata/v1/markets/option", nil)
+	check("movers", "/marketdata/v1/movers/$DJI", url.Values{"sort": {"VOLUME"}})
+	check("movers", "/marketdata/v1/movers/OPTION_ALL", nil)
+	f.SetNow(func() time.Time { return testNow.AddDate(0, 0, 2) })
+	check("movers", "/marketdata/v1/movers/$DJI", nil)
+	f.SetNow(func() time.Time { return testNow })
 	for _, k := range answerKinds {
 		if kinds[k.name] == 0 {
 			t.Errorf("no answer of %s was checked", k.name)

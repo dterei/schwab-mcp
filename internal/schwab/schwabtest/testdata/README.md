@@ -74,6 +74,29 @@ Every file here today is made by hand; none is a recording.
   exponent, and SPY's company figures a fund's, as VTI's are.
   `LoadFixtures` serves both, each search finding its instruments in the
   world, and each one's CUSIP finding it.
+- `markets.json`, `markets_early_close.json`, `markets_closed.json`,
+  `markets_equity.json` and `markets_2027_holiday.json` are answers of
+  `GET /marketdata/v1/markets` and `/markets/{market_id}`, modeled on the
+  383 answers that evargas963/Ed-s-Console-App kept from 2026-10-07 to
+  2026-11-19, and on those of jwplatta/schwab_rb and z-Wind/schwab_api: an
+  object keyed by market, each keyed by product, option before equity.
+  The first four are what the fake makes up from the NYSE's calendar for
+  their requests: equity's and option's hours of 2026-11-13 in the windows
+  Schwab has served since 2026-10-20, the early close of 2026-11-27, the
+  five markets closed on a Sunday, one record each named by its market,
+  and equity's alone by its path. `markets_2027_holiday.json` keeps what
+  Schwab answered on 2026-10-07 for New Year's Day of 2027, open, with the
+  options' regular session alone, which the fake, by the NYSE's calendar,
+  answers closed. The fake refuses a date more than 7 days before its date
+  or more than a year after it with Schwab's 400s, in the words that
+  evargas963/Ed-s-Console-App's capture of 2026-10-07 keeps.
+- `movers.json` and `movers_closed.json` are answers of
+  `GET /marketdata/v1/movers/{symbol_id}`, modeled on the captures of
+  z-Wind/schwab_api, 2020dataanalysis/2024schwab and jwplatta/schwab_rb,
+  and on schwab-py's live tests of 2026: ten of the Dow's members by
+  volume as of the close of 2026-11-13, AAPL's figures its quote's, and no
+  movers, as Schwab sends on a date without a session. `LoadFixtures`
+  serves `movers.json` as `$DJI`'s on a date with a session.
 - `errors/` holds Schwab's error bodies and pages, rebuilt from community
   logs and from the gateway's documented faults. Each entry's `source` says
   which, and whether Schwab has been seen sending it. The refusals of the

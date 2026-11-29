@@ -225,6 +225,12 @@ var (
 	// instrumentDayGrammar is a day as an instrument's fundamentals write
 	// one, 2024-08-12 00:00:00.0, which readDay reads without a problem.
 	instrumentDayGrammar = stringGrammar("an instrument's day", isInstrumentDay)
+	// dateGrammar is a date alone, 2026-11-13, as market hours write the
+	// date they are of, which readDay reads without a problem.
+	dateGrammar = stringGrammar("a date", isDate)
+	// productGrammar is a product of market hours, such as EQ, EQO or IND,
+	// or a market's name, such as equity, on a date without a session.
+	productGrammar = stringGrammar("a product's code", productForm.MatchString)
 )
 
 var (
@@ -270,6 +276,9 @@ var (
 	bidAskSizeForm = regexp.MustCompile(`^[0-9]{1,7}X[0-9]{1,7}$`)
 	// optionRootsForm is one or more option roots joined by commas.
 	optionRootsForm = regexp.MustCompile(`^[A-Z0-9]{1,6}(?:,[A-Z0-9]{1,6})*$`)
+	// productForm is a product of market hours: a letter, then letters,
+	// digits and underscores.
+	productForm = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,15}$`)
 )
 
 // isTime reports whether s is a time as Schwab writes one, which readTime
@@ -292,6 +301,13 @@ func isInstrumentDay(s string) bool {
 	var ps []Problem
 	day, _ := readDay(jsonText(s), "", &ps)
 	return len(ps) == 0 && day != ""
+}
+
+// isDate reports whether s is a date alone, which readDay reads without
+// a problem.
+func isDate(s string) bool {
+	_, err := time.Parse(time.DateOnly, s)
+	return err == nil && len(s) == len(time.DateOnly)
 }
 
 // isJavaDate reports whether s is a time as Java's Date.toString writes it.
@@ -427,6 +443,13 @@ var (
 	// which name an exchange-traded fund ETF.
 	instrumentAssetTypes = enumOf("BOND", "EQUITY", "ETF", "EXTENDED", "FOREX", "FUTURE", "FUTURE_OPTION", "FUNDAMENTAL", "INDEX",
 		"INDICATOR", "MUTUAL_FUND", "OPTION", "UNKNOWN")
+	// hoursMarketTypes are the market types of the spec's hours, the same
+	// list as its instruments' asset types; answers have held EQUITY,
+	// OPTION, BOND, FUTURE and FOREX.
+	hoursMarketTypes = enumOf("BOND", "EQUITY", "ETF", "EXTENDED", "FOREX", "FUTURE", "FUTURE_OPTION", "FUNDAMENTAL", "INDEX",
+		"INDICATOR", "MUTUAL_FUND", "OPTION", "UNKNOWN")
+	// moverDirections are the directions of the spec's movers.
+	moverDirections = enumOf("up", "down")
 	// faultCodes are the gateway's codes, those of testdata/errors.
 	faultCodes = enumOf("messaging.adaptors.http.flow.GatewayTimeout", "messaging.adaptors.http.flow.ServiceUnavailable",
 		"oauth.v2.InvalidApiKey", "protocol.http.TooBigBody")
@@ -806,17 +829,49 @@ var instrumentAnswerTable = &table{rules: slices.Concat(
 	keepAt(fundStrategies, "instruments.fundamental.fundStrategy"),
 )}
 
+// marketHoursTable is the policy for an answer of market hours, by the
+// path within a record, without its market's and product's keys: public
+// times and Schwab's codes, which name no one, all kept.
+var marketHoursTable = &table{rules: slices.Concat(
+	keepAt(dateGrammar, "date"),
+	keepAt(hoursMarketTypes, "marketType"),
+	keepAt(productGrammar, "product"),
+	keepAt(nameGrammar, "productName"),
+	keepAt(boolGrammar, "isOpen"),
+	keepAt(timeGrammar, slices.Concat(under("sessionHours.preMarket", "start", "end"),
+		under("sessionHours.regularMarket", "start", "end"), under("sessionHours.postMarket", "start", "end"))...),
+	keepAt(codeGrammar, "exchange", "category"),
+)}
+
+// moversTable is the policy for an answer of movers: market data, kept.
+// Its volumes have eight digits or more, as an account number has, but are
+// numbers of shares, never an account's.
+var moversTable = &table{rules: slices.Concat(
+	keepAt(marketSymbolGrammar, "screeners.symbol"),
+	keepAt(nameGrammar, "screeners.description"),
+	keepAt(numberGrammar, under("screeners", "lastPrice", "netChange", "netPercentChange", "volume", "trades", "totalVolume",
+		"marketShare", "last", "change")...),
+	keepAt(moverDirections, "screeners.direction"),
+)}
+
 // answerRule returns the rule for the values at path in an answer of kind,
 // whose table is tab, and whether there is one: tab's for the path, without
 // a chain's expiration and strike keys; or, in an answer of records by
 // key, tab's for the path within its record, and quoteErrorsTable's for
-// its errors entry.
+// its errors entry; or, in an answer of records by two keys, tab's for the
+// path within its record.
 func answerRule(kind string, tab *table, path []string) (rule, bool) {
 	if k, ok := kindByName(kind); ok && k.shape == keyedRecords && len(path) > 0 {
 		if path[0] == "errors" {
 			return quoteErrorsTable.rule(path)
 		}
 		return tab.rule(path[1:])
+	}
+	if k, ok := kindByName(kind); ok && k.shape == twiceKeyedRecords {
+		if len(path) < 2 {
+			return rule{}, false
+		}
+		return tab.rule(path[2:])
 	}
 	if k, ok := kindByName(kind); ok {
 		path, _ = recordKeys(k.typ, path)
@@ -866,6 +921,9 @@ var policyTables = map[string]*table{
 	"expirationChain": expirationChainTable,
 	"instruments":     instrumentAnswerTable,
 	"instrument":      instrumentAnswerTable,
+	"markets":         marketHoursTable,
+	"market":          marketHoursTable,
+	"movers":          moversTable,
 	errorsKind:        errorsTable,
 }
 
@@ -900,6 +958,7 @@ func policyKindOf(pages []*errorPage, e schwabtest.Entry, body []byte) (string, 
 // been read and the kind is taken off.
 var unscrubbedKinds = []string{
 	"orders", "order", "allOrders", "quotes", "priceHistory", "chains", "expirationChain", "instruments", "instrument",
+	"markets", "market", "movers",
 }
 
 // scrubbedKindOf returns the kind of the answer that e names, given its
@@ -1301,7 +1360,8 @@ func TestScrubPolicyFitsTheRecords(t *testing.T) {
 		"accountNumbers": accountNumbersTable, "accounts": accountTable, "transactions": transactionTable,
 		"instruments": instrumentTable, "userPreference": userPreferenceTable, "errors": errorsTable, "orders": orderTable,
 		"quotes": quoteTable, "quoteErrors": quoteErrorsTable, "priceHistory": priceHistoryTable, "chains": optionChainTable,
-		"expirationChain": expirationChainTable, "instrumentAnswer": instrumentAnswerTable,
+		"expirationChain": expirationChainTable, "instrumentAnswer": instrumentAnswerTable, "marketHours": marketHoursTable,
+		"movers": moversTable,
 	} {
 		for i, r := range tab.rules {
 			for _, other := range tab.rules[i+1:] {
@@ -1359,6 +1419,13 @@ func TestGrammars(t *testing.T) {
 			`"2024-04-04T15:56:07"`, `"2024-04-04T5:56:07Z"`, `"2024-13-04T15:56:07Z"`, `"2024-02-30"`, `"2024-04-04T24:00:00Z"`,
 			`"2024-04-04T15:56:07+2400"`, `"2024-04-04T15:56:07.1234567890Z"`, `"2024-04-04 15:56:07Z"`, `"2024-04-04T15:56:07,5Z"`,
 			`"Mon Nov 02 10:01:02 EST 2026"`, `"29470135"`, `1712246167`, `null`, `""`,
+		}},
+		{dateGrammar, []string{`"2026-11-13"`, `"2024-02-29"`}, []string{
+			`"2026-11-13T00:00:00-05:00"`, `"2026-11-13 00:00:00.0"`, `"2026-02-29"`, `"2026-13-01"`, `"20261113"`, `"2026-1-13"`,
+			`20261113`, `null`, `""`,
+		}},
+		{productGrammar, []string{`"EQ"`, `"EQO"`, `"IND"`, `"equity"`, `"forex"`, `"FUTURE_OPTION"`}, []string{
+			`"E Q"`, `"EQ/O"`, `"1EQ"`, `"_EQ"`, `""`, `"ABCDEFGHIJKLMNOPQ"`, `5`, `null`,
 		}},
 		{symbolGrammar, []string{
 			`"AAPL"`, `"SWVXX"`, `"BRK.B"`, `"BRK/B"`, `"$SPX"`, `"XYZ   260619P00045000"`, `"SPXW  260619C05000000"`,
@@ -1446,6 +1513,9 @@ func TestPolicyKinds(t *testing.T) {
 		"transaction.json": "transaction", "user_preference.json": "userPreference", "orders.json": "orders",
 		"order.json": "order", "quotes.json": "quotes", "pricehistory.json": "priceHistory", "chains.json": "chains",
 		"expirationchain.json": "expirationChain", "instruments.json": "instruments", "instruments_fundamental.json": "instruments",
+		"markets.json": "markets", "markets_early_close.json": "markets", "markets_closed.json": "markets",
+		"markets_2027_holiday.json": "markets", "markets_equity.json": "market", "movers.json": "movers",
+		"movers_closed.json": "movers",
 	}
 	for _, e := range schwabtest.Index() {
 		want, ok := routes[e.File]
@@ -1482,6 +1552,9 @@ func TestPolicyKinds(t *testing.T) {
 		{policyEntry("GET", "/marketdata/v1/expirationchain", 200), `{}`, "expirationChain"},
 		{policyEntry("GET", "/marketdata/v1/instruments", 200), `{}`, "instruments"},
 		{policyEntry("GET", "/marketdata/v1/instruments/037833100", 200), `{}`, "instrument"},
+		{policyEntry("GET", "/marketdata/v1/markets", 200), `{}`, "markets"},
+		{policyEntry("GET", "/marketdata/v1/markets/equity", 200), `{}`, "market"},
+		{policyEntry("GET", "/marketdata/v1/movers/$DJI", 200), `{}`, "movers"},
 		{policyEntry("GET", "/marketdata/v1/AAPL/quotes", 200), `{}`, ""},
 		{policyEntry("GET", "/trader/v1/test", 200), `{"ok":true}`, ""},
 		{policyEntry("GET", "/marketdata/v1/quotes", 401), string(readTestdata(t, "errors/not_authorized_401.json")), errorsKind},

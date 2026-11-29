@@ -1,0 +1,42 @@
+{
+  "option": {
+    "option": {
+      "date": "2026-11-15",
+      "marketType": "OPTION",
+      "product": "option",
+      "isOpen": false
+    }
+  },
+  "equity": {
+    "equity": {
+      "date": "2026-11-15",
+      "marketType": "EQUITY",
+      "product": "equity",
+      "isOpen": false
+    }
+  },
+  "bond": {
+    "bond": {
+      "date": "2026-11-15",
+      "marketType": "BOND",
+      "product": "bond",
+      "isOpen": false
+    }
+  },
+  "future": {
+    "future": {
+      "date": "2026-11-15",
+      "marketType": "FUTURE",
+      "product": "future",
+      "isOpen": false
+    }
+  },
+  "forex": {
+    "forex": {
+      "date": "2026-11-15",
+      "marketType": "FOREX",
+      "product": "forex",
+      "isOpen": false
+    }
+  }
+}

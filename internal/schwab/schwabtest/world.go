@@ -483,9 +483,10 @@ func (s *Server) SetRowByID(hash string, id int64, body string) {
 // the quotes of quotes.json, whose candles the fake makes up from each
 // one's last price, the option chain of chains.json,
 // expirationchain.json as the expiration chain of the symbol its index
-// entry asks for, and the instruments of instruments.json, those of
+// entry asks for, the instruments of instruments.json, those of
 // instruments_fundamental.json with their fundamental blocks in their
-// place.
+// place, and movers.json as the movers of the index its index entry asks
+// for. The hours of markets the fake makes up from the NYSE's calendar.
 func (s *Server) LoadFixtures() {
 	s.t.Helper()
 	s.mu.Lock()
@@ -608,6 +609,18 @@ func (s *Server) loadFixtures() error {
 	}
 	if err := s.setChains(string(mustFixture("chains.json"))); err != nil {
 		return fmt.Errorf("chains.json: %w", err)
+	}
+	for _, e := range Index() {
+		if e.File != "movers.json" {
+			continue
+		}
+		index, ok := strings.CutPrefix(e.Request.Path, "/marketdata/v1/movers/")
+		if unescaped, err := url.PathUnescape(index); ok && err == nil {
+			index = unescaped
+		}
+		if err := s.setMovers(index, string(mustFixture(e.File))); err != nil {
+			return fmt.Errorf("movers.json: %w", err)
+		}
 	}
 	for _, e := range Index() {
 		if e.File != "expirationchain.json" {

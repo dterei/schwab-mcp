@@ -40,6 +40,12 @@ const (
 	// description, and InstrumentRoute finds one by its CUSIP.
 	InstrumentsRoute Route = "GET /marketdata/v1/instruments"
 	InstrumentRoute  Route = "GET /marketdata/v1/instruments/{cusip}"
+	// MarketsRoute answers the hours of markets on a date, and MarketRoute
+	// those of one market, the same.
+	MarketsRoute Route = "GET /marketdata/v1/markets"
+	MarketRoute  Route = "GET /marketdata/v1/markets/{market_id}"
+	// MoversRoute answers the movers of an index.
+	MoversRoute Route = "GET /marketdata/v1/movers/{symbol_id}"
 	// TestRoute answers {"ok":true}. It is not Schwab's.
 	TestRoute Route = "GET /trader/v1/test"
 )
@@ -48,7 +54,7 @@ const (
 var allRoutes = []Route{
 	AccountNumbersRoute, AccountsRoute, AccountRoute, TransactionsRoute, TransactionRoute,
 	OrdersRoute, OrderRoute, AllOrdersRoute, UserPreferenceRoute, QuotesRoute, PriceHistoryRoute, ChainsRoute,
-	ExpirationChainRoute, InstrumentsRoute, InstrumentRoute, TestRoute,
+	ExpirationChainRoute, InstrumentsRoute, InstrumentRoute, MarketsRoute, MarketRoute, MoversRoute, TestRoute,
 }
 
 // apiPrefixes are the paths of the API, which need an access token.
@@ -125,6 +131,8 @@ type Server struct {
 	expirations map[string]string
 	// instruments are the instruments (instruments.go), in the order set.
 	instruments []*instrument
+	// movers are the answers of movers (markets.go) by index.
+	movers map[string]string
 }
 
 // New starts a fake over HTTP, which the end of the test closes.
@@ -370,6 +378,12 @@ func (s *Server) own(route Route, r *http.Request) answer {
 		return s.instrumentsAnswer(q)
 	case InstrumentRoute:
 		return s.instrumentByCUSIP(r.PathValue("cusip"))
+	case MarketsRoute:
+		return s.marketHoursAnswer(q)
+	case MarketRoute:
+		return s.marketHourAnswer(r.PathValue("market_id"), q)
+	case MoversRoute:
+		return s.moversAnswer(r.PathValue("symbol_id"), q)
 	case TestRoute:
 		return s.built(http.StatusOK, []byte(`{"ok":true}`))
 	default:

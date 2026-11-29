@@ -52,6 +52,23 @@ func TestFakeAgreesWithTheClient(t *testing.T) {
 	if !slices.Equal(schwabtest.TransactionTypes(), types) {
 		t.Errorf("the fake's transaction types %v, the client's %v", schwabtest.TransactionTypes(), types)
 	}
+	var markets []string
+	for _, m := range Markets() {
+		markets = append(markets, string(m))
+	}
+	if !slices.Equal(schwabtest.HoursMarkets(), markets) {
+		t.Errorf("the fake's markets %v, the client's %v", schwabtest.HoursMarkets(), markets)
+	}
+	var indexes []string
+	for _, i := range MoverIndexes() {
+		indexes = append(indexes, string(i))
+	}
+	if !slices.Equal(schwabtest.MoverIndexes(), indexes) {
+		t.Errorf("the fake's indexes of movers %v, the client's %v", schwabtest.MoverIndexes(), indexes)
+	}
+	if schwabtest.MarketHoursPast != MarketHoursPast {
+		t.Errorf("the fake serves hours %d days back, the client says %d", schwabtest.MarketHoursPast, MarketHoursPast)
+	}
 }
 
 // An expires_in of 0 or less is taken as 1800 seconds by the client and,
@@ -292,6 +309,29 @@ func TestFakeAnswersDecode(t *testing.T) {
 	byCUSIP, err := cl.InstrumentByCUSIP(ctx, quotes.Quotes[0].Reference.CUSIP)
 	if err != nil || len(byCUSIP.Problems) > 0 || len(byCUSIP.Instruments) != 1 || byCUSIP.Instruments[0].Symbol != "AAPL" {
 		t.Fatalf("InstrumentByCUSIP: %+v, %v", byCUSIP, err)
+	}
+	// The hours of every market on the fixtures' date and on a Sunday, and
+	// the movers of the fixtures' index, which name AAPL with its quote's
+	// figures, and of one without movers, on the fixtures' date.
+	s.SetNow(func() time.Time { return time.Date(2026, 11, 13, 21, 40, 0, 0, time.UTC) })
+	for date, products := range map[Date]int{"2026-11-13": 6, "2026-11-15": 5} {
+		hours, err := cl.MarketHours(ctx, date, Markets()...)
+		if err != nil || len(hours.Problems) > 0 || len(hours.Hours) != products {
+			t.Fatalf("MarketHours(%s): %+v, %v", date, hours, err)
+		}
+		noProblems(t, hours.Hours, func(h MarketHours) []Problem { return h.Problems })
+	}
+	movers, err := cl.Movers(ctx, MoversQuery{Index: MoversDJI, Sort: MoversByVolume})
+	if err != nil || len(movers.Problems) > 0 || len(movers.Screeners) != MaxMovers {
+		t.Fatalf("Movers: %+v, %v", movers, err)
+	}
+	noProblems(t, movers.Screeners, func(m Mover) []Problem { return m.Problems })
+	if m, q := movers.Screeners[1], quotes.Quotes[0]; m.Symbol != q.Symbol || m.LastPrice != *q.Quote.LastPrice ||
+		m.NetChange != q.Quote.NetChange || m.Volume != *q.Quote.TotalVolume || m.Description != q.Reference.Description {
+		t.Errorf("%s's mover %+v disagrees with its quote", q.Symbol, m)
+	}
+	if none, err := cl.Movers(ctx, MoversQuery{Index: MoversOptionPut}); err != nil || len(none.Problems) > 0 || len(none.Screeners) != 0 {
+		t.Fatalf("Movers of an index without movers: %+v, %v", none, err)
 	}
 
 	s.SetUserPreference("")
