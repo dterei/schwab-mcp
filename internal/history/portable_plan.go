@@ -71,6 +71,8 @@ type move struct {
 	valuePrice *big.Rat
 	// opening says that a sale opens a short position.
 	opening bool
+	// capital says that a dividend is, or holds, a return of capital.
+	capital bool
 	// note is said of it in the files, "" for nothing.
 	note string
 }
@@ -125,7 +127,7 @@ func planRows(p *portable) *plan {
 	for _, s := range events {
 		done[portableKey{s.AccountID, s.Ref}] = true
 	}
-	dividends := dividendGroups(rows)
+	dividends := dividendGroups(p, rows)
 	positions := map[string]*big.Rat{}
 	pr := &planner{p: p, pl: pl, byKey: byKey, done: done, events: events, dividends: dividends, positions: positions}
 	for _, x := range rows {
@@ -241,8 +243,8 @@ func fileOrdinal(ref string) (string, int, bool) {
 // dividendGroups gathers the dividends of one account, day and security
 // that the store counts, such as a dividend and its adjustment, so that
 // they are written as their sum: by the key of the group's first row, in
-// the ledger's order.
-func dividendGroups(rows []*LedgerRow) map[portableKey][]*LedgerRow {
+// the ledger's order. A dividend whose legs move shares is in none.
+func dividendGroups(p *portable, rows []*LedgerRow) map[portableKey][]*LedgerRow {
 	type key struct {
 		account int64
 		day     nytime.Date
@@ -253,7 +255,7 @@ func dividendGroups(rows []*LedgerRow) map[portableKey][]*LedgerRow {
 	for _, x := range rows {
 		if x.Category != "dividend" || x.AmountCents == nil || x.PairKind != "" || x.Day == "" ||
 			(x.QuantityMicros != nil && *x.QuantityMicros != 0) || slices.Contains(x.Flags, "inexact") ||
-			slices.Contains(x.Flags, "late_api_row") {
+			slices.Contains(x.Flags, "late_api_row") || legShares(p, x) {
 			continue
 		}
 		k := key{x.AccountID, x.Day, cmp.Or(x.SecurityKey, "s:"+strings.ToUpper(x.Symbol))}
@@ -333,7 +335,8 @@ func (pr *planner) pair(x *LedgerRow) bool {
 		if o == nil {
 			return false
 		}
-		cash := noShares(x) && noShares(o) && *x.AmountCents != 0 && opposite(x.AmountCents, o.AmountCents)
+		cash := noShares(x) && noShares(o) && !legShares(pr.p, x) && !legShares(pr.p, o) && *x.AmountCents != 0 &&
+			opposite(x.AmountCents, o.AmountCents)
 		shares := !noShares(x) && opposite(x.QuantityMicros, o.QuantityMicros) && *x.AmountCents == 0 && *o.AmountCents == 0 &&
 			sameSecurity(x, o)
 		if !cash && !shares {
@@ -374,6 +377,18 @@ func (pr *planner) pair(x *LedgerRow) bool {
 // noShares reports whether x moves no shares.
 func noShares(x *LedgerRow) bool { return x.QuantityMicros == nil || *x.QuantityMicros == 0 }
 
+// legShares reports whether x, without a quantity, moves shares in its
+// legs: a row of two or more securities, whose quantity the ledger leaves
+// empty.
+func legShares(p *portable, x *LedgerRow) bool {
+	if x.QuantityMicros != nil {
+		return false
+	}
+	return slices.ContainsFunc(p.legs[portableKey{x.AccountID, x.Ref}], func(l LegRow) bool {
+		return l.AssetType != "CURRENCY" && l.QuantityMicros != nil && *l.QuantityMicros != 0
+	})
+}
+
 // sameSecurity reports whether x and o name one security: by key, or by
 // symbol when neither has a key.
 func sameSecurity(x, o *LedgerRow) bool {
@@ -404,6 +419,12 @@ func (pr *planner) alone(x *LedgerRow) {
 		default:
 			pr.skip(x, "shape", "a "+x.Category+" that moves shares, which neither format holds; book it by hand")
 		}
+		return
+	}
+	if x.Category != "buy" && x.Category != "sell" && x.Category != "other" && legShares(pr.p, x) {
+		// A buy or a sale of several securities is a spread, and a row
+		// booked other is listed by what it is.
+		pr.skip(x, "legs", "moves several securities in one row, which neither format maps; book it by hand")
 		return
 	}
 	switch x.Category {
@@ -500,9 +521,7 @@ func (pr *planner) dividend(x *LedgerRow) {
 	}
 	m := move{kind: moveDividend, x: x, refs: strings.Join(refs, "+"), cents: sum, in: in, sec: true}
 	if slices.ContainsFunc(group, func(d *LedgerRow) bool { return slices.Contains(d.Flags, "return_of_capital") }) {
-		m.note = "a return of capital"
-		pr.pl.notes["Returns of capital are written as dividends, as income: neither tool takes an activity that lowers "+
-			"a holding's cost. Their notes say which."] = true
+		m.capital, m.note = true, "a return of capital"
 	}
 	if len(group) > 1 {
 		m.note = strings.TrimPrefix(m.note+"; the sum of "+strings.Join(refs, ", "), "; ")
@@ -818,7 +837,7 @@ func (pr *planner) other(x *LedgerRow) {
 	case x.Rule == "file.sweep" || x.Rule == "journal.sweep":
 		pr.skip(x, "sweep", "a sweep without its opposite: cash moved between the account and a sweep, which the export "+
 			"cannot tell from cash in or out")
-	case *x.AmountCents == 0 && noShares(x):
+	case *x.AmountCents == 0 && noShares(x) && !legShares(pr.p, x):
 		pr.pl.zero++
 	default:
 		pr.skip(x, "other", "booked other: set its category with schwabtx edit, or book it by hand")

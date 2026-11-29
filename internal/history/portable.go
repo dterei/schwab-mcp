@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,9 +20,9 @@ import (
 // The portable formats, pp and ghostfolio, map the ledger's counted rows
 // onto what another tool imports (docs/store.md "Exports"). Both read the
 // same things, in Export's one read: the accounts, the ledger's rows in
-// range with their legs, the securities they name, and, for ghostfolio,
-// each account's cash by market date. The files are made from what was
-// read once the read has ended.
+// range with their legs, the store's securities and its rows that move
+// shares, and, for ghostfolio, each account's cash by market date. The
+// files are made from what was read once the read has ended.
 
 // A portable is what a portable format read from the store.
 type portable struct {
@@ -33,9 +32,15 @@ type portable struct {
 	rows []LedgerRow
 	// legs are each row's legs, in order.
 	legs map[portableKey][]LegRow
-	// securities are the securities that the rows and their legs name, by
-	// key.
+	// securities are every security of the store, by key, so that a
+	// security has the same name in every export (instrumentNames).
 	securities map[string]portableSecurity
+	// shareRows are the store's counted rows that move shares, of every day
+	// and account, in the ledger's order, so that every export of the store
+	// tells alike which stocks have left the market (delisted).
+	shareRows []LedgerRow
+	// given is the account given, when one is.
+	given sql.NullInt64
 	// cash is each account's cash by market date, for ghostfolio: the
 	// latest closed-phase snapshot of each date that has a cash figure, by
 	// date.
@@ -52,9 +57,9 @@ type portableKey struct {
 }
 
 // A portableAccount is an account exported, with its label (labelAccounts):
-// Schwab and its masked number, with its ref when another account's number
-// ends the same way; and its nickname, as the files show it beside the
-// label (cleanNickname).
+// Schwab and its masked number, with its ref when the number of an account
+// of a lower ref ends the same way; and its nickname, as the files show it
+// beside the label (cleanNickname).
 type portableAccount struct {
 	id                      int64
 	masked, nickname, label string
@@ -79,11 +84,15 @@ type portableCash struct {
 }
 
 // readPortable reads what a portable format needs, of the account given
-// (or every account) and the days o bounds; withCash reads the accounts'
-// cash by market date too.
+// (or every account) and the days o bounds, with the store's securities
+// and its rows that move shares, of every day and account; withCash reads
+// the accounts' cash by market date too.
 func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool) (*portable, error) {
 	w := reader(r)
-	p := &portable{legs: map[portableKey][]LegRow{}, securities: map[string]portableSecurity{}, cash: map[int64][]portableCash{}}
+	p := &portable{
+		legs: map[portableKey][]LegRow{}, securities: map[string]portableSecurity{}, cash: map[int64][]portableCash{},
+		given: account,
+	}
 	where, args := exportFilter(exportTable{day: "day", counted: true}, o, account)
 	where = strings.ReplaceAll(where, "v.", "e.")
 	if err := queryEach(w, func(rows *sql.Rows) error {
@@ -108,6 +117,15 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 		return nil, err
 	}
 	p.newest = newestFirst(files)
+	// Whether a stock has left the market is told by its last move in the
+	// store, not only in the days exported.
+	if err := queryEach(w, func(rows *sql.Rows) error {
+		x, err := scanLedgerRow(rows)
+		p.shareRows = append(p.shareRows, x)
+		return err
+	}, entrySelect+" WHERE e.counted = 1 AND e.quantity_micros <> 0 ORDER BY e.day, e.time, e.account_id, e.ref"); err != nil {
+		return nil, err
+	}
 	where, args = exportFilter(exportTable{day: "day", counted: true}, o, account)
 	if err := queryEach(w, func(rows *sql.Rows) error {
 		var k portableKey
@@ -133,22 +151,15 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 		return nil, err
 	}
 
-	keys := map[string]bool{}
 	ids := map[int64]bool{}
 	if account.Valid {
 		ids[account.Int64] = true
 	}
 	for _, x := range p.rows {
 		ids[x.AccountID] = true
-		if x.SecurityKey != "" {
-			keys[x.SecurityKey] = true
-		}
-		for _, l := range p.legs[portableKey{x.AccountID, x.Ref}] {
-			if l.SecurityKey != "" {
-				keys[l.SecurityKey] = true
-			}
-		}
 	}
+	// Every security of the store is read, so that a security's name is
+	// the same in every export, whatever it exports.
 	if err := queryEach(w, func(rows *sql.Rows) error {
 		var s portableSecurity
 		var asset, typ, symbol, cusip, description, putCall, expiration, underlying sql.NullString
@@ -164,7 +175,7 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 		return nil
 	}, `SELECT s.security_key, s.asset_type, s.type, s.symbol, s.cusip, s.description, s.put_call, s.strike,
 		s.expiration_day, s.multiplier, s.underlying_symbol
-		FROM json_each(?) k JOIN securities s ON s.security_key = k.value`, mustJSON(slices.Sorted(maps.Keys(keys)))); err != nil {
+		FROM securities s`); err != nil {
 		return nil, err
 	}
 
@@ -224,19 +235,23 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 }
 
 // labelAccounts gives each account its label: Schwab and its masked
-// number, with its ref when another account's number ends the same way.
-// Nicknames, which you can change at Schwab, name no account: the files
-// would then name it otherwise from one export to the next.
+// number, with its ref when the number of an account of a lower ref ends
+// the same way. Refs only grow, and no account is ever removed, so an
+// account that the store learns later never changes an earlier one's
+// label. Nicknames, which you can change at Schwab, name no account: the
+// files would then name it otherwise from one export to the next.
 func labelAccounts(accounts []portableAccount) {
-	labels := map[string]int{}
+	first := map[string]int64{}
 	for i := range accounts {
 		a := &accounts[i]
 		a.label = "Schwab " + a.masked
-		labels[a.label]++
+		if id, seen := first[a.label]; !seen || a.id < id {
+			first[a.label] = a.id
+		}
 	}
 	for i := range accounts {
 		a := &accounts[i]
-		if labels[a.label] > 1 {
+		if first[a.label] != a.id {
 			a.label = fmt.Sprintf("%s (A%d)", a.label, a.id)
 		}
 	}

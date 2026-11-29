@@ -1226,9 +1226,12 @@ read against Portfolio Performance 0.90:
 **Accounts** are named by their masked number, never by their nicknames,
 which you can change at Schwab and which would then name an account
 otherwise from one export to the next: `Schwab ...135`, and `Schwab ...135
-(A1)` when another account of the store ends in the same three digits. The
-names are made over every account of the store, so an account has the same
-name in every export, whatever `-account`, `-from` and `-to` select.
+(A4)` when an account of a lower ref, such as A1, ends in the same three
+digits. The account of the lowest ref keeps the bare name, and refs only
+grow, so an account that the store learns later never renames one it knew
+before. The names are made over every account of the store, so an account
+has the same name in every export, whatever `-account`, `-from` and `-to`
+select.
 
 - In Portfolio Performance an account is a securities account, `Schwab
   ...135`, and a deposit account, `Schwab ...135 Cash`. Every row names its
@@ -1258,9 +1261,9 @@ by its latest symbol, CUSIP and name, else the row's symbol:
 
 | Security | Portfolio Performance | Ghostfolio |
 | --- | --- | --- |
-| A stock, an ETF or a fund (asset type `EQUITY`, `COLLECTIVE_INVESTMENT`, `MUTUAL_FUND`, `ETF`, or none, as in a History file) whose symbol is a plain ticker: a letter, up to five letters or digits, and a class of up to three letters after `.` or `/` | Ticker Symbol, as Yahoo writes it, a class after a dash: `BRK-B` for `BRK/B` and `BRK.B`, since Portfolio Performance cuts a ticker at its first dot | the same ticker, data source `YAHOO`; a custom profile when the export's last move of its shares is their removal by a corporate action (a cash merger's, or a reverse split's old shares), since Yahoo may no longer know it, or when `-ghostfolio-manual` names it |
+| A stock, an ETF or a fund (asset type `EQUITY`, `COLLECTIVE_INVESTMENT`, `MUTUAL_FUND`, `ETF`, or none, as in a History file) whose symbol is a plain ticker: a letter, up to five letters or digits, and a class of up to three letters after `.` or `/` | Ticker Symbol, as Yahoo writes it, a class after a dash: `BRK-B` for `BRK/B` and `BRK.B`, since Portfolio Performance cuts a ticker at its first dot | the same ticker, data source `YAHOO`; a custom profile when the store's last move of its shares, of any day and account, is their removal by a corporate action (a cash merger's, or a reverse split's old shares), since Yahoo may no longer know it, so that every export of the store gives it the same profile; or when `-ghostfolio-manual` names it |
 | An option, by its OCC symbol, a History file's symbol, or the store's contract | Ticker Symbol: its OCC symbol without padding, `XYZ260918C00050000` | a custom profile, asset class `EQUITY` |
-| An option on a future | Ticker Symbol: its symbol as Schwab writes it, `/ESH25_P5050:XCME` | a custom profile |
+| An option on a future | WKN: its symbol as Schwab writes it, `/ESH25_P5050:XCME`, since Portfolio Performance would cut a ticker at the dot of a strike such as `110.5` | a custom profile |
 | A bond (asset type `FIXED_INCOME`, or a History file's symbol that is a CUSIP with its check digit right), or another security known only by its CUSIP | WKN: its CUSIP | a custom profile with its CUSIP; a bond's of asset class `FIXED_INCOME`, sub-class `BOND` |
 | Anything else | WKN: its symbol | a custom profile |
 
@@ -1268,9 +1271,10 @@ by its latest symbol, CUSIP and name, else the row's symbol:
   Portfolio Performance takes WKN as it is written, so a later import finds
   the security by it, which a note says. Security Name is one name for each
   security, on every row, so that whichever row makes the security in
-  Portfolio Performance names it: its name in the store; else the
-  description of a History file's row of a trade, a journal, a transfer or
-  booked `other` that names it; else its OCC symbol or symbol.
+  Portfolio Performance names it: its name in the store, the same in every
+  export; else the description of a History file's row of a trade, a
+  journal, a transfer or booked `other` that names it; else its OCC symbol
+  or symbol.
 - **Ghostfolio**'s custom profile (data source `MANUAL`) has as its symbol a
   UUID (version 5) made from the security, the same in every export, and as
   its name its OCC symbol, CUSIP or symbol and ` (schwabtx)`. A stock gets
@@ -1380,6 +1384,9 @@ listed, with its reason and what you can do:
 - `reversal_signs`: a cancel with the sign of the trade it cancels, so that
   the cash counts twice.
 - `shape`: a `dividend`, `interest`, `fee` or `tax` that moves shares.
+- `legs`: a row of several securities, which moves their shares in its
+  legs, other than a `buy` or `sell` (a spread) or a row booked `other`;
+  neither format maps it, so book it by hand.
 - `sign_mismatch`: shares and cash that move the same way, or fees more
   than the cash they are taken from.
 - `zero_quantity`: a `buy` or `sell` of cash that names no shares and is
@@ -1422,23 +1429,29 @@ Shares moved without cash that the store has no price for are written all
 the same, since leaving them out would leave the holding wrong, and listed
 apart, as `needs_value`: in Portfolio Performance at a value of 0, which you
 set there, a transfer between your accounts included; in Ghostfolio, but for
-such a transfer, at a price of 0, which it counts as their cost, and which
-you edit there, though an activity you edited is not found again by a later
-import.
+such a transfer, at a price of 0: shares in at a cost of 0, and shares out
+as a sale for nothing, which it books as a loss of their whole cost. You
+edit the price there, though an activity you edited is not found again by a
+later import.
 
 **Notes** say, where it applies: that options whose multiplier the store
 does not know are written as 100 units a contract; that returns of capital
-are written as dividends; how much of which security an account sells or
-moves out beyond what the export holds; that short sales and written options are
-plain sales; in Portfolio Performance, that a CUSIP is in WKN and that a
-bond's shares are its face value; in Ghostfolio, that custom profiles are
-valued at their last trade's price, which accounts have no cash in the
-export's days, which dates of an account's cash are left out because of a
-margin or short balance, that its cash comes only from snapshots, that its
-balances are dated midnight UTC, that a later import adds activities but
-not cash, that its Import dividends would
-add each dividend again, and that the file is over the 10 MB that
-Ghostfolio takes, when it is.
+are written as dividends, which in Portfolio Performance their notes say,
+and in Ghostfolio the note lists by their comments; how much of which
+security an account sells or moves out beyond what the export holds; that
+short sales and written options are plain sales; in Portfolio Performance,
+that a CUSIP is in WKN and that a bond's shares are its face value; in
+Ghostfolio, that custom profiles are valued at their last trade's price,
+that shares moved between your accounts are a sale and a buy, which
+restarts their cost, which stocks that left the market an earlier export
+may have written on their Yahoo ticker (see Re-imports below), which
+accounts have no cash in the export's days, which dates of an account's
+cash are left out because of a margin or short balance, that its cash comes
+only from snapshots, that its balances are dated midnight UTC and its
+activities about noon UTC, which a server at UTC+12 or later reads as the
+next day, that a later import adds activities but not cash, that its Import
+dividends would add each dividend again, and that the file is over the
+10 MB that Ghostfolio takes, when it is.
 
 **Order, dates and times.** Rows are written in the order they happened, as
 far as the store knows: by day, then by account, by its name; an account's
@@ -1456,11 +1469,12 @@ is its day, the trade day in New York:
   with a time on its day its New York time of day over 24 after noon, to
   the millisecond: 11:54:14 is `2024-04-04T12:29:45.583Z`. Ghostfolio gives
   an activity the day its server's time zone reads, and an hour about noon
-  UTC is the same day from UTC−11 to UTC+11, where midnight would be the day
-  before on a server behind UTC; the time keeps one day's activities in
-  their order, which Ghostfolio would otherwise draw by lot. A balance's
-  date is its market date at `T00:00:00.000Z`, as Ghostfolio writes them,
-  so a server behind UTC shows it a day early; a note says so.
+  UTC is the same day from UTC−11 to UTC+11, and the next day at UTC+12 or
+  later, where midnight would be the day before on a server behind UTC; a
+  note says so. The time keeps one day's activities in their order, which
+  Ghostfolio would otherwise draw by lot. A balance's date is its market
+  date at `T00:00:00.000Z`, as Ghostfolio writes them, so a server behind
+  UTC shows it a day early; a note says so.
 
 A row's amounts are dollars with two places, without grouping, and never
 negative: its type says which way they go. Shares have up to six places, and
@@ -1547,7 +1561,8 @@ figure leaves them out, and a note names it.
 - **Splits** and the other corporate actions are listed, for you to apply in
   each tool by hand; neither format writes them.
 - **Shares without a price** are written at 0, and listed, for you to value
-  in each tool.
+  in each tool, except that Ghostfolio leaves out a transfer of them between
+  your accounts, and lists both rows.
 - **Re-imports.** Export only the days after the last import (`-from`), and
   import each day once. Portfolio Performance marks a row as a possible
   duplicate when it already holds one of the same day, amount, shares,
@@ -1558,7 +1573,14 @@ figure leaves them out, and a note names it.
   import adds activities, not cash, so update the balances in Ghostfolio, or
   delete the account's activities and the account before importing it again.
   An activity you edited there, or one whose row the store has restated
-  since, is not found again.
+  since, is not found again. A stock that leaves the market by a corporate
+  action, such as a cash merger, is written on a custom profile by every
+  export once the store holds its removal, but an export made before then
+  wrote it on its Yahoo ticker, and those activities stay there in
+  Ghostfolio. When an export writes such a stock and the store holds moves
+  of its shares before the export's first day, a note names it and its first
+  day: delete its activities on the Yahoo ticker in Ghostfolio, and import
+  an export from that day, which writes them on the custom profile.
 - **Ghostfolio takes up to 10 MB** in one file; a note says when the file is
   over, and `-from` and `-to` make it smaller.
 

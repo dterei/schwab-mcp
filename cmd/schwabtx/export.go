@@ -185,12 +185,12 @@ func exportSummary(w io.Writer, path string, e *history.Export, out, dir string)
 		line = append(line, fmt.Sprintf("%s %s to %s", c.Source, c.From, c.To))
 	}
 	flush()
-	portableSummary(w, e, dir)
 	if e.Waiting > 0 {
 		fmt.Fprintf(w, "%d file %s for you to resolve %s (%s) and %s not in this export\n",
 			e.Waiting, pluralWord(e.Waiting, "transaction waits", "transactions wait"), pluralWord(e.Waiting, "it", "them"),
 			copyCommand(path, "status", "-review"), pluralWord(e.Waiting, "is", "are"))
 	}
+	portableSummary(w, e, dir)
 }
 
 // portableSummary says on w what a portable format left out and wrote

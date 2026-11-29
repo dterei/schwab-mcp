@@ -3,6 +3,7 @@ package history
 import (
 	"bytes"
 	"database/sql"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -1330,8 +1331,9 @@ func TestPortablePlanRules(t *testing.T) {
 	})
 
 	// An account's label is the same whatever the export selects: ...398
-	// names two accounts of the store, so each is told apart by its ref,
-	// even in an export of one.
+	// names two accounts of the store, so the later, A4, is told apart by
+	// its ref, even in an export of one, and the first, A2, keeps the label
+	// it had before the store learnt of A4.
 	t.Run("labels", func(t *testing.T) {
 		for _, o := range slices.Concat(portableVariants, []ExportOptions{{Account: "...783"}, {Account: "Contributory"}}) {
 			for _, a := range portableOf(t, s, o).accounts {
@@ -1344,7 +1346,7 @@ func TestPortablePlanRules(t *testing.T) {
 }
 
 // portableLabels are the labels of portableStore's accounts, by id.
-var portableLabels = map[int64]string{1: "Schwab ...135", 2: "Schwab ...398 (A2)", 3: "Schwab ...783", 4: "Schwab ...398 (A4)"}
+var portableLabels = map[int64]string{1: "Schwab ...135", 2: "Schwab ...398", 3: "Schwab ...783", 4: "Schwab ...398 (A4)"}
 
 // portableFiles returns the export of s under o, and what it writes, by
 // name: each file that WriteDir writes, read back; the lines of the rows
@@ -1453,16 +1455,22 @@ func TestPortableDeterministic(t *testing.T) {
 
 // rowsPortable returns what a portable format would read of rows of one
 // account, A1 ...123, whose securities the store does not know: each is
-// named by its symbol alone.
+// named by its symbol alone. The rows are all the store holds.
 func rowsPortable(rows ...LedgerRow) *portable {
 	for i := range rows {
 		rows[i].AccountID, rows[i].Account = 1, "...123"
 	}
-	return &portable{
+	p := &portable{
 		accounts: []portableAccount{{id: 1, masked: "...123", label: "Schwab ...123"}},
 		rows:     rows, legs: map[portableKey][]LegRow{}, securities: map[string]portableSecurity{},
 		cash: map[int64][]portableCash{},
 	}
+	for _, x := range rows {
+		if !noShares(&x) {
+			p.shareRows = append(p.shareRows, x)
+		}
+	}
+	return p
 }
 
 // A file's row that an API row which came later may be (late_api_row) is
@@ -1524,7 +1532,9 @@ func TestPortableLateRowsListed(t *testing.T) {
 // Ghostfolio's activities are dated about noon UTC: a row without a time at
 // noon, one with a time its New York time of day over 24 after noon, to the
 // millisecond, so that rows a second apart keep their order; a time on
-// another day than the row's is not used.
+// another day than the row's is not used. A server from UTC-11 to UTC+11
+// reads each date as the row's day, and one at UTC+12 as the next day, as
+// the export's note says.
 func TestGhostfolioActivityDates(t *testing.T) {
 	t.Parallel()
 	ny := nytime.NewYork()
@@ -1540,8 +1550,390 @@ func TestGhostfolioActivityDates(t *testing.T) {
 		{at("2024-04-04", time.Date(2024, 4, 4, 23, 59, 59, 0, ny)), "2024-04-04T12:59:59.958Z"},
 		{at("2024-04-05", time.Date(2024, 4, 4, 20, 0, 0, 0, ny)), "2024-04-05T12:00:00.000Z"},
 	} {
-		if got := gfDateTime(c.x); got != c.want {
+		got := gfDateTime(c.x)
+		if got != c.want {
 			t.Errorf("gfDateTime(%s at %v) = %s, want %s", c.x.Day, c.x.Time, got, c.want)
 		}
+		when, err := time.Parse(time.RFC3339Nano, got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, hours := range []int{-11, 11, 12} {
+			want := string(c.x.Day)
+			if hours == 12 {
+				want = when.AddDate(0, 0, 1).Format(time.DateOnly)
+			}
+			if day := when.In(time.FixedZone("", hours*3600)).Format(time.DateOnly); day != want {
+				t.Errorf("a server at UTC%+d reads %s as %s, want %s", hours, got, day, want)
+			}
+		}
+	}
+	out, err := ghostfolioFiles(rowsPortable(), ExportOptions{Format: "ghostfolio"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(out.notes, func(n string) bool {
+		return strings.Contains(n, "Activities are dated about noon UTC, which a server from UTC-11 to UTC+11 reads as "+
+			"their day; one at UTC+12 or later reads the next day.")
+	}) {
+		t.Errorf("no note says which servers read an activity's date as its day:\n%s", strings.Join(out.notes, "\n"))
+	}
+}
+
+// A row of two or more securities moves its shares only in its legs: the
+// ledger gives it no quantity. A journal of two securities out of the
+// account, a transfer in of two from another broker that you booked
+// transfer_in, and a journal of shares both ways, which the store books
+// other, are listed, the first two as legs and the third as other, rather
+// than left out as rows of nothing, which would lose their shares without
+// a word. A pair of journals of opposite cash whose legs also move shares
+// is listed side by side, rather than written as a transfer of the cash
+// alone. The plan reconciles each.
+func TestPortableLegsListed(t *testing.T) {
+	t.Parallel()
+	t.Run("store", func(t *testing.T) {
+		t.Parallel()
+		s := newStore(t, Options{})
+		ny := func(mo time.Month, d, h int) time.Time { return nyAt(2025, mo, d, h, 0) }
+		aapl, msft := stockOf("AAPL", 1973757747), stockOf("MSFT", 1973757748)
+		importFiles(t, s, ImportOptions{}, "transactions.json", cliJSON(t,
+			txnRaw(individual, 301, ny(time.January, 6, 10), "TRADE", "", -2000, securityLeg(aapl, 10, -2000, 200, "OPENING")),
+			txnRaw(individual, 302, ny(time.January, 6, 11), "TRADE", "", -3000, securityLeg(msft, 10, -3000, 300, "OPENING")),
+			txnRaw(individual, 303, ny(time.February, 3, 10), "JOURNAL", "JOURNAL SHS TO ...999", 0,
+				securityLeg(aapl, -10, 0, 0, ""), securityLeg(msft, -10, 0, 0, "")),
+			txnRaw(individual, 304, ny(time.February, 4, 10), "RECEIVE_AND_DELIVER", "TRANSFER OF SECURITY OR OPTION IN", 0,
+				securityLeg(aapl, 10, 0, 200, ""), securityLeg(msft, 10, 0, 300, "")),
+			txnRaw(individual, 305, ny(time.February, 5, 10), "JOURNAL", "JOURNAL SHS", 0,
+				securityLeg(aapl, -10, 0, 200, ""), securityLeg(msft, 7, 0, 300, "")),
+		))
+		decide(t, s, Decision{Kind: "category", Subject: "a:1:304", Value: "transfer_in"})
+		p, pl := planOfStore(t, s, ExportOptions{})
+		for _, c := range []struct{ ref, category, reason string }{
+			{"T303", "transfer_out", "legs"}, {"T304", "transfer_in", "legs"}, {"T305", "other", "other"},
+		} {
+			x := refOf(t, p, 1, c.ref)
+			if x.Category != c.category || x.QuantityMicros != nil {
+				t.Fatalf("the store books %s as %s, of quantity %v, not as %s without one: the test has nothing to find",
+					c.ref, x.Category, x.QuantityMicros, c.category)
+			}
+			if got := listedAs(pl, x); !slices.Equal(got, []string{c.reason}) {
+				t.Errorf("%s, of %s, is listed %q, want %s", c.ref, c.category, got, c.reason)
+			}
+		}
+		if pl.zero != 0 {
+			t.Errorf("the plan leaves out %d rows of nothing, want none", pl.zero)
+		}
+	})
+	t.Run("pair", func(t *testing.T) {
+		t.Parallel()
+		legs := func(sign int64) []LegRow {
+			return []LegRow{
+				{Leg: 1, AssetType: "CURRENCY", Symbol: "CURRENCY_USD", CashCents: new(sign * 10000)},
+				{Leg: 2, AssetType: "EQUITY", Symbol: "AAPL", QuantityMicros: new(-sign * 10_000_000)},
+				{Leg: 3, AssetType: "EQUITY", Symbol: "MSFT", QuantityMicros: new(-sign * 10_000_000)},
+			}
+		}
+		journal := func(account int64, ref string, sign int64, other string) LedgerRow {
+			return LedgerRow{
+				Ref: ref, AccountID: account, Source: "api", Day: "2025-03-10", Kind: "JOURNAL", AmountCents: new(sign * 10000),
+				FeesCents: new(int64(0)), GrossCents: new(sign * 10000), Category: "journal", PairKind: "journal",
+				PairRef: other, PairAccountID: 3 - account,
+			}
+		}
+		p := &portable{
+			accounts:   []portableAccount{{id: 1, masked: "...123", label: "Schwab ...123"}, {id: 2, masked: "...456", label: "Schwab ...456"}},
+			rows:       []LedgerRow{journal(1, "T1", -1, "T2"), journal(2, "T2", 1, "T1")},
+			legs:       map[portableKey][]LegRow{{1, "T1"}: legs(-1), {2, "T2"}: legs(1)},
+			securities: map[string]portableSecurity{}, cash: map[int64][]portableCash{},
+		}
+		pl := planRows(p)
+		reconcilePlan(t, p, pl)
+		for i := range p.rows {
+			if got := listedAs(pl, &p.rows[i]); !slices.Equal(got, []string{"legs"}) {
+				t.Errorf("A%d %s is listed %q, want legs", p.rows[i].AccountID, p.rows[i].Ref, got)
+			}
+		}
+	})
+}
+
+// csvColumn returns the cells of the column named name of each row of a
+// CSV whose first line is its header.
+func csvColumn(t *testing.T, data []byte, name string) []string {
+	t.Helper()
+	rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.Index(rows[0], name)
+	if i < 0 {
+		t.Fatalf("no column %s in %q", name, rows[0])
+	}
+	var out []string
+	for _, r := range rows[1:] {
+		out = append(out, r[i])
+	}
+	return out
+}
+
+// outFile returns the file of out named name.
+func outFile(t *testing.T, out portableOut, name string) []byte {
+	t.Helper()
+	for _, f := range out.files {
+		if f.name == name {
+			return f.data
+		}
+	}
+	t.Fatalf("no file %s", name)
+	return nil
+}
+
+// An option on a future is written in Portfolio Performance's WKN, which
+// it compares whole, and not in its Ticker Symbol, which it cuts at the
+// first dot: two strikes of one series, 110.5 and 110.75, which a ticker
+// would make one security, stay two.
+func TestPPFutureOptionInWKN(t *testing.T) {
+	t.Parallel()
+	thousand := 1000.0
+	p := rowsPortable(
+		LedgerRow{
+			Ref: "T1", Source: "api", Day: "2025-10-01", Kind: "TRADE", Symbol: "/ZNZ25_C110.5:XCBT", SecurityKey: "i:1",
+			AmountCents: new(int64(-50000)), FeesCents: new(int64(0)), GrossCents: new(int64(-50000)),
+			QuantityMicros: new(int64(1_000_000)), Category: "buy",
+		},
+		LedgerRow{
+			Ref: "T2", Source: "api", Day: "2025-10-01", Kind: "TRADE", Symbol: "/ZNZ25_C110.75:XCBT", SecurityKey: "i:2",
+			AmountCents: new(int64(25000)), FeesCents: new(int64(0)), GrossCents: new(int64(25000)),
+			QuantityMicros: new(int64(-1_000_000)), Category: "sell",
+		},
+	)
+	for _, x := range p.rows {
+		p.securities[x.SecurityKey] = portableSecurity{key: x.SecurityKey, assetType: "OPTION", symbol: x.Symbol, multiplier: &thousand}
+	}
+	out, err := ppFiles(p, ExportOptions{Format: "pp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := outFile(t, out, ppAccountFile)
+	if got, want := csvColumn(t, data, "WKN"), []string{"/ZNZ25_C110.5:XCBT", "/ZNZ25_C110.75:XCBT"}; !slices.Equal(got, want) {
+		t.Errorf("the WKNs are %q, want %q", got, want)
+	}
+	if got := csvColumn(t, data, "Ticker Symbol"); !slices.Equal(got, []string{"", ""}) {
+		t.Errorf("the tickers are %q, want none", got)
+	}
+}
+
+// A security's Security Name in Portfolio Performance is the store's name
+// for it, the same in every export, whatever its days: the demo's XYZ,
+// which its History file names XYZ CORP by its symbol, and the API XYZ
+// CORP COMMON STOCK by its instrument, has the API's name in an export of
+// every day, of the file's days only, and of the API's only. A security
+// that the store has no name for is named by a History file's row, and
+// one that no such row names, by its symbol.
+func TestPPSecurityNames(t *testing.T) {
+	t.Parallel()
+	names := func(t *testing.T, p *portable) map[string][]string {
+		t.Helper()
+		out, err := ppFiles(p, ExportOptions{Format: "pp"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := outFile(t, out, ppAccountFile)
+		tickers, names := csvColumn(t, data, "Ticker Symbol"), csvColumn(t, data, "Security Name")
+		byTicker := map[string][]string{}
+		for i, ticker := range tickers {
+			byTicker[ticker] = append(byTicker[ticker], names[i])
+		}
+		return byTicker
+	}
+	t.Run("store", func(t *testing.T) {
+		t.Parallel()
+		s := portableDemo(t)
+		for _, o := range []ExportOptions{{}, {To: "2022-12-31"}, {From: "2025-01-01"}} {
+			got := names(t, portableOf(t, s, o))["XYZ"]
+			if len(got) == 0 || slices.ContainsFunc(got, func(n string) bool { return n != "XYZ CORP COMMON STOCK" }) {
+				t.Errorf("%s names XYZ %q, want XYZ CORP COMMON STOCK", variantName(o), got)
+			}
+		}
+	})
+	t.Run("rows", func(t *testing.T) {
+		t.Parallel()
+		buy := func(ref, source, symbol, description string) LedgerRow {
+			return LedgerRow{
+				Ref: ref, Source: source, Day: "2022-01-03", Kind: "Buy", Symbol: symbol, Description: description,
+				AmountCents: new(int64(-1000)), FeesCents: new(int64(0)), GrossCents: new(int64(-1000)),
+				QuantityMicros: new(int64(1_000_000)), Category: "buy",
+			}
+		}
+		got := names(t, rowsPortable(buy("Cf.1", "file", "ABC", "ABC INC"), buy("T1", "api", "DEF", "")))
+		if want := map[string][]string{"ABC": {"ABC INC"}, "DEF": {"DEF"}}; !reflect.DeepEqual(got, want) {
+			t.Errorf("the names are %q, want %q", got, want)
+		}
+	})
+}
+
+// A stock whose last move in the store is the removal of its shares by a
+// corporate action, as portableStore's ACQD by a cash merger, has the same
+// custom profile in every export of the store, whatever its days and
+// account: in one that ends before the merger, which holds only its buy,
+// as in one of every day. An export whose days begin after the stock's
+// first move, and that writes it, says that an earlier export may have
+// written it on its Yahoo ticker, and from which day to import it again.
+func TestGhostfolioDelistedInEveryExport(t *testing.T) {
+	t.Parallel()
+	s := portableStore(t)
+	profile := uuidV5(gfNamespace, "schwabtx security ACQD")
+	for _, c := range []struct {
+		o     ExportOptions
+		types []string
+		note  bool
+	}{
+		{ExportOptions{}, []string{gfBuy, gfSell}, false},
+		{ExportOptions{To: "2022-05-04"}, []string{gfBuy}, false},
+		{ExportOptions{Account: "A3", To: "2022-05-04"}, []string{gfBuy}, false},
+		{ExportOptions{From: "2022-05-05"}, []string{gfSell}, true},
+		{ExportOptions{Account: "A3", From: "2022-05-05"}, []string{gfSell}, true},
+		{ExportOptions{From: "2022-05-06"}, nil, false},
+	} {
+		c.o.Format = "ghostfolio"
+		out, err := ghostfolioFiles(portableOf(t, s, c.o), c.o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var f gfFile
+		if err := json.Unmarshal(outFile(t, out, ghostfolioFile), &f); err != nil {
+			t.Fatal(err)
+		}
+		var types []string
+		for _, a := range f.Activities {
+			switch {
+			case a.Symbol == "ACQD":
+				t.Errorf("%s writes %s %s on Yahoo's ticker", variantName(c.o), a.Comment, a.Type)
+			case a.Symbol == profile && a.DataSource == gfManual:
+				types = append(types, a.Type)
+			}
+		}
+		if !slices.Equal(types, c.types) {
+			t.Errorf("%s writes ACQD's activities %q on its custom profile, want %q", variantName(c.o), types, c.types)
+		}
+		note := slices.ContainsFunc(out.notes, func(n string) bool {
+			return strings.HasPrefix(n, "ACQD is written on a custom profile") && strings.Contains(n, " from 2022-01-21, ") &&
+				strings.Contains(n, "its Yahoo ticker, ACQD, stay there in Ghostfolio")
+		})
+		if note != c.note {
+			t.Errorf("%s says ACQD may be on its Yahoo ticker from an earlier export: %t, want %t; the notes:\n%s",
+				variantName(c.o), note, c.note, strings.Join(out.notes, "\n"))
+		}
+	}
+}
+
+// Both formats write a return of capital as a dividend, and say so.
+// Portfolio Performance's note says that the rows' notes tell which, as
+// each such row's does; a Ghostfolio activity has no note but its
+// comment, which names only its rows, so Ghostfolio's note names them by
+// their comments.
+func TestPortableReturnOfCapitalNamed(t *testing.T) {
+	t.Parallel()
+	s := portableStore(t)
+	p := portableOf(t, s, ExportOptions{})
+	comment := "schwabtx A3 " + rowOf(t, p, 3, "2022-05-17", "Return Of Capital", "VTI").Ref
+	gf, err := ghostfolioFiles(p, ExportOptions{Format: "ghostfolio"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f gfFile
+	if err := json.Unmarshal(outFile(t, gf, ghostfolioFile), &f); err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(f.Activities, func(a gfActivity) bool { return a.Comment == comment }); i < 0 || f.Activities[i].Type != gfDividend {
+		t.Errorf("Ghostfolio has no dividend commented %s", comment)
+	}
+	ppNote := "Returns of capital are written as dividends, as income: neither tool takes an activity that lowers a " +
+		"holding's cost. Their notes say which."
+	gfNote := "Returns of capital are written as dividends, as income: neither tool takes an activity that lowers a " +
+		"holding's cost. They are the dividends commented " + comment + "."
+	if !slices.Contains(gf.notes, gfNote) || slices.Contains(gf.notes, ppNote) {
+		t.Errorf("Ghostfolio's notes do not name the return of capital by its comment:\n%s", strings.Join(gf.notes, "\n"))
+	}
+	pp, err := ppFiles(p, ExportOptions{Format: "pp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(pp.notes, ppNote) || slices.Contains(pp.notes, gfNote) {
+		t.Errorf("Portfolio Performance's notes do not say that the rows' notes tell the returns of capital:\n%s",
+			strings.Join(pp.notes, "\n"))
+	}
+	if notes := csvColumn(t, outFile(t, pp, ppAccountFile), "Note"); !slices.ContainsFunc(notes, func(n string) bool {
+		return strings.HasPrefix(n, comment+":") && strings.HasSuffix(n, " [a return of capital]")
+	}) {
+		t.Errorf("no row of Portfolio Performance's notes %s as a return of capital", comment)
+	}
+}
+
+// Shares moved without cash and without a price in the store are written
+// to Ghostfolio at a price of 0, and listed with what that does there:
+// shares in come at a cost of 0, and shares out are a sale for nothing,
+// which Ghostfolio books as a loss of their whole cost.
+func TestGhostfolioUnpricedShares(t *testing.T) {
+	t.Parallel()
+	move := func(ref string, day nytime.Date, quantity int64, category string) LedgerRow {
+		return LedgerRow{
+			Ref: ref, Source: "file", Day: day, Kind: "Security Transfer", Symbol: "AAPL", AmountCents: new(int64(0)),
+			FeesCents: new(int64(0)), GrossCents: new(int64(0)), QuantityMicros: new(quantity), Category: category,
+			Rule: "file.holding",
+		}
+	}
+	p := rowsPortable(move("Ct.1", "2024-01-10", 20_000_000, "transfer_in"), move("Ct.2", "2024-06-10", -20_000_000, "transfer_out"))
+	out, err := ghostfolioFiles(p, ExportOptions{Format: "ghostfolio"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f gfFile
+	if err := json.Unmarshal(outFile(t, out, ghostfolioFile), &f); err != nil {
+		t.Fatal(err)
+	}
+	var activities []string
+	for _, a := range f.Activities {
+		activities = append(activities, strings.Join([]string{a.Type, a.Symbol, a.Quantity.String(), a.UnitPrice.String()}, " "))
+	}
+	if want := []string{"BUY AAPL 20 0", "SELL AAPL 20 0"}; !slices.Equal(activities, want) {
+		t.Errorf("the activities are %q, want %q", activities, want)
+	}
+	hints := map[string]string{}
+	for _, sk := range out.skipped {
+		if sk.Reason != "needs_value" || !sk.Written {
+			t.Errorf("%s is listed as %s, written %t, want needs_value, written", sk.Ref, sk.Reason, sk.Written)
+		}
+		hints[sk.Ref] = sk.Hint
+	}
+	edited := ". An edited activity is no longer found again by a later import"
+	if want := map[string]string{
+		"Ct.1": "written at a price of 0, as Ghostfolio counts the shares' cost: edit it there" + edited,
+		"Ct.2": "written as a sale at a price of 0, which Ghostfolio books as a loss of the shares' whole cost: edit the " +
+			"price there" + edited,
+	}; !reflect.DeepEqual(hints, want) {
+		t.Errorf("the rows are listed with\n%q, want\n%q", hints, want)
+	}
+}
+
+// An account keeps its label when the store learns of another whose number
+// ends the same way: the account of the lowest ref keeps the bare label,
+// and only a later one is told apart by its ref, since refs only grow.
+func TestPortableLabelsKeepTheFirst(t *testing.T) {
+	t.Parallel()
+	labels := func(accounts ...portableAccount) []string {
+		labelAccounts(accounts)
+		var out []string
+		for _, a := range accounts {
+			out = append(out, a.label)
+		}
+		return out
+	}
+	before := []portableAccount{{id: 1, masked: "...135"}, {id: 2, masked: "...398"}}
+	if got, want := labels(before...), []string{"Schwab ...135", "Schwab ...398"}; !slices.Equal(got, want) {
+		t.Errorf("the labels are %q, want %q", got, want)
+	}
+	after := append(slices.Clone(before), portableAccount{id: 3, masked: "...398"}, portableAccount{id: 4, masked: "...135"})
+	if got, want := labels(after...), []string{"Schwab ...135", "Schwab ...398", "Schwab ...398 (A3)", "Schwab ...135 (A4)"}; !slices.Equal(got, want) {
+		t.Errorf("once the store learns A3 and A4, the labels are %q, want %q", got, want)
 	}
 }

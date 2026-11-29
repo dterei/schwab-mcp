@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
 	"strconv"
@@ -193,6 +194,10 @@ func (r *ppRenderer) move(m move) {
 		}
 	case moveDividend:
 		row.typ = ppDividend
+		if m.capital {
+			r.notes["Returns of capital are written as dividends, as income: neither tool takes an activity that lowers "+
+				"a holding's cost. Their notes say which."] = true
+		}
 	case moveInterest:
 		row.typ = ppInterest
 	case moveInterestCharge:
@@ -245,10 +250,10 @@ func noteFlags(x *LedgerRow) string {
 
 // security fills a row's security columns: a stock's or a fund's ticker as
 // Yahoo writes it, since PP cuts a ticker at its first dot; an option's
-// OCC symbol; a future option's symbol; a CUSIP, for what is known by
-// nothing else, in WKN, which PP takes as it is, where it checks an ISIN.
-// Each security has one name in every row, so that the first row that
-// makes it in PP names it rightly.
+// OCC symbol; in WKN, which PP takes as it is, a future option's symbol,
+// whose strike may hold a dot, and a CUSIP, for what is known by nothing
+// else, where PP would check an ISIN. Each security has one name in every
+// row, so that the first row that makes it in PP names it rightly.
 func (r *ppRenderer) security(row *ppRow, in instrument) {
 	switch in.kind {
 	case kindStock:
@@ -256,7 +261,7 @@ func (r *ppRenderer) security(row *ppRow, in instrument) {
 	case kindOption:
 		row.ticker = in.occ
 	case kindFutureOption:
-		row.ticker = in.symbol
+		row.wkn = in.symbol
 	case kindBond, kindCUSIP:
 		row.wkn = in.cusip
 		r.notes["Securities known only by a CUSIP, such as bonds, carry it in the WKN column: keep it, so that a later "+
@@ -272,28 +277,36 @@ func (r *ppRenderer) security(row *ppRow, in instrument) {
 }
 
 // instrumentNames returns each security's name, by its id: its
-// description in the store; else that of a History file's row of a trade
-// or a move of its shares, which names the security; else nothing, for
-// its symbol to name it.
+// description in the store, that of the first by key of the store's
+// securities of that id that has one, so that it is the same in every
+// export; else that of a History file's row of a trade or a move of its
+// shares, which names the security; else nothing, for its symbol to name
+// it.
 func instrumentNames(p *portable) map[string]string {
 	names := map[string]string{}
+	for _, key := range slices.Sorted(maps.Keys(p.securities)) {
+		if in, ok := p.instrumentOf(key, ""); ok && in.id() != "" && names[in.id()] == "" {
+			names[in.id()] = in.description
+		}
+	}
 	for i := range p.rows {
 		x := &p.rows[i]
-		if in, ok := p.instrumentOf(x.SecurityKey, x.Symbol); ok {
-			if names[in.id()] == "" {
-				names[in.id()] = in.description
-			}
-			if names[in.id()] == "" && x.Source == "file" && slices.Contains([]string{
-				"buy", "sell", "journal",
-				"transfer_in", "transfer_out", "other",
-			}, x.Category) {
-				names[in.id()] = x.Description
-			}
+		// A security that the store knows without a symbol has the row's
+		// symbol for its id.
+		if in, ok := p.instrumentOf(x.SecurityKey, x.Symbol); ok && names[in.id()] == "" {
+			names[in.id()] = in.description
 		}
 		for _, l := range p.legs[portableKey{x.AccountID, x.Ref}] {
 			if in, ok := p.instrumentOf(l.SecurityKey, l.Symbol); ok && l.AssetType != "CURRENCY" && names[in.id()] == "" {
 				names[in.id()] = in.description
 			}
+		}
+	}
+	for i := range p.rows {
+		x := &p.rows[i]
+		if in, ok := p.instrumentOf(x.SecurityKey, x.Symbol); ok && names[in.id()] == "" && x.Source == "file" &&
+			slices.Contains([]string{"buy", "sell", "journal", "transfer_in", "transfer_out", "other"}, x.Category) {
+			names[in.id()] = x.Description
 		}
 	}
 	return names

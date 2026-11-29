@@ -366,9 +366,10 @@ The data your return calculators need, kept complete and current.
       its own; and a History file's end of an option closes the position the
       export holds. A row that neither tool can hold exactly, such as a
       split, is left out and listed, with why and what to do, never guessed;
-      shares without a price are written at 0 and listed. Accounts are named
-      by their masked number, the same in every export, and no file holds a
-      full account number (see
+      shares without a price are written at 0 and listed, except that
+      Ghostfolio leaves out a transfer of them between your accounts and
+      lists both rows. Accounts are named by their masked number, the same
+      in every export, and no file holds a full account number (see
       [the store](store.md#portfolio-performance-and-ghostfolio))
 - [x] `schwabtx accounts`, `positions` and `balances` for quick lookups:
       each account's nickname, type and value; its positions, with
