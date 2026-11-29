@@ -20,8 +20,10 @@ func TestFlows(t *testing.T) {
 		historyRow{"09/12/2026", "Wire Funds", "", "WIRED FUNDS DISBURSED", "", "", "$15.00", "-$1,015.00"},
 		historyRow{"09/11/2026", "MoneyLink Transfer", "", "Tfr BANK", "", "", "", "$2,000.00"})))
 	out, _ := mustRun(t, "flows")
-	for _, want := range []string{"2026-09-11", "2000.00", "-1000.00", "10 XYZ", "Schwab ...398: in 2000.00, out 1000.00, and 1 flow of unknown value",
-		"total: in 2000.00, out 1000.00", "unvalued_shares", "unclassified_cash", "not_whole"} {
+	for _, want := range []string{
+		"2026-09-11", "2000.00", "-1000.00", "10 XYZ", "Schwab ...398: in 2000.00, out 1000.00, and 1 flow of unknown value",
+		"total: in 2000.00, out 1000.00", "unvalued_shares", "unclassified_cash", "not_whole",
+	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("flows has no %q:\n%s", want, out)
 		}
