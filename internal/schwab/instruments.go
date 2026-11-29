@@ -348,7 +348,7 @@ func readDay(raw json.RawMessage, path string, ps *[]Problem) (Date, bool) {
 			return DateOf(t), true
 		}
 	}
-	*ps = append(*ps, Problem{Path: path, What: fmt.Sprintf("Schwab sent %q, which is not a date", s)})
+	*ps = append(*ps, Problem{Path: path, What: "Schwab sent " + quoted(s) + ", which is not a date"})
 	return "", true
 }
 

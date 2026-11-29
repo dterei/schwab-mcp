@@ -1,7 +1,12 @@
 {
   "source": "schwab",
   "as_of": "2026-11-13T16:40:00-05:00",
-  "warnings": [],
+  "warnings": [
+    {
+      "code": "extended_hours",
+      "message": "The last price and change of AAPL are of a trade outside the regular session, at an extended-hours price; detail full's regular holds the last regular session's."
+    }
+  ],
   "next_cursor": "eyJ2IjoxLCJ0IjoiZ2V0X3F1b3RlcyIsImYiOiI0NjcwYjZiYmViMTVmMjAzIiwiayI6eyJuIjoyfX0",
   "complete": true,
   "quotes": [

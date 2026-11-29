@@ -170,7 +170,7 @@ func unknownSessions(b []byte) []Problem {
 		if si.field(k) >= 0 {
 			continue
 		}
-		p := Problem{Path: sessionHoursKey, What: fmt.Sprintf("Schwab sent the session %q, which the record does not know; Raw has it", k)}
+		p := Problem{Path: sessionHoursKey, What: "Schwab sent the session " + quoted(string(k)) + ", which the record does not know; Raw has it"}
 		if !slices.Contains(ps, p) {
 			ps = append(ps, p)
 		}

@@ -357,12 +357,6 @@
                       "null",
                       "number"
                     ]
-                  },
-                  "fund_leverage_factor": {
-                    "type": [
-                      "null",
-                      "number"
-                    ]
                   }
                 },
                 "required": [
@@ -388,8 +382,7 @@
                   "revenue_change_year",
                   "revenue_change_ttm",
                   "book_value",
-                  "avg_volume_1_year",
-                  "fund_leverage_factor"
+                  "avg_volume_1_year"
                 ],
                 "additionalProperties": false
               }

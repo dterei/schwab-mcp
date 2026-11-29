@@ -88,9 +88,9 @@ var searchInstrumentsDef = toolDef{
 	slot: true,
 	args: map[string]argRule{
 		"query": {
-			desc: "What to find, as by says: symbols, comma-separated, in any case (AAPL,$SPX,/ES); a regular expression " +
-				"of at most 64 characters, 4 or more for symbol_regex (AAPL.*); one word (apple); or a CUSIP of 9 " +
-				"characters (037833100). Never an account number.",
+			desc: "What to find, as by says: symbols, comma-separated, in any case (AAPL,$SPX,/ES), a future by its root " +
+				"alone, not its month; a regular expression of at most 64 characters, 4 or more for symbol_regex " +
+				"(AAPL.*); one word (apple); or a CUSIP of 9 characters (037833100). Never an account number.",
 			minLen: new(1), maxLen: new(instrumentQueryMax),
 		},
 		"by": {
@@ -224,8 +224,7 @@ type instrumentFundsDetail struct {
 	BookValue          lookup.Price `json:"book_value"` // per share
 	// AvgVolume1Year is Schwab's avg1DayVolume, which has equalled a
 	// quote's average volume over a year.
-	AvgVolume1Year     lookup.Qty `json:"avg_volume_1_year"`
-	FundLeverageFactor Num        `json:"fund_leverage_factor"`
+	AvgVolume1Year lookup.Qty `json:"avg_volume_1_year"`
 }
 
 // instrumentArgs are search_instruments' canonical arguments, whose digest
@@ -582,7 +581,7 @@ func (c *call) refuseKnown(ctx context.Context, s string) error {
 	if !hasDigits(s, knownDigits) {
 		return nil
 	}
-	if _, err := c.accounts.load(ctx, c); err != nil {
+	if _, err := c.accounts.learn(ctx, c); err != nil {
 		return err
 	}
 	if c.mask.known.Contains(s) || c.holdsKnown(s) {
@@ -660,7 +659,7 @@ func (c *call) instrumentByCUSIP(ctx context.Context, in searchInstrumentsIn, fu
 	case !isCUSIP(cusip):
 		return c.failf(codeBadArgument, "query, by cusip, takes a CUSIP: 9 digits and capital letters, the last its check digit.")
 	}
-	if _, err := c.accounts.load(ctx, c); err != nil {
+	if _, err := c.accounts.learn(ctx, c); err != nil {
 		return err
 	}
 	if c.holdsKnown(cusip) {
@@ -699,7 +698,7 @@ func (c *call) learnNumbers(ctx context.Context, a schwab.InstrumentAnswer) erro
 	if len(a.Instruments) == 0 {
 		return nil
 	}
-	_, err := c.accounts.load(ctx, c)
+	_, err := c.accounts.learn(ctx, c)
 	return err
 }
 
@@ -833,7 +832,6 @@ func instrumentFundsOf(f *schwab.InstrumentFundamental, ps []schwab.Problem, ful
 		EPSChangeTTM:      nonZero("epsChangePercentTTM", f.EPSChangePercentTTM),
 		RevenueChangeYear: nonZero("revChangeYear", f.RevChangeYear), RevenueChangeTTM: nonZero("revChangeTTM", f.RevChangeTTM),
 		BookValue: price("bookValuePerShare", f.BookValuePerShare), AvgVolume1Year: qty("avg1DayVolume", f.Avg1DayVolume),
-		FundLeverageFactor: nonZero("fundLeverageFactor", f.FundLeverageFactor),
 	}
 	return r
 }
@@ -858,14 +856,23 @@ func answerProblems(a schwab.InstrumentAnswer) [][]schwab.Problem {
 	return out
 }
 
+// futureMonth is a future's contract named by its month, without its
+// exchange, as quotes name it, /ESZ26: Schwab's search by symbol finds
+// nothing of it, only of its root.
+var futureMonth = regexp.MustCompile(`^/[A-Z0-9]+[FGHJKMNQUVXZ][0-9]{2}$`)
+
 // warnInstruments adds the warnings of es, the entries of a page of a,
-// Schwab's answer: the funds whose fundamentals it shows, and the problems
-// of the rows and those of the answer that no row shows.
+// Schwab's answer: the futures' contracts named by their month that it
+// found nothing of, the funds whose fundamentals it shows, and the
+// problems of the rows and those of the answer that no row shows.
 func (c *call) warnInstruments(a schwab.InstrumentAnswer, es []instrumentEntry) {
-	var funds []FreeText
+	var funds, months []FreeText
 	problems := answerProblems(a)
 	for _, e := range es {
 		if e.row == nil {
+			if futureMonth.MatchString(string(e.invalid)) {
+				months = append(months, c.mask.compose("%s", e.invalid))
+			}
 			continue
 		}
 		if r := e.row; r.Fundamentals != nil && r.AssetType != nil && slices.Contains(fundTypes, schwab.AssetType(*r.AssetType)) {
@@ -879,11 +886,22 @@ func (c *call) warnInstruments(a schwab.InstrumentAnswer, es []instrumentEntry) 
 			problems = append(problems, e.problems)
 		}
 	}
+	if len(months) > 0 {
+		c.warn("no_instruments", "Schwab finds no future's contract named by its month, as %s, though get_quotes takes "+
+			"one: ask for its root, as /ES, which Schwab answers with the active contract.", c.mask.join(months, ", "))
+	}
+	c.warnFundFigures(funds)
+	c.warnProblems(plural(len(problems), "instrument"), problems, "a figure that could not be read is null")
+}
+
+// warnFundFigures warns that the fundamentals of funds, the funds whose
+// fundamentals a page of search_instruments or get_quotes shows, are a
+// fund's.
+func (c *call) warnFundFigures(funds []FreeText) {
 	if len(funds) > 0 {
 		c.warn("fund_figures", "The fundamentals of %s are a fund's: its P/E, EPS, margins and market cap are Schwab's "+
 			"figures for the fund as a whole, not a company's.", c.mask.join(funds, ", "))
 	}
-	c.warnProblems(plural(len(problems), "instrument"), problems, "a figure that could not be read is null")
 }
 
 // warnNoInstruments says why a search by by found nothing; filtered says
@@ -904,7 +922,8 @@ func (c *call) warnNoInstruments(by string, filtered bool) {
 			"name's case, so .*Apple.* finds the names that hold Apple.", also)
 	case bySymbolRegex:
 		c.warn("no_instruments", "Schwab found no instrument whose whole symbol matches the pattern%s: AAPL finds AAPL "+
-			"alone, AAPL.* every symbol that starts with it, and an index takes a $, as $SPX.", also)
+			"alone, AAPL.* every symbol that starts with it, and [$]SPX the index, whose $ a pattern writes in brackets, "+
+			"since a $ alone is an anchor.", also)
 	default:
 		c.warn("no_instruments", "Schwab found no instrument whose whole symbol or name matches the pattern%s.", also)
 	}

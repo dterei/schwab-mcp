@@ -3,7 +3,7 @@
   "properties": {
     "query": {
       "type": "string",
-      "description": "What to find, as by says: symbols, comma-separated, in any case (AAPL,$SPX,/ES); a regular expression of at most 64 characters, 4 or more for symbol_regex (AAPL.*); one word (apple); or a CUSIP of 9 characters (037833100). Never an account number.",
+      "description": "What to find, as by says: symbols, comma-separated, in any case (AAPL,$SPX,/ES), a future by its root alone, not its month; a regular expression of at most 64 characters, 4 or more for symbol_regex (AAPL.*); one word (apple); or a CUSIP of 9 characters (037833100). Never an account number.",
       "minLength": 1,
       "maxLength": 1700
     },

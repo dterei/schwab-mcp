@@ -561,12 +561,6 @@
                       "number"
                     ]
                   },
-                  "fund_leverage_factor": {
-                    "type": [
-                      "null",
-                      "number"
-                    ]
-                  },
                   "fund_strategy": {
                     "type": [
                       "null",
@@ -590,7 +584,6 @@
                   "avg_volume_10_days",
                   "avg_volume_1_year",
                   "shares_outstanding",
-                  "fund_leverage_factor",
                   "fund_strategy"
                 ],
                 "additionalProperties": false

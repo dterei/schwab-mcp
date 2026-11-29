@@ -278,7 +278,7 @@
                             "number"
                           ]
                         },
-                        "close": {
+                        "prev_close": {
                           "type": [
                             "null",
                             "number"
@@ -383,7 +383,7 @@
                         "open",
                         "high",
                         "low",
-                        "close",
+                        "prev_close",
                         "change",
                         "change_pct",
                         "mark_change",
@@ -552,7 +552,7 @@
                             "number"
                           ]
                         },
-                        "close": {
+                        "prev_close": {
                           "type": [
                             "null",
                             "number"
@@ -657,7 +657,7 @@
                         "open",
                         "high",
                         "low",
-                        "close",
+                        "prev_close",
                         "change",
                         "change_pct",
                         "mark_change",
@@ -887,7 +887,7 @@
                 "number"
               ]
             },
-            "close": {
+            "prev_close": {
               "type": [
                 "null",
                 "number"
@@ -953,7 +953,7 @@
             "open",
             "high",
             "low",
-            "close",
+            "prev_close",
             "volume",
             "high_52_weeks",
             "low_52_weeks",

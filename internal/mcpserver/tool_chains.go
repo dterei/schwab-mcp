@@ -197,12 +197,13 @@ type chainContractDetail struct {
 	BidSize     lookup.Qty `json:"bid_size"`
 	AskSize     lookup.Qty `json:"ask_size"`
 	LastSize    lookup.Qty `json:"last_size"`
-	// The day's open, high and low, and the previous close; null when
-	// Schwab has none, as before a trade of the day or for a new strike.
-	Open  lookup.Price `json:"open"`
-	High  lookup.Price `json:"high"`
-	Low   lookup.Price `json:"low"`
-	Close lookup.Price `json:"close"`
+	// The day's open, high and low, and the previous close, prev_close as
+	// get_quotes names it; null when Schwab has none, as before a trade of
+	// the day or for a new strike.
+	Open      lookup.Price `json:"open"`
+	High      lookup.Price `json:"high"`
+	Low       lookup.Price `json:"low"`
+	PrevClose lookup.Price `json:"prev_close"`
 	// Change and MarkChange are from the previous close, in dollars and
 	// percent; null without one.
 	Change        lookup.Price `json:"change"`
@@ -238,8 +239,9 @@ type chainDetail struct {
 	Problems   []problem        `json:"problems"`
 }
 
-// chainUnderlying is the quote of a chain's underlying. An index's bid
-// and ask are no market, and its sizes are null.
+// chainUnderlying is the quote of a chain's underlying. An index's bid,
+// ask, mark and mark changes are null, as in get_quotes, since Schwab's
+// are no market, and so are its sizes of 0.
 type chainUnderlying struct {
 	Description   *FreeText    `json:"description"`
 	Exchange      *FreeText    `json:"exchange"` // a name, such as NASDAQ or NYSE Arca
@@ -254,7 +256,7 @@ type chainUnderlying struct {
 	Open          lookup.Price `json:"open"`
 	High          lookup.Price `json:"high"`
 	Low           lookup.Price `json:"low"`
-	Close         lookup.Price `json:"close"` // the previous close
+	PrevClose     lookup.Price `json:"prev_close"` // the previous close, as get_quotes names it
 	Volume        lookup.Qty   `json:"volume"`
 	High52Weeks   lookup.Price `json:"high_52_weeks"`
 	Low52Weeks    lookup.Price `json:"low_52_weeks"`
@@ -551,7 +553,7 @@ const (
 // contracts.
 func (c *call) chainGroups(ctx context.Context, chain schwab.OptionChain, args chainArgs, full bool) ([]chainGroup, error) {
 	if len(chain.Contracts()) > 0 {
-		if _, err := c.accounts.load(ctx, c); err != nil {
+		if _, err := c.accounts.learn(ctx, c); err != nil {
 			return nil, err
 		}
 	}
@@ -776,7 +778,7 @@ func (c *call) chainContractOf(ps []schwab.Problem, path string, k schwab.Option
 	d := &chainContractDetail{
 		Description: c.freeText(k.Description), BidSize: readChainQty(ps, path+".bidSize", k.BidSize),
 		AskSize: readChainQty(ps, path+".askSize", k.AskSize), LastSize: readChainQty(ps, path+".lastSize", k.LastSize),
-		Open: nonZero(k.OpenPrice), High: nonZero(k.HighPrice), Low: nonZero(k.LowPrice), Close: nonZero(k.ClosePrice),
+		Open: nonZero(k.OpenPrice), High: nonZero(k.HighPrice), Low: nonZero(k.LowPrice), PrevClose: nonZero(k.ClosePrice),
 		Rho:            chainFigure(ps, path+".rho", k.Rho),
 		IntrinsicValue: readChainPrice(ps, path+".intrinsicValue", k.IntrinsicValue),
 		High52Weeks:    nonZero(k.High52Week), Low52Weeks: nonZero(k.Low52Week),
@@ -862,10 +864,18 @@ func (c *call) chainDetailOf(chain schwab.OptionChain) *chainDetail {
 			Change: readChainPrice(ps, "underlying.change", u.Change), ChangePct: chainFigure(ps, "underlying.percentChange", u.PercentChange),
 			MarkChange:    readChainPrice(ps, "underlying.markChange", u.MarkChange),
 			MarkChangePct: chainFigure(ps, "underlying.markPercentChange", u.MarkPercentChange),
-			Open:          nonZero(u.OpenPrice), High: nonZero(u.HighPrice), Low: nonZero(u.LowPrice), Close: nonZero(u.Close),
+			Open:          nonZero(u.OpenPrice), High: nonZero(u.HighPrice), Low: nonZero(u.LowPrice), PrevClose: nonZero(u.Close),
 			Volume:      readChainQty(ps, "underlying.totalVolume", u.TotalVolume),
 			High52Weeks: nonZero(u.FiftyTwoWeekHigh), Low52Weeks: nonZero(u.FiftyTwoWeekLow),
 			QuoteTime: millisInstant(u.QuoteTime), TradeTime: millisInstant(u.TradeTime), Delayed: u.Delayed,
+		}
+		if index {
+			// An index is quoted without a market, as get_quotes shows it:
+			// Schwab's bid and ask lie tens of points about its last, its
+			// mark is its last, and its mark's change has been 0 beside a
+			// change of 21.
+			x := d.Underlying
+			x.Bid, x.Ask, x.Mark, x.MarkChange, x.MarkChangePct = lookup.Price{}, lookup.Price{}, lookup.Price{}, lookup.Price{}, Num{}
 		}
 	}
 	return d
@@ -969,7 +979,7 @@ func getOptionExpirations(ctx context.Context, c *call, in getOptionExpirationsI
 	if len(chain.Expirations) > 0 {
 		// A root may be an account number's digits: learn the numbers of
 		// Schwab and the store before the masker is asked.
-		if _, err := c.accounts.load(ctx, c); err != nil {
+		if _, err := c.accounts.learn(ctx, c); err != nil {
 			return getOptionExpirationsOut{}, err
 		}
 	}

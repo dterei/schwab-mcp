@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -392,6 +393,21 @@ func sent(raw json.RawMessage, want string) string {
 	return "Schwab sent " + describeJSON(raw) + " where " + want + " was expected"
 }
 
+// quoted returns s, a value of Schwab's that a problem quotes, in double
+// quotes as %q writes it, but with each space of any kind written as a
+// plain one. A problem's text is masked as free text, and mask.Text and
+// mask.Known join the groups of an account number across spaces of any
+// kind; %q would write a tab as \t and a no-break space as \u00a0, which
+// join nothing, so that the number would pass them.
+func quoted(s string) string {
+	return strconv.Quote(strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		}
+		return r
+	}, s))
+}
+
 // scanner steps through the members of a JSON object, or the elements of an
 // array. It expects valid JSON, as encoding/json gives an UnmarshalJSON, and
 // stops at anything else.
@@ -593,11 +609,11 @@ func readTime(raw json.RawMessage, path string, ps *[]Problem) (time.Time, bool)
 	for _, layout := range timeLayouts {
 		if t, err := time.Parse(layout, s); err == nil {
 			if badOffset(s) {
-				*ps = append(*ps, Problem{Path: path, What: fmt.Sprintf("Schwab sent %q, whose offset from UTC is out of range", s)})
+				*ps = append(*ps, Problem{Path: path, What: "Schwab sent " + quoted(s) + ", whose offset from UTC is out of range"})
 				return time.Time{}, true
 			}
 			if y := t.UTC().Year(); y < 0 || y > 9999 {
-				*ps = append(*ps, Problem{Path: path, What: fmt.Sprintf("Schwab sent %q, which is outside the years 0 to 9999 in UTC", s)})
+				*ps = append(*ps, Problem{Path: path, What: "Schwab sent " + quoted(s) + ", which is outside the years 0 to 9999 in UTC"})
 				return time.Time{}, true
 			}
 			return t.UTC(), true
@@ -608,7 +624,7 @@ func readTime(raw json.RawMessage, path string, ps *[]Problem) (time.Time, bool)
 		// is never outside the years 0 to 9999.
 		return t.UTC(), true
 	}
-	*ps = append(*ps, Problem{Path: path, What: fmt.Sprintf("Schwab sent %q, which is not a time", s)})
+	*ps = append(*ps, Problem{Path: path, What: "Schwab sent " + quoted(s) + ", which is not a time"})
 	return time.Time{}, true
 }
 

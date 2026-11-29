@@ -244,7 +244,8 @@ type fetchedDay struct {
 // getMarketHours answers get_market_hours: one request of Schwab's for
 // each date of the page, in order, as many as the page's limit and the
 // call's time allow, until a date does not fit the page's bytes, which the
-// next page asks for again.
+// next page asks for again, or until Schwab fails a date after the first,
+// which the next page asks from.
 func getMarketHours(ctx context.Context, c *call, in getMarketHoursIn) (getMarketHoursOut, error) {
 	args, err := c.hoursArgsOf(in)
 	if err != nil {
@@ -284,7 +285,16 @@ func getMarketHours(ctx context.Context, c *call, in getMarketHoursIn) (getMarke
 			return cl.MarketHours(ctx, d, markets...)
 		})
 		if err != nil {
-			return getMarketHoursOut{}, hoursError(c, err)
+			// A date after the first that Schwab did not answer ends the
+			// page, as the call's time does, so that the dates read are not
+			// asked for again: the cursor goes on from it.
+			if len(days) == 0 || ctx.Err() != nil {
+				return getMarketHoursOut{}, hoursError(c, err)
+			}
+			out.Complete = false
+			c.warn("partial", "This page ends before %s, which Schwab did not answer, and next_cursor goes on from it: %s",
+				Ident(d), c.errText(c.s.toolError(c.tool, hoursError(c, err))))
+			break
 		}
 		fd := fetchedDay{date: d, hrs: a, row: c.hoursDayOf(d, a, args.Markets, full)}
 		b, err := encode(fd.row)
@@ -294,7 +304,8 @@ func getMarketHours(ctx context.Context, c *call, in getMarketHoursIn) (getMarke
 		fd.size = len(b)
 		days = append(days, fd)
 		// Each date costs a request, so the page stops asking once a date
-		// would not fit its bytes: at most one date asked is not shown.
+		// would not fit its bytes: as the dates before it fit with their
+		// own warnings, at most one date asked is not shown.
 		fit, err := c.hoursFit(out, days, args.Markets)
 		if err != nil {
 			return getMarketHoursOut{}, err
@@ -322,23 +333,31 @@ func getMarketHours(ctx context.Context, c *call, in getMarketHoursIn) (getMarke
 }
 
 // hoursFit returns how many of days, in order, fit a page's bytes beside
-// out's envelope. The warnings name only the page's dates: those of every
-// date given measure the page, and are then taken back, so the caller adds
-// those of the dates it holds.
+// out's envelope: the most n whose first n dates fit with the warnings of
+// those n alone, since the warnings name only the page's dates, and a
+// date's, such as calendar_differs, can take the room of the date before
+// it. The warnings are taken back, so the caller adds those of the dates
+// it holds.
 func (c *call) hoursFit(out getMarketHoursOut, days []fetchedDay, markets []string) (int, error) {
 	base := len(c.warnings)
 	defer func() { c.warnings = c.warnings[:base] }()
-	c.warnHours(days, markets)
-	out.AsOf, out.Warnings = instantOf(c.now), slices.Clone(c.warnings)
-	fixed, err := encode(out)
-	if err != nil {
-		return 0, err
-	}
 	sizes := make([]int, len(days))
 	for i, d := range days {
 		sizes[i] = d.size
 	}
-	return c.pageRows(len(fixed), sizes, len(sizes)), nil
+	for n := len(days); n > 1; n-- {
+		c.warnings = c.warnings[:base]
+		c.warnHours(days[:n], markets)
+		out.AsOf, out.Warnings = instantOf(c.now), slices.Clone(c.warnings)
+		fixed, err := encode(out)
+		if err != nil {
+			return 0, err
+		}
+		if c.pageRows(len(fixed), sizes[:n], n) == n {
+			return n, nil
+		}
+	}
+	return min(len(days), 1), nil
 }
 
 // hoursError returns err, the failure of a request of market hours, as

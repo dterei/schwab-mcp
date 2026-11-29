@@ -231,7 +231,8 @@ var moverLeakCalls = []leakCall{
 
 // The planted movers show no account number, as a session's first call,
 // before the server has read the numbers: the symbols that could hold one
-// are null, and so is the option of the one whose strike is one.
+// are null, while the option of the one whose strike is one names its
+// contract, the strike a price, as get_option_chain lists its strike.
 func TestMoversHoldNoAccountNumber(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, withFake(func(f *schwabtest.Server) {
@@ -242,8 +243,12 @@ func TestMoversHoldNoAccountNumber(t *testing.T) {
 		t.Fatalf("an account number in %s", r.text)
 	}
 	movers, order := moversOf(r)
-	if !slices.Equal(order, []string{"LEAK", "-", "-", "-"}) || movers["LEAK"]["description"] != "LEAK HOLDINGS ...398" || movers["-"]["option"] != nil {
+	if !slices.Equal(order, []string{"LEAK", "-", "-", "-"}) || movers["LEAK"]["description"] != "LEAK HOLDINGS ...398" {
 		t.Errorf("movers %q: %s", order, r.text)
+	}
+	// The last null symbol is the OCC symbol's, the least volume.
+	if got := fmt.Sprint(movers["-"]["option"]); got != "map[expiration:2026-12-18 put_call:CALL root:LEAK strike:61803.398]" {
+		t.Errorf("the option whose strike is an account number's digits: %s", got)
 	}
 }
 

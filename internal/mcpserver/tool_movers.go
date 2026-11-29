@@ -117,7 +117,8 @@ type moverRow struct {
 	// as it would be of another total if Schwab ranked by trades.
 	SharePct Num `json:"share_pct"`
 	// Option is an option's contract, read from its OCC symbol, whose
-	// description masking may cut; null for anything else.
+	// description masking may cut, even when the symbol is null; null for
+	// anything else.
 	Option *moverOption `json:"option"`
 	Detail *moverDetail `json:"detail,omitempty"`
 }
@@ -150,7 +151,7 @@ func getMovers(ctx context.Context, c *call, in getMoversIn) (getMoversOut, erro
 		// An option's strike may be an account number's digits, which
 		// mask.Text passes over: learn the numbers of Schwab and the store
 		// before the masker is asked, even on a session's first call.
-		if _, err := c.accounts.load(ctx, c); err != nil {
+		if _, err := c.accounts.learn(ctx, c); err != nil {
 			return getMoversOut{}, err
 		}
 	}
@@ -271,7 +272,9 @@ func (c *call) moverRowOf(m schwab.Mover, full bool) moverRow {
 	if m.LastPrice == 0 {
 		r.Last = lookup.Price{}
 	}
-	if occ, ok := schwab.ParseOCC(m.Symbol); ok && r.Symbol != nil {
+	if occ, ok := schwab.ParseOCC(m.Symbol); ok {
+		// Even when the symbol is withheld: a strike is a price, which
+		// holds no account number, as get_option_chain shows it.
 		r.Option = &moverOption{
 			Root: c.safeRoot(occ.Root), PutCall: identPtr(occ.PutCall),
 			Strike: lookup.PriceOf(float64(occ.StrikeThousandths) / 1000), Expiration: datePtr(occ.Expiration),

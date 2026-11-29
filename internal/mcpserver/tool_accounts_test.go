@@ -584,6 +584,59 @@ func TestStoreFoundAfterTheDirectory(t *testing.T) {
 	}
 }
 
+// While Schwab fails to send the account numbers, the market data tools,
+// which read them only to check symbols, read them at most once a minute:
+// not again at every call, nor twice in one, as a pattern with digits that
+// finds instruments would. A tool that reads accounts reads them again at
+// once, and a read that works is kept for all.
+func TestDirectoryFailedReadMarketData(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, withFake(func(f *schwabtest.Server) {
+		f.Override(schwabtest.AccountNumbersRoute, schwabtest.Unavailable)
+	}))
+	reads := func() int { return asked(e, schwabtest.AccountNumbersRoute) }
+	if r := e.call("get_option_chain", `{"symbol":"AAPL","to":"2026-12-18"}`); r.isError {
+		t.Fatal(r.text)
+	}
+	failed := reads()
+	if failed == 0 {
+		t.Fatal("get_option_chain did not read the account numbers")
+	}
+	for _, tc := range []struct{ tool, args string }{
+		{"get_option_chain", `{"symbol":"AAPL","to":"2026-12-18"}`},
+		{"get_option_expirations", `{"symbol":"AAPL"}`},
+		{"get_quotes", `{"symbols":["` + fixtureOption + `"]}`},
+		{"get_price_history", `{"symbol":"` + fixtureOption + `"}`},
+		{"search_instruments", `{"query":"(AAPL|X123456).*","by":"symbol_or_description"}`},
+		{"search_instruments", `{"query":"037833100","by":"cusip"}`},
+	} {
+		if r := e.call(tc.tool, tc.args); r.isError {
+			t.Errorf("%s %s: %.300s", tc.tool, tc.args, r.text)
+		}
+	}
+	before := reads()
+	if n := before - failed; n != 0 {
+		t.Errorf("the market data calls read the account numbers %d times more after a read that failed, want none", n)
+	}
+	if r := e.call("list_accounts", `{}`); r.code() != "schwab_unavailable" {
+		t.Errorf("list_accounts while Schwab fails: %.300s", r.text)
+	}
+	if n := reads() - before; n != failed {
+		t.Errorf("list_accounts read the account numbers %d times, want %d", n, failed)
+	}
+	e.fake.Override(schwabtest.AccountNumbersRoute, nil)
+	before = reads()
+	if r := e.call("list_accounts", `{}`); r.isError || slices.Contains(r.warnings(), "api_unavailable") {
+		t.Errorf("list_accounts once Schwab answers: %.300s", r.text)
+	}
+	if r := e.call("get_option_chain", `{"symbol":"AAPL","to":"2026-12-18"}`); r.isError {
+		t.Error(r.text)
+	}
+	if n := reads() - before; n != 1 {
+		t.Errorf("once Schwab answers, the account numbers were read %d times, want once", n)
+	}
+}
+
 // list_accounts lists at most 50 accounts. The first and the last of 51
 // stand for every one in the check of what the server sent, as each goes
 // the same way.

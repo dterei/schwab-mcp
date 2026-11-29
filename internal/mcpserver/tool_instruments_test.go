@@ -69,7 +69,7 @@ var instrumentCases = []toolCase{
 				t.Errorf("AAPL's fundamentals: %v", aapl)
 			}
 			if d, _ := aapl["detail"].(map[string]any); d == nil || d["ps_ratio"] != 8.92417 || d["avg_volume_1_year"] != 53266917.0 ||
-				d["fund_leverage_factor"] != nil || d["book_value"] != 4.46133 {
+				d["book_value"] != 4.46133 || hasKey(d, "fund_leverage_factor") {
 				t.Errorf("AAPL's full fundamentals: %v", d)
 			}
 			// A fund's zeros are none; an index's fundamentals Schwab does
@@ -281,6 +281,34 @@ func TestInstrumentFigures(t *testing.T) {
 	}
 }
 
+// The pattern of an index that symbol_regex's no_instruments warning
+// gives finds the index: a $ alone is an anchor, which matches no symbol.
+func TestInstrumentsIndexPatternAdvice(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	r := e.call("search_instruments", `{"query":"SPX.","by":"symbol_regex"}`)
+	ws, _ := r.value["warnings"].([]any)
+	if !slices.Equal(r.warnings(), []string{"no_instruments"}) || len(ws) != 1 {
+		t.Fatalf("an index's root without its $: %s", r.text)
+	}
+	message, _ := ws[0].(map[string]any)["message"].(string)
+	var advised []string
+	for w := range strings.FieldsSeq(message) {
+		if w = strings.TrimRight(w, ".,:;"); strings.Contains(w, "SPX") {
+			advised = append(advised, w)
+		}
+	}
+	if len(advised) == 0 {
+		t.Fatalf("the warning gives no pattern of an index: %s", message)
+	}
+	for _, p := range advised {
+		r := e.call("search_instruments", map[string]any{"query": p, "by": "symbol_regex"})
+		if _, order := rowsOf(r); !slices.Equal(order, []string{"$SPX"}) {
+			t.Errorf("%s, as the warning gives it, finds %v: %s", p, order, r.text)
+		}
+	}
+}
+
 // A 401 to instruments, with a login that works, is
 // market_data_not_enabled.
 func TestInstrumentsNotEnabled(t *testing.T) {
@@ -323,6 +351,21 @@ func TestFutureSymbolRoundTrips(t *testing.T) {
 	r = e.call("search_instruments", `{"query":"/ESZ26:XCME"}`)
 	if rows, order := rowsOf(r); r.isError || !slices.Equal(order, []string{"/ESZ26:XCME"}) || rows["/ESZ26:XCME"]["asked"] != nil {
 		t.Errorf("search_instruments of the contract shown: %s", r.text)
+	}
+	// The contract as a quote names it, by its month, Schwab's search by
+	// symbol finds nothing of, as it does not of a symbol it does not know;
+	// the warning says to ask for the root, and names the page's alone.
+	r = e.call("search_instruments", `{"query":"/esz26,ZQZQZ"}`)
+	if _, order := rowsOf(r); r.isError || len(order) != 0 || fmt.Sprint(r.value["invalid"]) != "[/ESZ26 ZQZQZ]" ||
+		!slices.Equal(r.warnings(), []string{"no_instruments"}) || !strings.Contains(r.text, "as /ESZ26, though get_quotes") ||
+		!strings.Contains(r.text, "its root, as /ES,") {
+		t.Errorf("search_instruments of the contract as a quote names it: %s", r.text)
+	}
+	r = e.call("search_instruments", `{"query":"AAPL,/ESZ26","limit":1}`)
+	if cursor, _ := r.value["next_cursor"].(string); r.isError || len(r.warnings()) != 0 || cursor == "" {
+		t.Errorf("a page without the contract: %s", r.text)
+	} else if r = e.call("search_instruments", `{"query":"AAPL,/ESZ26","limit":1,"cursor":"`+cursor+`"}`); !slices.Equal(r.warnings(), []string{"no_instruments"}) {
+		t.Errorf("the page of the contract: %s", r.text)
 	}
 	for _, args := range []string{`{"symbols":["AAPL:XNAS"]}`, `{"symbols":["/ESZ26:XCM"]}`, `{"symbols":["/ESZ26:XCME:XCME"]}`, `{"symbols":["/:XCME"]}`} {
 		if r := e.call("get_quotes", args); r.code() != "bad_argument" {

@@ -374,7 +374,7 @@ func readExpirations(b []byte, name, side string, ps *[]Problem) []OptionExpirat
 		var dateOK bool
 		e.Date, e.Days, dateOK = parseExpirationKey(key)
 		if !dateOK {
-			add(fmt.Sprintf("Schwab sent the expiration key %q, which is not a date and a count of days", key))
+			add("Schwab sent the expiration key " + quoted(key) + ", which is not a date and a count of days")
 		}
 		ss := scan(v, '{')
 		for sk, sv, ok := ss.member(); ok; sk, sv, ok = ss.member() {
@@ -392,7 +392,7 @@ func readExpirations(b []byte, name, side string, ps *[]Problem) []OptionExpirat
 			if strikeOK {
 				st.Strike = strike
 			} else {
-				add(fmt.Sprintf("Schwab sent the strike key %q, which is not a plain decimal", skey))
+				add("Schwab sent the strike key " + quoted(skey) + ", which is not a plain decimal")
 			}
 			cs := scan(sv, '[')
 			for c, ok := cs.element(); ok; c, ok = cs.element() {

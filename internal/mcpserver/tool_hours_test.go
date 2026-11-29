@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -306,6 +308,87 @@ func TestMarketHoursPartial(t *testing.T) {
 	}
 	if n := asked(e, schwabtest.MarketsRoute); n != 14 {
 		t.Errorf("asked Schwab %d times, want once for each date", n)
+	}
+}
+
+// A page that its bytes end asks Schwab for one date it does not show,
+// and no more, though that date's warning, calendar_differs of a 2027
+// holiday that Schwab answers open, takes more room than the page has
+// left: the dates before it fit without it, at every page budget.
+func TestMarketHoursPageAsksOneMore(t *testing.T) {
+	t.Parallel()
+	for budget := 2000; budget <= 4000; budget += 100 {
+		e := newEnv(t, withOptions(func(o *Options) { o.PageBytes = budget }), withFake(func(f *schwabtest.Server) {
+			f.Override(schwabtest.MarketsRoute, func(w http.ResponseWriter, r *http.Request) {
+				date, src := r.URL.Query().Get("date"), r.URL.Query().Get("date")
+				if date == "2027-01-01" {
+					src = "2026-12-31"
+				}
+				b, err := schwabtest.MarketHoursBody(nytime.Date(src), strings.Split(r.URL.Query().Get("markets"), ",")...)
+				if err != nil {
+					panic(err)
+				}
+				hoursAnswer(strings.ReplaceAll(string(b), src, date))(w, r)
+			})
+		}))
+		r := e.call("get_market_hours", `{"from":"2026-12-30","to":"2027-01-01","limit":3}`)
+		if r.isError {
+			t.Fatal(r.text)
+		}
+		ds, _ := daysOf(r)
+		if n := asked(e, schwabtest.MarketsRoute); len(ds) == 0 || n > len(ds)+1 {
+			t.Errorf("a budget of %d bytes: asked Schwab %d times for a page of %q", budget, n, ds)
+		}
+	}
+}
+
+// A date after the page's first that Schwab fails ends the page with the
+// dates read, complete false and the warning partial, which names the
+// date and the error, and a cursor from that date; the next page asks for
+// it again, and no date read is asked for twice. A failure of the page's
+// first date fails the call.
+func TestMarketHoursFailsLate(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusBadRequest} {
+		var failing atomic.Bool
+		failing.Store(true)
+		e := newEnv(t, withFake(func(f *schwabtest.Server) {
+			f.Override(schwabtest.MarketsRoute, func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				if failing.Load() && q.Get("date") == "2026-11-15" {
+					schwabtest.Answer(status, `{"errors":[{"status":"`+strconv.Itoa(status)+`","detail":"Not now."}]}`,
+						"Content-Type", "application/json")(w, r)
+					return
+				}
+				b, err := schwabtest.MarketHoursBody(nytime.Date(q.Get("date")), strings.Split(q.Get("markets"), ",")...)
+				if err != nil {
+					panic(err)
+				}
+				hoursAnswer(string(b))(w, r)
+			})
+		}))
+		args := map[string]any{"from": "2026-11-13", "to": "2026-11-17", "limit": 5}
+		r := e.call("get_market_hours", args)
+		dates, _ := daysOf(r)
+		if r.isError || r.value["complete"] != false || !slices.Equal(r.warnings(), []string{"partial"}) ||
+			!strings.Contains(r.text, "ends before 2026-11-15") || !strings.Contains(r.text, "Not now.") ||
+			!slices.Equal(dates, []string{"2026-11-13", "2026-11-14"}) || r.value["next_cursor"] == nil {
+			t.Fatalf("%d on the third date: %.800s", status, r.text)
+		}
+		firstAsked := asked(e, schwabtest.MarketsRoute)
+		failing.Store(false)
+		args["cursor"] = r.value["next_cursor"]
+		r = e.call("get_market_hours", args)
+		if dates, _ := daysOf(r); r.isError || !slices.Equal(dates, []string{"2026-11-15", "2026-11-16", "2026-11-17"}) {
+			t.Errorf("%d, the next page: %.400s", status, r.text)
+		}
+		if n := asked(e, schwabtest.MarketsRoute) - firstAsked; n != 3 {
+			t.Errorf("%d: the next page asked Schwab %d times, want once for each date not read", status, n)
+		}
+		failing.Store(true)
+		if r := e.call("get_market_hours", args); !r.isError {
+			t.Errorf("%d on the page's first date: %.400s", status, r.text)
+		}
 	}
 }
 

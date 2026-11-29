@@ -252,6 +252,88 @@ func TestQuoteSymbolsHoldNoAccountNumber(t *testing.T) {
 	}
 }
 
+// What Schwab sends in a quote is checked as the other market data tools
+// check it, as a session's first call, before the server has read the
+// numbers: Schwab's symbol that could hold an account number gives way to
+// the one asked, which the warning delayed names; a root or a code that
+// could hold one is null, while a code of a sign stays; and a CUSIP of a
+// known number and its check digit is null, as search_instruments shows it.
+func TestQuotesHoldNoAccountNumber(t *testing.T) {
+	t.Parallel()
+	body := `{"AAPL":{"assetMainType":"OPTION","assetSubType":"X` + unknownShort + `","symbol":"ACCT ` + individual + `",` +
+		`"realtime":false,"quote":{"closePrice":10.0,"netChange":1.0,"securityStatus":"S` + individual + `",` +
+		`"tradeTime":1763066399000,"lastPrice":11.0,"bidMICId":"V` + individual + `"},"reference":{"description":"APPLE",` +
+		`"exchange":"E` + individual + `","exchangeName":"NASDAQ","cusip":"` + individual + `4","underlying":"U` + individual + `",` +
+		`"contractType":"C","exerciseType":"X` + unknownShort + `"}},` +
+		`"/ES":{"assetMainType":"FUTURE","symbol":"/ES` + unknownShort + `","realtime":true,"quote":{"closePrice":7350.0,` +
+		`"securityStatus":"Normal","tradeTime":1763066399000,"lastPrice":7360.0},"reference":{"description":"E-MINI",` +
+		`"exchange":"@","exchangeName":"XCME","product":"/E` + individual + `","futurePriceFormat":"D` + unknownShort + `"}}}`
+	e := newEnv(t, withFake(func(f *schwabtest.Server) {
+		f.Override(schwabtest.QuotesRoute, schwabtest.Answer(http.StatusOK, body, "Content-Type", "application/json"))
+	}))
+	r := e.call("get_quotes", `{"symbols":["AAPL","/ES"],"detail":"full"}`)
+	if r.isError || strings.Contains(r.text, individual) || strings.Contains(r.text, unknownShort) {
+		t.Fatalf("an account number in %s", r.text)
+	}
+	e.assertClean()
+	qs, order := quotesOf(r)
+	if !slices.Equal(order, []string{"AAPL", "/ES"}) || qs["AAPL"]["asked"] != nil || qs["/ES"]["asked"] != nil {
+		t.Fatalf("Schwab's symbols give way to those asked: %s", r.text)
+	}
+	if !strings.Contains(r.text, "not real-time ones, of AAPL.") {
+		t.Errorf("the warning delayed: %v", r.value["warnings"])
+	}
+	d, _ := qs["AAPL"]["detail"].(map[string]any)
+	ref, _ := d["reference"].(map[string]any)
+	o, _ := qs["AAPL"]["option"].(map[string]any)
+	do, _ := d["option"].(map[string]any)
+	if qs["AAPL"]["sub_type"] != nil || qs["AAPL"]["status"] != nil || o["underlying"] != nil || d["bid_venue"] != nil ||
+		ref["cusip"] != nil || ref["exchange"] != nil || do["exercise_type"] != nil {
+		t.Errorf("the option's codes, root and CUSIP: %s", r.text)
+	}
+	fd, _ := qs["/ES"]["detail"].(map[string]any)
+	fu, _ := fd["future"].(map[string]any)
+	fref, _ := fd["reference"].(map[string]any)
+	if fu["product"] != nil || fu["price_format"] != nil || fref["exchange"] != "@" || qs["/ES"]["status"] != "Normal" {
+		t.Errorf("the future's root and codes: %s", r.text)
+	}
+}
+
+// A key of Schwab's answer of quotes that a problem names is written as a
+// question mark when it could hold an account number, as a session's
+// first call, which reads no directory, and whether the server knows the
+// number or not; an asked symbol, the errors entry and a future's
+// contract are named.
+func TestQuoteAnswerKeysHoldNoAccountNumber(t *testing.T) {
+	t.Parallel()
+	aapl := `"AAPL":{"assetMainType":"EQUITY","symbol":"AAPL","realtime":true,"quote":{"closePrice":10,"netChange":1,` +
+		`"securityStatus":"Normal","tradeTime":1763066399000,"lastPrice":11}}`
+	for _, tc := range []struct{ body, want string }{
+		{`{` + aapl + `,"` + individual + `":1}`, "(?: Schwab sent a number"},
+		{`{` + aapl + `,"ACCT ` + unknownShort + `":1}`, "(?: Schwab sent a number"},
+		{`{` + aapl + `,"2947 0135":1}`, "(?: Schwab sent a number"},
+		{`{` + aapl + `,"AAPL  261218C` + individual + `":1}`, "(?: Schwab sent a number"},
+		{`{` + aapl + `,"` + individual + `":{},"` + individual + `":{}}`, "(?: Schwab sent it more than once"},
+		{`{` + aapl + `,"aapl":1}`, "(AAPL: Schwab sent a number"},
+		{`{` + aapl + `,"/ESZ26":1}`, "(/ESZ26: Schwab sent a number"},
+		{`{` + aapl + `,"errors":{"invalidSymbols":1}}`, "(errors.invalidSymbols: Schwab sent a number"},
+	} {
+		e := newEnv(t, withFake(func(f *schwabtest.Server) {
+			f.Override(schwabtest.QuotesRoute, schwabtest.Answer(http.StatusOK, tc.body, "Content-Type", "application/json"))
+		}))
+		r := e.call("get_quotes", `{"symbols":["AAPL"]}`)
+		if r.isError || !strings.Contains(r.text, tc.want) {
+			t.Errorf("%s: want %q in %s", tc.body, tc.want, r.text)
+		}
+		for _, n := range []string{"2947", "0135", unknownShort} {
+			if strings.Contains(r.text, n) {
+				t.Errorf("%s: the answer shows %s: %s", tc.body, n, r.text)
+			}
+		}
+		e.assertClean()
+	}
+}
+
 // The warnings of a page of get_quotes name only the page's symbols: a
 // delayed quote that the page's bytes left for the next page is warned of
 // there.
@@ -285,6 +367,39 @@ func TestQuoteWarningsArePerPage(t *testing.T) {
 			break
 		}
 		args["cursor"] = r.value["next_cursor"]
+	}
+}
+
+// A fund's fundamentals in a quote are the fund's, as search_instruments
+// warns: SPY's, as reported for 2026-04-02, have a P/E of 6.576 on EPS
+// "aggregated for ETFs", and a leverage factor of 100 for 1x, shown as 1.
+func TestQuoteFundFigures(t *testing.T) {
+	t.Parallel()
+	funds := `"fundamental":{"avg10DaysVolume":114659923,"avg1YearVolume":71517269,"divAmount":7.188,"divFreq":4,` +
+		`"divPayAmount":1.797,"divYield":1.097,"eps":99.73,"fundLeverageFactor":100.0,"peRatio":6.576,"sharesOutstanding":997132116}`
+	quote := `"quote":{"closePrice":655.24,"netChange":0.68,"securityStatus":"Normal","tradeTime":1775174398360,"lastPrice":655.92}`
+	e := newEnv(t, withFake(func(f *schwabtest.Server) {
+		f.SetQuotes(
+			`{"assetMainType":"EQUITY","assetSubType":"ETF","symbol":"SPY","realtime":true,`+quote+`,`+funds+`}`,
+			`{"assetMainType":"EQUITY","assetSubType":"COE","symbol":"KMI","realtime":true,`+quote+`,`+
+				strings.NewReplacer(`"fundLeverageFactor":100.0`, `"fundLeverageFactor":0.0`).Replace(funds)+`}`)
+	}))
+	r := e.call("get_quotes", `{"symbols":["SPY","KMI"],"detail":"full"}`)
+	if r.isError {
+		t.Fatal(r.text)
+	}
+	if !slices.Equal(r.warnings(), []string{"fund_figures"}) || !strings.Contains(r.text, "The fundamentals of SPY are a fund's") ||
+		strings.Contains(r.text, "KMI are a fund's") {
+		t.Errorf("warnings %v: %s", r.warnings(), r.text)
+	}
+	qs, _ := quotesOf(r)
+	d, _ := qs["SPY"]["detail"].(map[string]any)
+	if f, _ := d["fundamentals"].(map[string]any); f == nil || hasKey(f, "fund_leverage_factor") || f["pe_ratio"] != 6.576 {
+		t.Errorf("SPY's fundamentals: %v", d["fundamentals"])
+	}
+	// Compact shows no fundamentals, so it warns of none.
+	if r := e.call("get_quotes", `{"symbols":["SPY"]}`); r.isError || len(r.warnings()) != 0 {
+		t.Errorf("compact: %s", r.text)
 	}
 }
 
@@ -435,6 +550,83 @@ func TestQuoteFigures(t *testing.T) {
 	}
 }
 
+// An option without a previous close, as a new strike, whose mark change
+// Schwab sends as the whole mark, has no change; and Schwab's -999 for a
+// model value it has none of, beside its -999 volatility, is null, as
+// get_option_chain shows them.
+func TestQuoteOptionPlaceholders(t *testing.T) {
+	t.Parallel()
+	const fresh, unmodeled = "XYZ   261218C00100000", "XYZ   261218C00050000"
+	e := newEnv(t, withFake(func(f *schwabtest.Server) {
+		f.SetQuotes(`{"assetMainType":"OPTION","symbol":"`+fresh+`","realtime":true,`+
+			`"quote":{"closePrice":0.0,"netChange":0.0,"netPercentChange":0.0,"securityStatus":"Normal","tradeTime":0,`+
+			`"bidPrice":71.6,"askPrice":72.5,"mark":72.05,"markChange":72.05,"markPercentChange":0.0,"lastPrice":0.0,`+
+			`"quoteTime":1763066399000,"volatility":99.899,"delta":1.0,"theoreticalOptionValue":73.167,"timeValue":0.26}}`,
+			`{"assetMainType":"OPTION","symbol":"`+unmodeled+`","realtime":true,`+
+				`"quote":{"closePrice":9.06,"netChange":0.68,"securityStatus":"Normal","tradeTime":1763066399000,`+
+				`"bidPrice":9.62,"askPrice":9.81,"mark":9.715,"markChange":0.655,"markPercentChange":7.23,"lastPrice":9.74,`+
+				`"quoteTime":1763066399000,"volatility":-999.0,"delta":1.0,"theoreticalOptionValue":-999.0,"timeValue":0.04}}`)
+	}))
+	r := e.call("get_quotes", `{"symbols":["`+fresh+`","`+unmodeled+`"],"detail":"full"}`)
+	qs, _ := quotesOf(r)
+	x := qs[fresh]
+	d, _ := x["detail"].(map[string]any)
+	if x["change"] != nil || x["change_pct"] != nil || x["prev_close"] != nil || x["mark"] != 72.05 || d == nil ||
+		d["mark_change"] != nil || d["mark_change_pct"] != nil {
+		t.Errorf("an option without a previous close: %v", x)
+	}
+	if o, _ := d["option"].(map[string]any); o == nil || o["theoretical_value"] != 73.167 {
+		t.Errorf("%s's option detail: %v", fresh, d["option"])
+	}
+	y := qs[unmodeled]
+	d, _ = y["detail"].(map[string]any)
+	o, _ := y["option"].(map[string]any)
+	if y["change"] != 0.655 || y["change_pct"] != 7.23 || y["prev_close"] != 9.06 || o == nil || o["iv"] != nil ||
+		d == nil || d["mark_change"] != 0.655 {
+		t.Errorf("an option without a volatility: %v", y)
+	}
+	if od, _ := d["option"].(map[string]any); od == nil || od["theoretical_value"] != nil || od["time_value"] != 0.04 {
+		t.Errorf("%s's option detail: %v", unmodeled, d["option"])
+	}
+}
+
+// A stock whose last trade came after its regular block's, as NVDA's at
+// 19:59 on 2025-01-30 in a capture, shows a last price and change at an
+// extended-hours price, here of the opposite sign to the session's, and
+// is warned of, extended_hours; one whose last trade is the session's is
+// not.
+func TestQuoteExtendedHours(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, withFake(func(f *schwabtest.Server) {
+		f.SetQuotes(`{"assetMainType":"EQUITY","symbol":"NVDA","realtime":true,"quote":{"closePrice":123.7,`+
+			`"lastPrice":123.2291,"netChange":-0.4709,"netPercentChange":-0.38067906,"securityStatus":"Normal",`+
+			`"tradeTime":1738285199788},"regular":{"regularMarketLastPrice":124.65,"regularMarketLastSize":100,`+
+			`"regularMarketNetChange":0.95,"regularMarketPercentChange":0.76798707,"regularMarketTradeTime":1738270801089}}`,
+			`{"assetMainType":"EQUITY","symbol":"XYZ","realtime":true,"quote":{"closePrice":10.0,"lastPrice":10.5,`+
+				`"netChange":0.5,"netPercentChange":5.0,"securityStatus":"Normal","tradeTime":1738270800000},`+
+				`"regular":{"regularMarketLastPrice":10.5,"regularMarketLastSize":100,"regularMarketNetChange":0.5,`+
+				`"regularMarketPercentChange":5.0,"regularMarketTradeTime":1738270800000}}`)
+	}))
+	r := e.call("get_quotes", `{"symbols":["NVDA","XYZ"]}`)
+	qs, _ := quotesOf(r)
+	if qs["NVDA"]["last"] != 123.2291 || qs["NVDA"]["change"] != -0.4709 {
+		t.Errorf("NVDA: %v", qs["NVDA"])
+	}
+	var messages []string
+	ws, _ := r.value["warnings"].([]any)
+	for _, w := range ws {
+		if m, _ := w.(map[string]any); m["code"] == "extended_hours" {
+			messages = append(messages, fmt.Sprint(m["message"]))
+		}
+	}
+	if len(messages) != 1 || !strings.Contains(messages[0], "of NVDA are") || strings.Contains(messages[0], "XYZ") {
+		t.Errorf("extended_hours %q: %s", messages, r.text)
+	}
+	if r := e.call("get_quotes", `{"symbols":["XYZ"]}`); slices.Contains(r.warnings(), "extended_hours") {
+		t.Errorf("a last trade of the session: %s", r.text)
+	}
+}
+
 // A 401 to market data, with a login that works, is market_data_not_enabled,
 // and an account tool still answers.
 func TestMarketDataNotEnabled(t *testing.T) {
@@ -455,4 +647,10 @@ func TestMarketDataNotEnabled(t *testing.T) {
 	if r := e2.call("get_quotes", `{"symbols":["AAPL"]}`); !r.isError || !strings.HasPrefix(r.text, "[schwab_unavailable]") {
 		t.Errorf("a 500 of white space: %s", r.text)
 	}
+}
+
+// hasKey reports whether m has the key k, null or not.
+func hasKey(m map[string]any, k string) bool {
+	_, ok := m[k]
+	return ok
 }

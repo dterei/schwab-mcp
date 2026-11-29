@@ -1,7 +1,16 @@
 {
   "source": "schwab",
   "as_of": "2026-11-13T16:40:00-05:00",
-  "warnings": [],
+  "warnings": [
+    {
+      "code": "extended_hours",
+      "message": "The last price and change of AAPL are of a trade outside the regular session, at an extended-hours price; detail full's regular holds the last regular session's."
+    },
+    {
+      "code": "fund_figures",
+      "message": "The fundamentals of SWPPX are a fund's: its P/E, EPS, margins and market cap are Schwab's figures for the fund as a whole, not a company's."
+    }
+  ],
   "next_cursor": null,
   "complete": true,
   "quotes": [
@@ -77,7 +86,6 @@
           "avg_volume_10_days": 46151338,
           "avg_volume_1_year": 53266917,
           "shares_outstanding": 14776353000,
-          "fund_leverage_factor": null,
           "fund_strategy": null
         },
         "reference": {
@@ -348,7 +356,6 @@
           "avg_volume_10_days": 0,
           "avg_volume_1_year": 0,
           "shares_outstanding": null,
-          "fund_leverage_factor": null,
           "fund_strategy": null
         },
         "reference": {

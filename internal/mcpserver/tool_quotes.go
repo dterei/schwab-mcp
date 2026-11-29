@@ -22,6 +22,10 @@ import (
 // every symbol an answer echoes is one that cannot hold an account number:
 // none holds what mask.Text reads as one outside an OCC symbol's strike,
 // and no strike holds a number the server knows from Schwab or the store.
+// What Schwab sends is checked as the other market data tools check theirs:
+// its symbol as an asked one, giving way to the symbol asked, an underlying
+// and a future's root as an option root, its codes by their digits, and a
+// CUSIP against the numbers the server knows, read first in full detail.
 
 // registerMarket registers the tools of market data.
 func (s *Server) registerMarket() {
@@ -95,7 +99,7 @@ type getQuotesOut struct {
 
 // A quoteRow is one symbol's quote.
 type quoteRow struct {
-	Symbol Ident `json:"symbol"` // as Schwab names it
+	Symbol Ident `json:"symbol"` // as Schwab names it, or as asked when Schwab's could hold an account number
 	// Asked is the symbol asked, when Schwab answered under another, as it
 	// answers a future's root under its contract; null otherwise.
 	Asked       *Ident    `json:"asked"`
@@ -104,11 +108,13 @@ type quoteRow struct {
 	Description *FreeText `json:"description"`
 	Delayed     bool      `json:"delayed"` // a delayed quote, not a real-time one
 	Status      *Ident    `json:"status"`  // Normal, Closed, Halted, Unknown
-	// Last is the last trade's price, a mutual fund's net asset value; null
-	// for none, as for a contract that has not traded.
+	// Last is the last trade's price, at any hour, a mutual fund's net asset
+	// value; null for none, as for a contract that has not traded. A stock's
+	// last trade outside the regular session is warned of, extended_hours.
 	Last lookup.Price `json:"last"`
-	// Change is from the previous close: an option's is its mark's, since
-	// its last trade can be weeks old; null without a trade.
+	// Change is from the previous close, null without a trade: an option's
+	// is its mark's, since its last trade can be weeks old, and null without
+	// a previous close.
 	Change    lookup.Price `json:"change"`
 	ChangePct Num          `json:"change_pct"` // in percent: 1.5 is 1.5%
 	Bid       lookup.Price `json:"bid"`
@@ -192,23 +198,22 @@ type quoteExtended struct {
 
 // quoteFunds are a stock's or fund's fundamentals.
 type quoteFunds struct {
-	PERatio            Num          `json:"pe_ratio"`       // null for 0
-	EPS                Num          `json:"eps"`            // null for 0
-	DivYield           Num          `json:"div_yield"`      // in percent
-	DivAmount          lookup.Price `json:"div_amount"`     // a year's, per share
-	DivPayAmount       lookup.Price `json:"div_pay_amount"` // one payment's
-	DivFreq            *int         `json:"div_freq"`       // payments a year; null for 0
-	DivExDate          *Date        `json:"div_ex_date"`
-	DivPayDate         *Date        `json:"div_pay_date"`
-	NextDivExDate      *Date        `json:"next_div_ex_date"`
-	NextDivPayDate     *Date        `json:"next_div_pay_date"`
-	DeclarationDate    *Date        `json:"declaration_date"`
-	LastEarningsDate   *Date        `json:"last_earnings_date"`
-	AvgVolume10Days    lookup.Qty   `json:"avg_volume_10_days"`
-	AvgVolume1Year     lookup.Qty   `json:"avg_volume_1_year"`
-	SharesOutstanding  lookup.Qty   `json:"shares_outstanding"`
-	FundLeverageFactor Num          `json:"fund_leverage_factor"` // null for 0
-	FundStrategy       *Ident       `json:"fund_strategy"`
+	PERatio           Num          `json:"pe_ratio"`       // null for 0
+	EPS               Num          `json:"eps"`            // null for 0
+	DivYield          Num          `json:"div_yield"`      // in percent
+	DivAmount         lookup.Price `json:"div_amount"`     // a year's, per share
+	DivPayAmount      lookup.Price `json:"div_pay_amount"` // one payment's
+	DivFreq           *int         `json:"div_freq"`       // payments a year; null for 0
+	DivExDate         *Date        `json:"div_ex_date"`
+	DivPayDate        *Date        `json:"div_pay_date"`
+	NextDivExDate     *Date        `json:"next_div_ex_date"`
+	NextDivPayDate    *Date        `json:"next_div_pay_date"`
+	DeclarationDate   *Date        `json:"declaration_date"`
+	LastEarningsDate  *Date        `json:"last_earnings_date"`
+	AvgVolume10Days   lookup.Qty   `json:"avg_volume_10_days"`
+	AvgVolume1Year    lookup.Qty   `json:"avg_volume_1_year"`
+	SharesOutstanding lookup.Qty   `json:"shares_outstanding"`
+	FundStrategy      *Ident       `json:"fund_strategy"`
 }
 
 // quoteRef is a quote's reference data.
@@ -320,7 +325,7 @@ func (c *call) symbolsOf(ctx context.Context, in []string, arg Ident, most int, 
 			// The strike may be an account number: learn the numbers of
 			// Schwab and the store, which the directory reads at most once a
 			// while, before the masker is asked.
-			if _, err := c.accounts.load(ctx, c); err != nil {
+			if _, err := c.accounts.learn(ctx, c); err != nil {
 				return nil, err
 			}
 			loaded = true
@@ -387,6 +392,15 @@ func getQuotes(ctx context.Context, c *call, in getQuotesIn) (getQuotesOut, erro
 	if err != nil {
 		return getQuotesOut{}, marketError(c, err)
 	}
+	if full && slices.ContainsFunc(a.Quotes, func(q schwab.Quote) bool { return q.Reference != nil && q.Reference.CUSIP != "" }) {
+		// A CUSIP is often nine digits, which no pattern judges: learn the
+		// numbers of Schwab and the store before the masker is asked, even
+		// on a session's first call, as search_instruments does.
+		if _, err := c.accounts.learn(ctx, c); err != nil {
+			return getQuotesOut{}, err
+		}
+	}
+	a.Problems = c.quoteAnswerProblems(a.Problems, asked)
 
 	out := getQuotesOut{envelope: envelope{Source: sourceSchwab}, page: page{Complete: true}, Quotes: []quoteRow{}, Invalid: []Ident{}}
 	// Each asked symbol is a row or an invalid symbol, in the order asked;
@@ -407,7 +421,7 @@ func getQuotes(ctx context.Context, c *call, in getQuotesIn) (getQuotesOut, erro
 		if err != nil {
 			return getQuotesOut{}, err
 		}
-		entries[i], sizes[i] = quoteEntry{row: &row, problems: q.Problems}, len(b)
+		entries[i], sizes[i] = quoteEntry{row: &row, problems: q.Problems, extended: tradedOutsideSession(q)}, len(b)
 	}
 	// The warnings name only the page's symbols: those of every asked
 	// symbol, the most they can be, measure the page, and then those of the
@@ -439,19 +453,32 @@ func getQuotes(ctx context.Context, c *call, in getQuotesIn) (getQuotesOut, erro
 
 // A quoteEntry is one asked symbol of a page of get_quotes: its row, or
 // the symbol as invalid, and whether Schwab neither quoted it nor named it
-// invalid.
+// invalid; and whether its last trade was outside the regular session
+// (tradedOutsideSession).
 type quoteEntry struct {
 	row        *quoteRow
 	problems   []schwab.Problem
 	invalid    Ident
 	unanswered bool
+	extended   bool
+}
+
+// tradedOutsideSession reports whether q, a stock's or an ETF's quote,
+// last traded after its regular block's last trade: before or after a
+// regular session, so that its last price and the change to it are at an
+// extended-hours price, and the regular block holds the last session's.
+func tradedOutsideSession(q schwab.Quote) bool {
+	return q.AssetMainType == schwab.AssetEquity && q.Quote != nil && q.Regular != nil &&
+		q.Regular.TradeTime != 0 && q.Quote.TradeTime > q.Regular.TradeTime
 }
 
 // warnQuotes adds the warnings of es, entries of a page of a, Schwab's
-// answer: the delayed quotes, the symbols that Schwab did not answer, and
-// the problems of the quotes and of the answer itself.
+// answer: the delayed quotes, those whose last trade was outside the
+// regular session, the symbols that Schwab did not answer, the funds whose
+// fundamentals it shows, and the problems of the quotes and of the answer
+// itself.
 func (c *call) warnQuotes(a schwab.QuoteAnswer, es []quoteEntry) {
-	var delayed, unanswered []Ident
+	var delayed, extended, unanswered, funds []Ident
 	var problems [][]schwab.Problem
 	if len(a.Problems) > 0 {
 		problems = append(problems, a.Problems)
@@ -463,6 +490,12 @@ func (c *call) warnQuotes(a schwab.QuoteAnswer, es []quoteEntry) {
 		case e.unanswered:
 			unanswered = append(unanswered, e.invalid)
 		}
+		if r := e.row; r != nil && r.Detail != nil && r.Detail.Fundamentals != nil && quoteIsFund(r) {
+			funds = append(funds, r.Symbol)
+		}
+		if e.row != nil && e.extended {
+			extended = append(extended, e.row.Symbol)
+		}
 		if len(e.problems) > 0 {
 			problems = append(problems, e.problems)
 		}
@@ -470,11 +503,48 @@ func (c *call) warnQuotes(a schwab.QuoteAnswer, es []quoteEntry) {
 	if len(delayed) > 0 {
 		c.warn("delayed", "Schwab sent delayed quotes, not real-time ones, of %s.", c.mask.join(identTexts(c, delayed), ", "))
 	}
+	if len(extended) > 0 {
+		c.warn("extended_hours", "The last price and change of %s are of a trade outside the regular session, at an "+
+			"extended-hours price; detail full's regular holds the last regular session's.",
+			c.mask.join(identTexts(c, extended), ", "))
+	}
 	if len(unanswered) > 0 {
 		c.warn("not_answered", "Schwab neither quoted nor named invalid %s; they are listed in invalid.",
 			c.mask.join(identTexts(c, unanswered), ", "))
 	}
+	c.warnFundFigures(identTexts(c, funds))
 	c.warnProblems(plural(len(problems), "quote"), problems, "a figure that could not be read is null")
+}
+
+// quoteIsFund reports whether r is a fund's quote, as search_instruments'
+// fundTypes are funds: an ETF, which quotes call EQUITY, or a mutual fund.
+func quoteIsFund(r *quoteRow) bool {
+	return r.SubType != nil && *r.SubType == Ident(schwab.AssetETF) ||
+		r.AssetType != nil && slices.Contains(fundTypes, schwab.AssetType(*r.AssetType))
+}
+
+// quoteAnswerProblems returns ps, the problems of Schwab's answer of
+// quotes to asked, whose paths are Schwab's keys, with each key that could
+// hold an account number written as a question mark, as hoursProblems
+// does: a key is shown only as one of asked, which were checked before
+// they were sent; as the errors entry or one of its lists, of letters
+// alone; or as a symbol that safeSymbol shows and that holds no run of 8
+// digits anywhere, an OCC strike included, such as a future's contract,
+// so that the masker alone, without the numbers the server knows, keeps
+// a number out.
+func (c *call) quoteAnswerProblems(ps []schwab.Problem, asked []string) []schwab.Problem {
+	out := slices.Clone(ps)
+	for i, p := range out {
+		j := slices.IndexFunc(asked, func(s string) bool { return strings.EqualFold(s, p.Path) })
+		switch {
+		case j >= 0:
+			out[i].Path = asked[j]
+		case p.Path != "" && strings.Trim(p.Path, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.") == "":
+		case mask.Text(p.Path) != p.Path || c.safeSymbol(p.Path) == nil:
+			out[i].Path = "?"
+		}
+	}
+	return out
 }
 
 // identTexts returns ids as free text, for a warning to join.
@@ -594,10 +664,39 @@ func greek(p *float64) Num {
 	return NumOf(p)
 }
 
+// modelValue returns *p, an option's model value, or none for nil, -999
+// and -1, which Schwab sends for one that it does not have, as
+// get_option_chain reads them.
+func modelValue(p *float64) lookup.Price {
+	if p == nil || *p == -999 || *p == -1 {
+		return lookup.Price{}
+	}
+	return lookup.PriceOf(*p)
+}
+
+// hasClose reports whether q, whose quote block is f, has a previous
+// close: one read, and not 0, which Schwab sends for none.
+func hasClose(q schwab.Quote, f *schwab.QuoteFigures) bool {
+	return !unread(q.Problems, "quote.closePrice", f.ClosePrice) && f.ClosePrice != 0
+}
+
 // millisInstant returns ms, Unix milliseconds, as an Instant, or nil for
 // 0, which is none.
 func millisInstant(ms int64) *Instant {
 	return instantPtr(schwab.MillisTime(ms))
+}
+
+// quoteCode returns s, one of Schwab's codes in a quote, as an Ident, or
+// nil for "" and for one that holds 6 or more digits, as many as the
+// shortest number the server knows, so that none can hold an account
+// number, read or not. A quote's codes are not all letters, as codeWord
+// takes them: an exchange's may be a digit or a sign, as a fund's 3 or a
+// future's @, and a future's price format holds a comma, as D,D does.
+func quoteCode(s string) *Ident {
+	if s == "" || hasDigits(s, knownDigits) {
+		return nil
+	}
+	return new(Ident(s))
 }
 
 // quoteRowOf returns q, the quote that the symbol asked asked for, as a
@@ -608,21 +707,27 @@ func (c *call) quoteRowOf(q schwab.Quote, asked string, full bool) quoteRow {
 		f = &schwab.QuoteFigures{}
 	}
 	r := quoteRow{
-		Symbol: Ident(q.Symbol), AssetType: identPtr(string(q.AssetMainType)), SubType: identPtr(q.AssetSubType),
-		Delayed: !q.Realtime && !unread(q.Problems, "realtime", 0), Status: identPtr(f.SecurityStatus),
+		AssetType: quoteCode(string(q.AssetMainType)), SubType: quoteCode(q.AssetSubType),
+		Delayed: !q.Realtime && !unread(q.Problems, "realtime", 0), Status: quoteCode(f.SecurityStatus),
 		Last: priceNonZero(f.LastPrice), ChangePct: NumOf(cmp.Or(f.NetPercentChange, f.FuturePercentChange)),
 		Bid: priceNonZero(f.BidPrice), Ask: priceNonZero(f.AskPrice), Mark: priceNonZero(f.Mark),
 		Open: priceNonZero(f.OpenPrice), High: priceNonZero(f.HighPrice), Low: priceNonZero(f.LowPrice),
 		Volume: qtyAt(f.TotalVolume), TradeTime: millisInstant(f.TradeTime),
 	}
-	if q.Symbol == "" {
+	// Schwab's symbol is checked as an asked one is; the symbol asked, which
+	// was, stands for none and for one that could hold an account number.
+	if s := c.safeSymbol(q.Symbol); s == nil {
 		r.Symbol = Ident(asked)
-	} else if !strings.EqualFold(q.Symbol, asked) {
+	} else if r.Symbol = *s; !strings.EqualFold(q.Symbol, asked) {
 		r.Asked = new(Ident(asked))
 	}
 	if q.Quote != nil {
 		noTrade := f.TradeTime == 0 && !unread(q.Problems, "quote.tradeTime", 0)
 		switch {
+		case q.AssetMainType == schwab.AssetOption && !hasClose(q, f):
+			// Against no previous close, as of a new strike, Schwab's
+			// change of the mark is the whole mark.
+			r.ChangePct = Num{}
 		case q.AssetMainType == schwab.AssetOption:
 			// An option's last trade, and the change to it, can be weeks old,
 			// so its change is its mark's, from the close.
@@ -633,7 +738,7 @@ func (c *call) quoteRowOf(q schwab.Quote, asked string, full bool) quoteRow {
 		default:
 			r.Change = readPrice(q.Problems, "quote.netChange", f.NetChange)
 		}
-		if !unread(q.Problems, "quote.closePrice", f.ClosePrice) && f.ClosePrice != 0 {
+		if hasClose(q, f) {
 			r.PrevClose = lookup.PriceOf(f.ClosePrice)
 		}
 	}
@@ -647,7 +752,7 @@ func (c *call) quoteRowOf(q schwab.Quote, asked string, full bool) quoteRow {
 	r.Description = c.freeText(ref.Description)
 	if q.AssetMainType == schwab.AssetOption {
 		o := &quoteOption{
-			Underlying: identPtr(ref.Underlying), Strike: priceAt(ref.StrikePrice), Expiration: datePtr(ref.Expiration()),
+			Underlying: c.safeRoot(ref.Underlying), Strike: priceAt(ref.StrikePrice), Expiration: datePtr(ref.Expiration()),
 			UnderlyingPrice: priceNonZero(f.UnderlyingPrice), Delta: greek(f.Delta), Gamma: greek(f.Gamma),
 			Theta: greek(f.Theta), Vega: greek(f.Vega), IV: greek(f.Volatility), OpenInterest: qtyAt(f.OpenInterest),
 		}
@@ -658,8 +763,8 @@ func (c *call) quoteRowOf(q schwab.Quote, asked string, full bool) quoteRow {
 			o.PutCall = new(Ident("PUT"))
 		}
 		// Without the reference block, the OCC symbol names the contract.
-		if occ, ok := schwab.ParseOCC(q.Symbol); ok {
-			o.Underlying = cmp.Or(o.Underlying, identPtr(occ.Root))
+		if occ, ok := schwab.ParseOCC(string(r.Symbol)); ok {
+			o.Underlying = cmp.Or(o.Underlying, c.safeRoot(occ.Root))
 			o.PutCall = cmp.Or(o.PutCall, identPtr(occ.PutCall))
 			o.Expiration = cmp.Or(o.Expiration, datePtr(occ.Expiration))
 			if ref.StrikePrice == nil {
@@ -680,7 +785,7 @@ func (c *call) quoteDetailOf(q schwab.Quote, f *schwab.QuoteFigures, ref *schwab
 	d := &quoteDetail{
 		QuoteTime: millisInstant(f.QuoteTime), BidTime: millisInstant(f.BidTime), AskTime: millisInstant(f.AskTime),
 		BidSize: qtyAt(f.BidSize), AskSize: qtyAt(f.AskSize), LastSize: qtyAt(f.LastSize),
-		BidVenue: identPtr(f.BidMICID), AskVenue: identPtr(f.AskMICID), LastVenue: identPtr(f.LastMICID),
+		BidVenue: quoteCode(f.BidMICID), AskVenue: quoteCode(f.AskMICID), LastVenue: quoteCode(f.LastMICID),
 		MarkChange: priceAt(f.MarkChange), MarkChangePct: NumOf(f.MarkPercentChange),
 		High52Weeks: priceNonZero(f.Week52High), Low52Weeks: priceNonZero(f.Week52Low),
 		Problems: []problem{},
@@ -690,6 +795,9 @@ func (c *call) quoteDetailOf(q schwab.Quote, f *schwab.QuoteFigures, ref *schwab
 	// an option's is its last price.
 	if q.Regular != nil && q.AssetMainType != schwab.AssetOption {
 		d.PostMarketChange, d.PostMarketChangePct = priceAt(f.PostMarketChange), NumOf(f.PostMarketPercentChange)
+	}
+	if q.AssetMainType == schwab.AssetOption && !hasClose(q, f) {
+		d.MarkChange, d.MarkChangePct = lookup.Price{}, Num{}
 	}
 	for _, p := range q.Problems {
 		d.Problems = append(d.Problems, problem{Path: Ident(p.Path), What: c.mask.free(p.What)})
@@ -720,8 +828,8 @@ func (c *call) quoteDetailOf(q schwab.Quote, f *schwab.QuoteFigures, ref *schwab
 			DeclarationDate: day(schwab.DateOf(fu.DeclarationDate)), LastEarningsDate: day(schwab.DateOf(fu.LastEarningsDate)),
 			AvgVolume10Days:   readQty(ps, "fundamental.avg10DaysVolume", fu.Avg10DaysVolume),
 			AvgVolume1Year:    readQty(ps, "fundamental.avg1YearVolume", fu.Avg1YearVolume),
-			SharesOutstanding: qtyAt(fu.SharesOutstanding), FundLeverageFactor: NumNonZero(fu.FundLeverageFactor),
-			FundStrategy: identPtr(fu.FundStrategy),
+			SharesOutstanding: qtyAt(fu.SharesOutstanding),
+			FundStrategy:      quoteCode(fu.FundStrategy),
 		}
 		if fu.DivFreq != 0 {
 			d.Fundamentals.DivFreq = new(fu.DivFreq)
@@ -729,18 +837,18 @@ func (c *call) quoteDetailOf(q schwab.Quote, f *schwab.QuoteFigures, ref *schwab
 	}
 	if q.Reference != nil {
 		d.Reference = &quoteRef{
-			CUSIP: identPtr(ref.CUSIP), Exchange: identPtr(ref.Exchange), ExchangeName: c.freeText(ref.ExchangeName),
-			Shortable: ref.IsShortable, HardToBorrow: ref.IsHardToBorrow, HTBRate: NumOf(ref.HTBRate),
-			HTBQuantity: qtyAt(ref.HTBQuantity), Optionable: ref.Optionable, OTCMarketTier: identPtr(ref.OTCMarketTier),
-			Tradable: ref.IsTradable,
+			CUSIP: c.safeCUSIP(strings.TrimSpace(ref.CUSIP)), Exchange: quoteCode(ref.Exchange),
+			ExchangeName: c.freeText(ref.ExchangeName), Shortable: ref.IsShortable, HardToBorrow: ref.IsHardToBorrow,
+			HTBRate: NumOf(ref.HTBRate), HTBQuantity: qtyAt(ref.HTBQuantity), Optionable: ref.Optionable,
+			OTCMarketTier: quoteCode(ref.OTCMarketTier), Tradable: ref.IsTradable,
 		}
 	}
 	if q.AssetMainType == schwab.AssetOption {
 		d.Option = &quoteOptRef{
 			Multiplier: qtyAt(ref.Multiplier), Deliverables: c.freeText(ref.Deliverables),
-			ExerciseType: identPtr(ref.ExerciseType), SettlementType: identPtr(ref.SettlementType),
-			ExpirationType: identPtr(ref.ExpirationType), DaysToExpiration: ref.DaysToExpiration,
-			Rho: greek(f.Rho), TheoreticalValue: priceAt(f.TheoreticalOptionValue),
+			ExerciseType: quoteCode(ref.ExerciseType), SettlementType: quoteCode(ref.SettlementType),
+			ExpirationType: quoteCode(ref.ExpirationType), DaysToExpiration: ref.DaysToExpiration,
+			Rho: greek(f.Rho), TheoreticalValue: modelValue(f.TheoreticalOptionValue),
 			IntrinsicValue: priceAt(f.MoneyIntrinsicValue), TimeValue: priceAt(f.TimeValue), PennyPilot: ref.IsPennyPilot,
 		}
 		if ref.LastTradingDay != 0 {
@@ -749,10 +857,10 @@ func (c *call) quoteDetailOf(q schwab.Quote, f *schwab.QuoteFigures, ref *schwab
 	}
 	if q.AssetMainType == schwab.AssetFuture {
 		d.Future = &quoteFuture{
-			Product: identPtr(ref.Product), Multiplier: qtyAt(ref.FutureMultiplier),
+			Product: c.safeRoot(ref.Product), Multiplier: qtyAt(ref.FutureMultiplier),
 			SettlementPrice: priceNonZero(ref.FutureSettlementPrice), SettleTime: millisInstant(f.SettleTime),
 			OpenInterest: qtyAt(f.OpenInterest), Tick: NumOf(f.Tick), TickAmount: NumOf(f.TickAmount),
-			PriceFormat: identPtr(ref.FuturePriceFormat), Active: ref.FutureIsActive, QuotedInSession: f.QuotedInSession,
+			PriceFormat: quoteCode(ref.FuturePriceFormat), Active: ref.FutureIsActive, QuotedInSession: f.QuotedInSession,
 		}
 		if ref.FutureExpirationDate != 0 {
 			d.Future.Expiration = datePtr(schwab.DateInNewYork(schwab.MillisTime(ref.FutureExpirationDate)))

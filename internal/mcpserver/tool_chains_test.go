@@ -459,6 +459,30 @@ func TestChainSymbolsHoldNoAccountNumber(t *testing.T) {
 	}
 }
 
+// A chain's expiration key that is a known account number in two groups,
+// joined by a tab or a no-break space, which mask.Text joins as it joins
+// a plain space, is masked where its problem quotes it: in the warning and
+// in detail.problems.
+func TestChainKeysHoldNoAccountNumber(t *testing.T) {
+	t.Parallel()
+	for _, space := range []string{`\t`, "\xc2\xa0"} {
+		key := individual[:4] + space + individual[4:]
+		body := strings.Replace(leakChain(), `"callExpDateMap":{"2026-12-18:35":`, `"callExpDateMap":{"`+key+`":`, 1)
+		e := newEnv(t, withFake(func(f *schwabtest.Server) {
+			f.Override(schwabtest.ChainsRoute, schwabtest.Answer(http.StatusOK, body, "Content-Type", "application/json"))
+		}))
+		r := e.call("get_option_chain", `{"symbol":"LEAK","to":"2026-12-18","detail":"full"}`)
+		if r.isError {
+			t.Fatal(r.text)
+		}
+		d, _ := r.value["detail"].(map[string]any)
+		said := fmt.Sprint(d["problems"], r.value["warnings"])
+		if strings.Contains(said, individual[:4]) || strings.Count(said, `the expiration key "...135"`) != 2 {
+			t.Errorf("%q: %s", key, said)
+		}
+	}
+}
+
 // An expiration chain's roots show none that could hold an account number,
 // as a session's first call, before the server knows the numbers: one
 // shaped as an OCC symbol, whose strike would pass as a symbol's, or of
@@ -476,6 +500,46 @@ func TestExpirationRootsHoldNoAccountNumber(t *testing.T) {
 	}
 	if es, _ := r.value["expirations"].([]any); len(es) != 1 || !slices.Equal(r.warnings(), []string{"problems"}) {
 		t.Errorf("the expirations %v, warned %q", es, r.warnings())
+	}
+}
+
+// The underlying of an index's chain, as Schwab sent $SPX's on 2026-05-01,
+// has a bid and ask 47 points apart, which are no market, a mark that is
+// its last and a mark change of 0 beside a change of 21.11: all null, as
+// get_quotes shows an index, with its sizes of 0; its last and change stay.
+func TestOptionChainIndexUnderlying(t *testing.T) {
+	t.Parallel()
+	underlying := `{"symbol":"$SPX","description":"S & P 500 INDEX","bid":7199.46,"ask":7246.78,"last":7230.12,` +
+		`"mark":7230.12,"bidSize":0,"askSize":0,"change":21.11,"percentChange":0.29,"markChange":0.0,"markPercentChange":0.0,` +
+		`"openPrice":7210.0,"highPrice":7240.0,"lowPrice":7200.0,"close":7209.01,"totalVolume":2930613579,` +
+		`"fiftyTwoWeekHigh":7300.0,"fiftyTwoWeekLow":5000.0,"exchangeName":"Index","delayed":false,` +
+		`"quoteTime":1777669620000,"tradeTime":1777669620000}`
+	chain := `{"symbol":"$SPX","status":"SUCCESS","underlying":` + underlying + `,"strategy":"SINGLE","interval":0.0,` +
+		`"isDelayed":false,"isIndex":true,"interestRate":3.9,"underlyingPrice":7230.12,"volatility":29.0,` +
+		`"daysToExpiration":0.0,"dividendYield":-1.0,"numberOfContracts":0,"assetMainType":"INDEX","assetSubType":"",` +
+		`"isChainTruncated":false,"callExpDateMap":{},"putExpDateMap":{}}`
+	e := newEnv(t, withFake(func(f *schwabtest.Server) { f.SetChains(chain) }))
+	r := e.call("get_option_chain", map[string]any{"symbol": "$SPX", "detail": "full"})
+	d, _ := r.value["detail"].(map[string]any)
+	u, _ := d["underlying"].(map[string]any)
+	if u == nil {
+		t.Fatalf("no underlying: %s", r.text)
+	}
+	for _, k := range []string{"bid", "ask", "mark", "mark_change", "mark_change_pct", "bid_size", "ask_size"} {
+		if u[k] != nil {
+			t.Errorf("the index's %s is %v, want null", k, u[k])
+		}
+	}
+	if u["last"] != 7230.12 || u["change"] != 21.11 || u["volume"] != 2930613579.0 {
+		t.Errorf("the index's quote: %v", u)
+	}
+	q := e.call("get_quotes", map[string]any{"symbols": []string{"$SPX"}})
+	qs, _ := q.value["quotes"].([]any)
+	if len(qs) != 1 {
+		t.Fatalf("get_quotes: %s", q.text)
+	}
+	if m, _ := qs[0].(map[string]any); m["bid"] != nil || m["ask"] != nil || m["mark"] != nil {
+		t.Errorf("get_quotes shows the index's market: %v", m)
 	}
 }
 
@@ -555,6 +619,30 @@ func TestOptionChainRoots(t *testing.T) {
 	between := slices.IndexFunc(pages[:len(pages)-1], func(p []string) bool { return len(p) > 0 && p[len(p)-1] == want[2] })
 	if between < 0 || froms[between+1] != "2026-11-20" || pages[between+1][0] != want[3] {
 		t.Errorf("pages %q, asked from %q: no page ended between SPX and SPXW of 2026-11-20", pages, froms)
+	}
+}
+
+// A chain names the previous close prev_close, as get_quotes does, for the
+// underlying and each contract: close is a bar's own close, which a model
+// would read as the day's, after the close as well.
+func TestChainPrevCloseIsTheQuotes(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	q := e.call("get_quotes", `{"symbols":["AAPL"]}`)
+	r := e.call("get_option_chain", `{"symbol":"AAPL","detail":"full","strike_count":2,"to":"2026-11-13"}`)
+	if q.isError || r.isError {
+		t.Fatal(q.text, r.text)
+	}
+	quotes, _ := quotesOf(q)
+	d, _ := r.value["detail"].(map[string]any)
+	u, _ := d["underlying"].(map[string]any)
+	if _, ok := u["close"]; ok || u["prev_close"] == nil || u["prev_close"] != quotes["AAPL"]["prev_close"] {
+		t.Errorf("the underlying's previous close %v, get_quotes' %v: %v", u["prev_close"], quotes["AAPL"]["prev_close"], u)
+	}
+	c := contractOf(r, "2026-11-13", 230, "call")
+	cd, _ := c["detail"].(map[string]any)
+	if _, ok := cd["close"]; ok || cd["prev_close"] == nil {
+		t.Errorf("the contract's previous close: %v", cd)
 	}
 }
 
