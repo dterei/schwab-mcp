@@ -149,6 +149,8 @@ var answerKinds = []answerKind{
 	answerKindOf[UserPreference]("userPreference", schwabtest.UserPreferenceRoute, oneRecord),
 	quotesKind,
 	answerKindOf[PriceHistory]("priceHistory", schwabtest.PriceHistoryRoute, oneRecord),
+	answerKindOf[OptionChain]("chains", schwabtest.ChainsRoute, oneRecord),
+	answerKindOf[ExpirationChain]("expirationChain", schwabtest.ExpirationChainRoute, oneRecord),
 }
 
 // kindOfRoute returns the kind of answer that route answers with, if it is
@@ -340,6 +342,19 @@ func TestCheckAnswer(t *testing.T) {
 		{"a quote's unknown key", "quotes", `{"A":` + withKeys(baseQuote, "zz", "1") + `}`, []string{"unknown key: zz: no field takes it"}},
 		{"errors that are no lists", "quotes", `{"errors":{"invalidSymbols":"X","invalidCusips":[5]}}`, []string{
 			"problem: errors.invalidSymbols: Schwab sent a string where an array was expected",
+		}},
+		{"a chain", "chains", chainWith(`{"2026-12-18:35":{"200.0":[`+baseContract+`]}}`, ""), nil},
+		{"an expiration chain", "expirationChain", `{"expirationList":[` + baseExpiration + `],"status":null}`, nil},
+		{"a contract's problem and unknown key", "chains", chainWith("", `{"2026-12-18:35":{"200.0":[`+
+			withKeys(baseContract, "putCall", `"PUT"`, "bid", `"x"`, "zz", "1")+`]}}`), []string{
+			"problem: putExpDateMap.bid: Schwab sent a string where a number was expected",
+			"unknown key: putExpDateMap.zz: no field takes it",
+		}},
+		{"a chain without its quote", "chains", withKeys(baseChain, "underlying", "null"), []string{
+			"null, reported only: underlying: Schwab sent null, which reads as absent",
+		}},
+		{"an expiration's problem", "expirationChain", `{"expirationList":[` + withKeys(baseExpiration, "standard", "1") + `]}`, []string{
+			"problem: expirationList.standard: Schwab sent a number where a boolean was expected",
 		}},
 
 		{"an object for a list", "accounts", `{"x":1,"x":1}`, []string{"problem: the answer is an object, not a list"}},
@@ -577,7 +592,15 @@ func (w *censusWalk) value(t reflect.Type, v any, path string) {
 			if x == nil && f.optional && f.composite {
 				w.nulls = append(w.nulls, joinPath(path, f.name))
 			}
-			w.value(t.Field(f.index).Type, x, joinPath(path, f.name))
+			if ft := t.Field(f.index).Type; ft == keyedType {
+				// Its keys carry data: what the census counts is the lists
+				// that they hold.
+				for _, leaf := range keyedLeaves(x) {
+					w.value(leafType(ft), leaf, joinPath(path, f.name))
+				}
+			} else {
+				w.value(ft, x, joinPath(path, f.name))
+			}
 		}
 		w.c.records[t] = append(w.c.records[t], keys)
 	}
@@ -1202,6 +1225,28 @@ func TestCheckTheFakesAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("priceHistory", "/marketdata/v1/pricehistory", q)
+	// The chain of chains.json, as of its day: whole, with its quote, and
+	// by each filter; a fund without options; and the expirations.
+	f.SetNow(func() time.Time { return time.Date(2026, 11, 13, 21, 40, 0, 0, time.UTC) })
+	const noQuote = "null, reported only: underlying: Schwab sent null, which reads as absent"
+	check("chains", "/marketdata/v1/chains", url.Values{"symbol": {"AAPL"}, "includeUnderlyingQuote": {"true"}})
+	for _, query := range []ChainQuery{
+		{Symbol: "AAPL", StrikeCount: 4, From: "2026-11-13", To: "2026-12-18", ContractType: "PUT"},
+		{Symbol: "AAPL", Strike: 220, From: "2026-11-13", To: "2026-12-18", Range: "ITM", IncludeUnderlyingQuote: true},
+		{Symbol: "SWPPX", StrikeCount: 4, From: "2026-11-13", To: "2026-12-18"},
+	} {
+		q, err := query.values()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if query.IncludeUnderlyingQuote {
+			check("chains", "/marketdata/v1/chains", q)
+		} else {
+			check("chains", "/marketdata/v1/chains", q, noQuote)
+		}
+	}
+	check("expirationChain", "/marketdata/v1/expirationchain", url.Values{"symbol": {"AAPL"}})
+	check("expirationChain", "/marketdata/v1/expirationchain", url.Values{"symbol": {"ZQZQZ"}})
 	for _, k := range answerKinds {
 		if kinds[k.name] == 0 {
 			t.Errorf("no answer of %s was checked", k.name)

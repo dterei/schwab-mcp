@@ -216,6 +216,12 @@ var (
 	// sessionCodeGrammar is a code of Schwab's for a market's sessions,
 	// such as GLBX(de=1640;0=-17001600;1=r-17001600d-15551640;7=d-16401555).
 	sessionCodeGrammar = stringGrammar("a code of sessions", sessionCodeForm.MatchString)
+	// bidAskSizeGrammar is a contract's sizes of bid and ask, such as
+	// 20X62.
+	bidAskSizeGrammar = stringGrammar("a bid and ask size", bidAskSizeForm.MatchString)
+	// optionRootsGrammar is the roots of an expiration, one or more joined
+	// by commas, such as AAPL or SPX,SPXW.
+	optionRootsGrammar = stringGrammar("option roots", optionRootsForm.MatchString)
 )
 
 var (
@@ -257,6 +263,10 @@ var (
 	// sessionCodeForm is a code of sessions, such as a future's trading
 	// hours.
 	sessionCodeForm = regexp.MustCompile(`^[A-Za-z0-9()=;,:.+ -]{1,128}$`)
+	// bidAskSizeForm is a contract's bid and ask sizes, BidSize X AskSize.
+	bidAskSizeForm = regexp.MustCompile(`^[0-9]{1,7}X[0-9]{1,7}$`)
+	// optionRootsForm is one or more option roots joined by commas.
+	optionRootsForm = regexp.MustCompile(`^[A-Z0-9]{1,6}(?:,[A-Z0-9]{1,6})*$`)
 )
 
 // isTime reports whether s is a time as Schwab writes one, which readTime
@@ -391,6 +401,14 @@ var (
 	expirationTypes  = enumOf("M", "Q", "W", "S")
 	settlementTypes  = enumOf("A", "P")
 	fundStrategies   = enumOf("A", "L", "P", "Q", "S")
+	// The enums of option chains: the statuses seen, the spec's
+	// strategies, an index's empty subtype beside the others, and the
+	// assets that a contract has been seen to deliver.
+	chainStatuses   = enumOf("SUCCESS", "FAILED")
+	chainStrategies = enumOf("SINGLE", "ANALYTICAL", "COVERED", "VERTICAL", "CALENDAR", "STRANGLE", "STRADDLE", "BUTTERFLY",
+		"CONDOR", "DIAGONAL", "COLLAR", "ROLL")
+	chainSubTypes     = enumOf("COE", "PRF", "ADR", "GDR", "CEF", "ETF", "ETN", "UIT", "WAR", "RGT", "OEF", "MMF", "")
+	deliverableAssets = enumOf("STOCK", "CURRENCY")
 	// faultCodes are the gateway's codes, those of testdata/errors.
 	faultCodes = enumOf("messaging.adaptors.http.flow.GatewayTimeout", "messaging.adaptors.http.flow.ServiceUnavailable",
 		"oauth.v2.InvalidApiKey", "protocol.http.TooBigBody")
@@ -680,16 +698,83 @@ var priceHistoryTable = &table{rules: slices.Concat(
 	keepAt(numberGrammar, under("candles", "open", "high", "low", "close", "volume", "datetime")...),
 )}
 
+// optionContractFigures are the numbers of a chain's contract.
+var optionContractFigures = []string{
+	"bid", "ask", "last", "mark", "bidSize", "askSize", "lastSize", "highPrice", "lowPrice", "openPrice", "closePrice",
+	"totalVolume", "tradeTimeInLong", "quoteTimeInLong", "netChange", "volatility", "delta", "gamma", "theta", "vega", "rho",
+	"openInterest", "timeValue", "theoreticalOptionValue", "theoreticalVolatility", "strikePrice", "daysToExpiration",
+	"lastTradingDay", "multiplier", "percentChange", "markChange", "markPercentChange", "intrinsicValue", "extrinsicValue",
+	"high52Week", "low52Week", "breakEven", "ssid",
+}
+
+// optionContractRules are the rules of a chain's contracts under side,
+// callExpDateMap or putExpDateMap, whose expiration and strike keys a
+// path leaves out (recordKeys).
+func optionContractRules(side string) []rule {
+	return slices.Concat(
+		keepAt(putCalls, side+".putCall"),
+		keepAt(marketSymbolGrammar, side+".symbol", side+".optionRoot", side+".optionDeliverablesList.symbol"),
+		keepAt(nameGrammar, side+".description", side+".exchangeName", side+".deliverableNote"),
+		keepAt(bidAskSizeGrammar, side+".bidAskSize"),
+		keepAt(numberGrammar, under(side, optionContractFigures...)...),
+		keepAt(numberGrammar, side+".optionDeliverablesList.deliverableUnits"),
+		keepAt(deliverableAssets, side+".optionDeliverablesList.assetType"),
+		keepAt(codeGrammar, side+".optionDeliverablesList.currencyType"),
+		keepAt(timeGrammar, side+".expirationDate"),
+		keepAt(expirationTypes, side+".expirationType"),
+		keepAt(settlementTypes, side+".settlementType"),
+		keepAt(exerciseTypes, side+".exerciseType"),
+		keepAt(boolGrammar, under(side, "inTheMoney", "mini", "nonStandard", "pennyPilot")...),
+	)
+}
+
+// optionChainTable is the policy for an option chain: market data, which
+// names no one, all kept. Its numbers are figures, times in Unix
+// milliseconds and Schwab's numbers for contracts, none of them money of
+// an account's; an OCC symbol's eight digits are its strike.
+var optionChainTable = &table{rules: slices.Concat(
+	keepAt(marketSymbolGrammar, "symbol", "underlying.symbol"),
+	keepAt(chainStatuses, "status"),
+	keepAt(chainStrategies, "strategy"),
+	keepAt(numberGrammar, "underlyingPrice", "numberOfContracts", "interestRate", "volatility", "interval", "daysToExpiration",
+		"dividendYield"),
+	keepAt(boolGrammar, "isDelayed", "isIndex", "isChainTruncated", "ethOptionEligible", "hasBinaryOptions", "underlying.delayed"),
+	keepAt(quoteAssetTypes, "assetMainType"),
+	keepAt(chainSubTypes, "assetSubType"),
+	keepAt(numberGrammar, under("underlying", "bid", "ask", "last", "mark", "bidSize", "askSize", "change", "percentChange",
+		"markChange", "markPercentChange", "openPrice", "highPrice", "lowPrice", "close", "totalVolume", "fiftyTwoWeekHigh",
+		"fiftyTwoWeekLow", "quoteTime", "tradeTime")...),
+	keepAt(nameGrammar, "underlying.description", "underlying.exchangeName"),
+	optionContractRules("callExpDateMap"),
+	optionContractRules("putExpDateMap"),
+)}
+
+// expirationChainTable is the policy for an expiration chain: dates and
+// Schwab's codes, kept.
+var expirationChainTable = &table{rules: slices.Concat(
+	keepAt(timeGrammar, "expirationList.expirationDate", "expirationList.expiration"),
+	keepAt(numberGrammar, "expirationList.daysToExpiration"),
+	keepAt(expirationTypes, "expirationList.expirationType"),
+	keepAt(settlementTypes, "expirationList.settlementType"),
+	keepAt(optionRootsGrammar, "expirationList.optionRoots"),
+	keepAt(boolGrammar, "expirationList.standard"),
+	keepAt(codeGrammar, "status"),
+)}
+
 // answerRule returns the rule for the values at path in an answer of kind,
-// whose table is tab, and whether there is one: tab's for the path, or, in
-// an answer of records by key, tab's for the path within its record, and
-// quoteErrorsTable's for its errors entry.
+// whose table is tab, and whether there is one: tab's for the path, without
+// a chain's expiration and strike keys; or, in an answer of records by
+// key, tab's for the path within its record, and quoteErrorsTable's for
+// its errors entry.
 func answerRule(kind string, tab *table, path []string) (rule, bool) {
 	if k, ok := kindByName(kind); ok && k.shape == keyedRecords && len(path) > 0 {
 		if path[0] == "errors" {
 			return quoteErrorsTable.rule(path)
 		}
 		return tab.rule(path[1:])
+	}
+	if k, ok := kindByName(kind); ok {
+		path, _ = recordKeys(k.typ, path)
 	}
 	return tab.rule(path)
 }
@@ -721,18 +806,20 @@ const errorsKind = "errors"
 // rule covers, or that is an answer of a kind with no table; and the value
 // hygiene tests (hygiene_test.go) hold every fixture to the same tables.
 var policyTables = map[string]*table{
-	"accountNumbers": accountNumbersTable,
-	"accounts":       accountTable,
-	"account":        accountTable,
-	"transactions":   transactionTable,
-	"transaction":    transactionTable,
-	"orders":         orderTable,
-	"order":          orderTable,
-	"allOrders":      orderTable,
-	"userPreference": userPreferenceTable,
-	"quotes":         quoteTable,
-	"priceHistory":   priceHistoryTable,
-	errorsKind:       errorsTable,
+	"accountNumbers":  accountNumbersTable,
+	"accounts":        accountTable,
+	"account":         accountTable,
+	"transactions":    transactionTable,
+	"transaction":     transactionTable,
+	"orders":          orderTable,
+	"order":           orderTable,
+	"allOrders":       orderTable,
+	"userPreference":  userPreferenceTable,
+	"quotes":          quoteTable,
+	"priceHistory":    priceHistoryTable,
+	"chains":          optionChainTable,
+	"expirationChain": expirationChainTable,
+	errorsKind:        errorsTable,
 }
 
 // policyKindOf returns the kind of the answer that e names, given its body,
@@ -764,7 +851,7 @@ func policyKindOf(pages []*errorPage, e schwabtest.Entry, body []byte) (string, 
 // been held to. The scrubber leaves a recorded answer of one out, and says
 // that it does not scrub its kind yet, until a recording of the kind has
 // been read and the kind is taken off.
-var unscrubbedKinds = []string{"orders", "order", "allOrders", "quotes", "priceHistory"}
+var unscrubbedKinds = []string{"orders", "order", "allOrders", "quotes", "priceHistory", "chains", "expirationChain"}
 
 // scrubbedKindOf returns the kind of the answer that e names, given its
 // body, as policyKindOf does, and whether the scrubber scrubs it: an
@@ -993,7 +1080,7 @@ func scalarFieldsIn(t reflect.Type, prefix []string, depth map[reflect.Type]int)
 		if name == "" || name == "problems" {
 			continue
 		}
-		fs = append(fs, scalarFieldsIn(f.Type, append(slices.Clip(prefix), name), depth)...)
+		fs = append(fs, scalarFieldsIn(leafType(f.Type), append(slices.Clip(prefix), name), depth)...)
 	}
 	return fs
 }
@@ -1164,7 +1251,8 @@ func TestScrubPolicyFitsTheRecords(t *testing.T) {
 	for name, tab := range map[string]*table{
 		"accountNumbers": accountNumbersTable, "accounts": accountTable, "transactions": transactionTable,
 		"instruments": instrumentTable, "userPreference": userPreferenceTable, "errors": errorsTable, "orders": orderTable,
-		"quotes": quoteTable, "quoteErrors": quoteErrorsTable, "priceHistory": priceHistoryTable,
+		"quotes": quoteTable, "quoteErrors": quoteErrorsTable, "priceHistory": priceHistoryTable, "chains": optionChainTable,
+		"expirationChain": expirationChainTable,
 	} {
 		for i, r := range tab.rules {
 			for _, other := range tab.rules[i+1:] {
@@ -1307,7 +1395,8 @@ func TestPolicyKinds(t *testing.T) {
 	routes := map[string]string{
 		"account_numbers.json": "accountNumbers", "accounts.json": "accounts", "transactions.json": "transactions",
 		"transaction.json": "transaction", "user_preference.json": "userPreference", "orders.json": "orders",
-		"order.json": "order", "quotes.json": "quotes", "pricehistory.json": "priceHistory",
+		"order.json": "order", "quotes.json": "quotes", "pricehistory.json": "priceHistory", "chains.json": "chains",
+		"expirationchain.json": "expirationChain",
 	}
 	for _, e := range schwabtest.Index() {
 		want, ok := routes[e.File]
@@ -1340,6 +1429,8 @@ func TestPolicyKinds(t *testing.T) {
 		{policyEntry("GET", "/trader/v1/orders", 200), `[]`, "allOrders"},
 		{policyEntry("GET", "/marketdata/v1/quotes", 200), `{}`, "quotes"},
 		{policyEntry("GET", "/marketdata/v1/pricehistory", 200), `{}`, "priceHistory"},
+		{policyEntry("GET", "/marketdata/v1/chains", 200), `{}`, "chains"},
+		{policyEntry("GET", "/marketdata/v1/expirationchain", 200), `{}`, "expirationChain"},
 		{policyEntry("GET", "/marketdata/v1/AAPL/quotes", 200), `{}`, ""},
 		{policyEntry("GET", "/trader/v1/test", 200), `{"ok":true}`, ""},
 		{policyEntry("GET", "/marketdata/v1/quotes", 401), string(readTestdata(t, "errors/not_authorized_401.json")), errorsKind},

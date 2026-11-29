@@ -639,6 +639,13 @@ func TestScrubberPlantedCorpus(t *testing.T) {
 			leftOut: map[string]string{"002": "an answer of quotes, which the scrubber does not scrub until a recording of it has been read"},
 		},
 		{
+			name: "an answer of an option chain, which the scrubber does not scrub yet", amounts: keep, accounts: 3,
+			answers: func(corpusBase) ([]testAnswer, []string) {
+				return []testAnswer{jsonAnswer("/marketdata/v1/chains", "symbol=XYZ", 200, baseChain)}, nil
+			},
+			leftOut: map[string]string{"002": "an answer of chains, which the scrubber does not scrub until a recording of it has been read"},
+		},
+		{
 			name: "an answer of market data, of no kind the policy covers", amounts: keep, accounts: 3,
 			answers: func(corpusBase) ([]testAnswer, []string) {
 				return []testAnswer{jsonAnswer("/marketdata/v1/XYZ/quotes", "", 200, `{"XYZ":{"assetMainType":"EQUITY"}}`)}, nil

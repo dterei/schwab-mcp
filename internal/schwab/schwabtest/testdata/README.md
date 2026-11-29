@@ -44,6 +44,17 @@ Every file here today is made by hand; none is a recording.
   stamped at midnight in Chicago, with the previous close, whose date comes
   as a float. `LoadFixtures` serves the quotes, and makes up the candles of
   any window from each quote's last price.
+- `chains.json` and `expirationchain.json` are AAPL's option chain and
+  expiration chain as of the close of 2026-11-13, modeled on the captures
+  of z-Wind/schwab_api, dshipe/maximum-pain-public, jwplatta/schwab_rb,
+  camfruss/noopt and evargas963/Ed-s-Console-App. `chains.json` holds the
+  calls and puts of four expirations, keyed by expiration and strike with
+  a list of one contract under each strike, as Schwab sends them, and the
+  underlying's quote; one contract on its last day has no volatility, one
+  new strike never traded, and one listed contract was never quoted, with
+  Schwab's zeros, -999 and -1 for what it has none of. `LoadFixtures`
+  serves the chain, filtered by each request, and the expirations, each
+  from the fake's day on, with their days counted from it.
 - `errors/` holds Schwab's error bodies and pages, rebuilt from community
   logs and from the gateway's documented faults. Each entry's `source` says
   which, and whether Schwab has been seen sending it. The refusals of the

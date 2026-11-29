@@ -480,8 +480,10 @@ func (s *Server) SetRowByID(hash string, id int64, body string) {
 // transactions.json under the account each names, transaction.json as what
 // its row sends by id, the orders of orders.json under the account each
 // names, order.json as what its order sends by id, user_preference.json,
-// and the quotes of quotes.json, whose candles the fake makes up from each
-// one's last price.
+// the quotes of quotes.json, whose candles the fake makes up from each
+// one's last price, the option chain of chains.json, and
+// expirationchain.json as the expiration chain of the symbol its index
+// entry asks for.
 func (s *Server) LoadFixtures() {
 	s.t.Helper()
 	s.mu.Lock()
@@ -600,6 +602,21 @@ func (s *Server) loadFixtures() error {
 		}
 		if err := s.setQuotes(string(quotes[m.valStart:m.valEnd])); err != nil {
 			return fmt.Errorf("quotes.json: %w", err)
+		}
+	}
+	if err := s.setChains(string(mustFixture("chains.json"))); err != nil {
+		return fmt.Errorf("chains.json: %w", err)
+	}
+	for _, e := range Index() {
+		if e.File != "expirationchain.json" {
+			continue
+		}
+		q, err := url.ParseQuery(e.Request.Query)
+		if err != nil {
+			return fmt.Errorf("expirationchain.json's entry: %w", err)
+		}
+		if err := s.setExpirationChain(q.Get("symbol"), string(mustFixture(e.File))); err != nil {
+			return fmt.Errorf("expirationchain.json: %w", err)
 		}
 	}
 	return nil

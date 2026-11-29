@@ -3,7 +3,8 @@
 // using the login shares, a Client that reads from the API, trying again
 // after a failure where that is safe, under a rate limit that every process
 // using the app key shares, and the records that the account and order
-// endpoints, and Market Data's quote and price history endpoints, return.
+// endpoints, and Market Data's quote, price history, option chain and
+// expiration chain endpoints, return.
 //
 // Processes share the login through the token file. A lock file next to it
 // lets one process at a time decide whether to refresh, refresh, or replace
@@ -18,10 +19,11 @@
 // # Records
 //
 // AccountNumber, Account, Position, Transaction, Order and UserPreference,
-// of the trader API, and Quote, with its Fundamental block, and
-// PriceHistory, of Market Data, are written by hand, since Schwab's answers
-// differ from its spec, and they decode leniently, so that a change at
-// Schwab costs a field rather than an answer:
+// of the trader API, and Quote, with its Fundamental block, PriceHistory,
+// OptionChain, with its OptionContracts, and ExpirationChain, of Market
+// Data, are written by hand, since Schwab's answers differ from its spec,
+// and they decode leniently, so that a change at Schwab costs a field
+// rather than an answer:
 //
 //   - Keys that the types do not know are ignored. A record's Raw keeps the
 //     exact bytes that Schwab sent for it, unknown keys included.
@@ -44,16 +46,26 @@
 //     object or array sent twice is also a problem, since encoding/json may
 //     combine the copies into a value that Schwab did not send; one whose
 //     last copy is null is absent, whatever its earlier copies held.
+//   - No record holds a map. Where Schwab keys an object by data, as an
+//     option chain keys its contracts by expiration and strike, the record
+//     reads it by hand, in the order sent, into a list of its own shape
+//     that keeps each key as sent, so that no key is lost or merged; a key
+//     sent twice keeps its last copy, in that copy's place, with a problem.
 //
 // A record's Problems cover its own JSON and the objects nested in it, at
 // every depth, but not the Positions inside an Account, which have their
 // own. The orders that an Order holds have their own too, which its
 // Problems also hold, under the key that holds them. A Quote's Problems
 // hold its fundamental block's, under "fundamental", and a PriceHistory's
-// its candles', under "candles". QuoteAnswer, the answer to a request for
-// quotes, is not a record: its Problems are the answer's own, such as a
-// key sent twice or a value that is not an object, and each of its Quotes
-// has its own.
+// its candles', under "candles". An OptionChain's hold its underlying's,
+// under "underlying", and its contracts', under "callExpDateMap" or
+// "putExpDateMap", the expiration and strike keys left out as array
+// indexes are, with what is wrong with a map, a key or a contract that
+// disagrees with its keys at the map's key; an ExpirationChain's hold its
+// expirations', under "expirationList". QuoteAnswer, the answer to a
+// request for quotes, is not a record: its Problems are the answer's own,
+// such as a key sent twice or a value that is not an object, and each of
+// its Quotes has its own.
 //
 // To build a type around a record, give it the record as a named field. A
 // record embedded in a struct brings its UnmarshalJSON along, which would

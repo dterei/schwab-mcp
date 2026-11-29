@@ -85,7 +85,9 @@ func membersOf(n *node, path []string, out *[]member) {
 
 // fieldAt returns the field of a record of type t that the keys of path go
 // to, matched as encoding/json matches them, and the path of its JSON keys,
-// as a problem names it; or false if a key goes to no field.
+// as a problem names it; or false if a key goes to no field. A chain's
+// maps lead to their contracts, as a path without their keys does
+// (recordKeys).
 func fieldAt(t reflect.Type, path []string) (reflect.StructField, string, bool) {
 	var f reflect.StructField
 	var names []string
@@ -106,7 +108,7 @@ func fieldAt(t reflect.Type, path []string) (reflect.StructField, string, bool) 
 		}
 		f = t.Field(i)
 		names = append(names, jsonName(f))
-		t = f.Type
+		t = leafType(f.Type)
 	}
 	return f, strings.Join(names, "."), true
 }
@@ -114,6 +116,9 @@ func fieldAt(t reflect.Type, path []string) (reflect.StructField, string, bool) 
 // kindOf returns the JSON kind that a field of type t takes, as a problem
 // names it, such as "a whole number" or "a time".
 func kindOf(t reflect.Type) string {
+	if t == keyedType {
+		return "an object"
+	}
 	t = derefType(t)
 	if t == timeType {
 		return "a time"
@@ -194,6 +199,8 @@ func TestEveryMemberMutated(t *testing.T) {
 		"aggregatedBalance.liquidationValue", "instrument.assetType", "accounts.nickName",
 		"transferItems.instrument.optionDeliverables.deliverable.symbol",
 		"quote.52WeekHigh", "fundamental.divExDate", "reference.product", "candles.datetime", "previousCloseDate",
+		"callExpDateMap", "callExpDateMap.expirationDate", "putExpDateMap.optionDeliverablesList.currencyType", "underlying.bid",
+		"expirationList.expirationDate",
 	} {
 		if !mutated[path] {
 			t.Errorf("no member at %s was changed", path)
@@ -227,7 +234,12 @@ func mutateMembers(t *testing.T, typ reflect.Type, i int, raw []byte, done map[s
 	membersOf(root, nil, &members)
 	var paths []string
 	for _, m := range members {
-		f, at, ok := fieldAt(typ, m.path)
+		keys, past := recordKeys(typ, m.path)
+		if !past {
+			// A chain's expiration or strike key, which is data.
+			continue
+		}
+		f, at, ok := fieldAt(typ, keys)
 		key := strings.ToLower(at)
 		copies := 0
 		for _, k := range m.obj.keys {

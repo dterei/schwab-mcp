@@ -66,8 +66,17 @@
 // GET /marketdata/v1/pricehistory makes up candles from a stock's, fund's
 // or index's last price on the NYSE's sessions of the window asked, up to
 // the fake's clock, as priceHistoryAnswer says, and sends none for any
-// other symbol. A path under /trader/v1/ or /marketdata/v1/ that no Route
-// serves and nothing else answers gets a 404 that says it is the fake's.
+// other symbol. GET /marketdata/v1/chains filters the chain that
+// SetChains or LoadFixtures set for the symbol by the request's side,
+// dates, month, strike count about the price or strike, range, option type
+// and underlying's quote, from the fake's New York date on, its days
+// counted from that date, as chainsAnswer says; it answers a symbol that
+// the world quotes without a chain with a chain without contracts, and
+// any other with Schwab's 400. GET /marketdata/v1/expirationchain sends
+// the expirations that SetExpirationChain or LoadFixtures set for the
+// symbol, from the fake's New York date on, or else an empty list. A path
+// under /trader/v1/ or /marketdata/v1/ that no Route serves and nothing
+// else answers gets a 404 that says it is the fake's.
 //
 // # How it reads a row
 //

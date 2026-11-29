@@ -38,7 +38,8 @@ import (
 //     once is not missing, and is checked in the same way, at any depth.
 //  9. A record without problems survives its own encoding: it decodes again
 //     without problems and the same but for every Raw, and the encoding
-//     holds only keys that Schwab sent.
+//     holds only keys that Schwab sent. A chain's maps, which the record
+//     holds in its own shape, are written back in Schwab's first.
 func fuzzRecord[T any, PT interface {
 	*T
 	json.Unmarshaler
@@ -135,6 +136,9 @@ func checkRecord[T any, PT interface {
 	if err != nil {
 		t.Fatalf("%q, without problems, does not encode: %v", b, err)
 	}
+	if holdsKeyed(reflect.TypeFor[T]()) {
+		enc = inSchwabsShape(t, reflect.TypeFor[T](), enc)
+	}
 	var back T
 	if err := json.Unmarshal(enc, PT(&back)); err != nil {
 		t.Fatal(err)
@@ -155,6 +159,38 @@ func checkRecord[T any, PT interface {
 	if key := keyNotSent(encoded, sent, ""); key != "" {
 		t.Fatalf("the encoding of %q, %s, has %s, which Schwab did not send", b, enc, key)
 	}
+}
+
+// holdsKeyed reports whether a record of type t holds a field of
+// keyedType, at any depth.
+func holdsKeyed(t reflect.Type) bool {
+	seen := map[reflect.Type]bool{}
+	reachable(t, seen)
+	for typ := range seen {
+		for f := range typ.Fields() {
+			if f.Type == keyedType {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// inSchwabsShape returns enc, the encoding of a record of type t, with its
+// fields of keyedType written back in Schwab's shape, numbers as written.
+func inSchwabsShape(t *testing.T, typ reflect.Type, enc []byte) []byte {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(enc))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(schwabShaped(typ, v))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // recordPaths returns whether a path is one that a problem of a record of
@@ -681,6 +717,46 @@ func FuzzPriceHistory(f *testing.F) {
 		withKeys(basePriceHistory, "candles", "{}"),
 		" "+basePriceHistory+"\n",
 		withKeys(basePriceHistory, "problems", "[{}]"),
+	)
+}
+
+// An option chain decoded from any bytes, with its maps of contracts, has
+// the properties fuzzRecord lists. The seeds hold maps in order and out of
+// it, keys of every wrong form and sent twice, values and contracts of the
+// wrong kinds, contracts that disagree with their keys, and the
+// underlying's quote.
+func FuzzOptionChain(f *testing.F) {
+	put := withKeys(baseContract, "putCall", `"PUT"`, "symbol", `"AAPL  261218P00200000"`, "inTheMoney", "false")
+	underlying := `{"symbol":"AAPL","description":"Apple Inc","change":1.89,"percentChange":0.81,"close":232.81,` +
+		`"quoteTime":1794604799917,"tradeTime":1794604794834,"bid":234.6,"ask":234.75,"last":234.7,"mark":234.7,` +
+		`"markChange":1.89,"markPercentChange":0.81,"bidSize":120,"askSize":200,"highPrice":235.42,"lowPrice":231.9,` +
+		`"openPrice":232.95,"totalVolume":41876226,"exchangeName":"NASDAQ","fiftyTwoWeekHigh":260.1,"fiftyTwoWeekLow":169.21,` +
+		`"delayed":false}`
+	fuzzRecord[OptionChain](f,
+		baseChain,
+		withKeys(chainWith(`{"2026-12-18:35":{"200.0":[`+baseContract+`]}}`, `{"2026-12-18:35":{"200.0":[`+put+`]}}`), "underlying", underlying),
+		chainWith(`{"2026-12-18:35":{"200.0":[`+baseContract+`,`+baseContract+`],"95.0":[]},"2026-11-20:7":{}}`, ""),
+		chainWith(`{"x":5,"2026-12-18:35":{"y":[null,1,{}],"200.0":{}},"2026-12-18:35":{}}`, `[]`),
+		chainWith(`{"2026-12-19:3":{"1e2":[`+withKeys(baseContract, "expirationDate", "5", "strikePrice", `"x"`, "breakEven", "null")+`]}}`, ""),
+		withKeys(baseChain, "callExpDateMap", "", "putExpDateMap", "null", "underlying", `{"symbol":"AAPL","bid":"x"}`),
+		`{"callExpDateMap":{},"CallExpDateMap":{"2026-12-18:35":{}},`+baseChain[1:],
+		withKeys(baseChain, "dividendYield", "-1", "ethOptionEligible", "true", "hasBinaryOptions", `"no"`, "underlying", "null"),
+		" "+baseChain+"\n",
+		withKeys(baseChain, "problems", "[{}]"),
+	)
+}
+
+// An expiration chain decoded from any bytes, with its expirations, has
+// the properties fuzzRecord lists.
+func FuzzExpirationChain(f *testing.F) {
+	fuzzRecord[ExpirationChain](f,
+		baseExpirationChain,
+		`{"expirationList":[`+baseExpiration+`,`+withKeys(baseExpiration, "expirationDate", `"2027-06-17"`)+`],"status":null}`,
+		`{"expirationList":[null,5,{"expiration":"2026-12-18"},`+withKeys(baseExpiration, "daysToExpiration", "1.0")+`],"status":"SUCCESS"}`,
+		`{"expirationList":{}}`,
+		`{"expirationList":[`+withKeys(baseExpiration, "expirationDate", `"2026-12-18T21:00:00.000+00:00"`, "standard", `"true"`)+`]}`,
+		" "+baseExpirationChain+"\n",
+		withKeys(baseExpirationChain, "problems", "[{}]"),
 	)
 }
 

@@ -238,6 +238,21 @@ func TestFakeAnswersDecode(t *testing.T) {
 			t.Fatalf("PriceHistory(%s): %d candles, problems %q, %v", every, len(ph.Candles), ph.Problems, err)
 		}
 	}
+	// The chain and the expirations of AAPL, as of their fixtures' day.
+	s.SetNow(func() time.Time { return time.Date(2026, 11, 13, 21, 40, 0, 0, time.UTC) })
+	for _, q := range []ChainQuery{
+		{Symbol: "AAPL", StrikeCount: MaxChainStrikes, From: "2026-11-13", To: "2026-12-13", IncludeUnderlyingQuote: true},
+		{Symbol: "AAPL", Strike: 230, From: "2026-11-13", To: "2027-11-13", ContractType: "PUT", Range: "OTM"},
+	} {
+		chain, err := cl.OptionChain(ctx, q)
+		if err != nil || len(chain.Problems) > 0 || len(chain.Contracts()) == 0 || len(chain.Contracts()) != int(chain.NumberOfContracts) {
+			t.Fatalf("OptionChain(%+v): %d contracts, problems %q, %v", q, len(chain.Contracts()), chain.Problems, err)
+		}
+	}
+	exps, err := cl.ExpirationChain(ctx, "AAPL")
+	if err != nil || len(exps.Problems) > 0 || len(exps.Expirations) != 14 {
+		t.Fatalf("ExpirationChain: %d, problems %q, %v", len(exps.Expirations), exps.Problems, err)
+	}
 
 	s.SetUserPreference("")
 	pref, err := cl.UserPreference(ctx)

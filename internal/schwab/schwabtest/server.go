@@ -17,8 +17,9 @@ import (
 // a ServeMux: a method and a path. A request's Pattern is its Route.
 type Route string
 
-// The Routes: Schwab's account endpoints, and one of the fake's own for
-// tests of the client that need a path that answers.
+// The Routes: Schwab's account, order and market data endpoints, and one
+// of the fake's own for tests of the client that need a path that
+// answers.
 const (
 	AccountNumbersRoute Route = "GET /trader/v1/accounts/accountNumbers"
 	AccountsRoute       Route = "GET /trader/v1/accounts"
@@ -31,6 +32,10 @@ const (
 	UserPreferenceRoute Route = "GET /trader/v1/userPreference"
 	QuotesRoute         Route = "GET /marketdata/v1/quotes"
 	PriceHistoryRoute   Route = "GET /marketdata/v1/pricehistory"
+	ChainsRoute         Route = "GET /marketdata/v1/chains"
+	// ExpirationChainRoute answers the expiration dates of an
+	// underlying's options, beside ChainsRoute's contracts.
+	ExpirationChainRoute Route = "GET /marketdata/v1/expirationchain"
 	// TestRoute answers {"ok":true}. It is not Schwab's.
 	TestRoute Route = "GET /trader/v1/test"
 )
@@ -38,7 +43,8 @@ const (
 // allRoutes are the Routes, in the order above.
 var allRoutes = []Route{
 	AccountNumbersRoute, AccountsRoute, AccountRoute, TransactionsRoute, TransactionRoute,
-	OrdersRoute, OrderRoute, AllOrdersRoute, UserPreferenceRoute, QuotesRoute, PriceHistoryRoute, TestRoute,
+	OrdersRoute, OrderRoute, AllOrdersRoute, UserPreferenceRoute, QuotesRoute, PriceHistoryRoute, ChainsRoute,
+	ExpirationChainRoute, TestRoute,
 }
 
 // apiPrefixes are the paths of the API, which need an access token.
@@ -109,6 +115,10 @@ type Server struct {
 	preference string // SetUserPreference's body
 	rules      TransactionRules
 	quotes     []*quote // the quote book (marketdata.go), in the order set
+	// chains are the option chains (chains.go) by symbol, and
+	// expirations the bodies of the expiration chains by symbol.
+	chains      map[string]*chain
+	expirations map[string]string
 }
 
 // New starts a fake over HTTP, which the end of the test closes.
@@ -346,6 +356,10 @@ func (s *Server) own(route Route, r *http.Request) answer {
 		return s.quotesAnswer(q)
 	case PriceHistoryRoute:
 		return s.priceHistoryAnswer(q)
+	case ChainsRoute:
+		return s.chainsAnswer(q)
+	case ExpirationChainRoute:
+		return s.expirationChainAnswer(q)
 	case TestRoute:
 		return s.built(http.StatusOK, []byte(`{"ok":true}`))
 	default:

@@ -95,6 +95,8 @@ var testdataKinds = []struct {
 	{schwabtest.UserPreferenceRoute, reflect.TypeFor[UserPreference](), oneRecord},
 	{schwabtest.QuotesRoute, reflect.TypeFor[Quote](), keyedRecords},
 	{schwabtest.PriceHistoryRoute, reflect.TypeFor[PriceHistory](), oneRecord},
+	{schwabtest.ChainsRoute, reflect.TypeFor[OptionChain](), oneRecord},
+	{schwabtest.ExpirationChainRoute, reflect.TypeFor[ExpirationChain](), oneRecord},
 }
 
 // A testdataAnswer is a fixture that answers an endpoint of testdataKinds
@@ -237,6 +239,8 @@ func TestTestdataAnswers(t *testing.T) {
 		"user_preference.json: 1 UserPreference",
 		"quotes.json: 7 Quote",
 		"pricehistory.json: 1 PriceHistory",
+		"chains.json: 1 OptionChain",
+		"expirationchain.json: 1 ExpirationChain",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("read %q, want %q", got, want)

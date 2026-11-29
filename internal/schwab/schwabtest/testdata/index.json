@@ -38,6 +38,44 @@
     "cr": 0
   },
   {
+    "file": "chains.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/chains",
+      "query": "symbol=AAPL&strategy=SINGLE&includeUnderlyingQuote=true&fromDate=2026-11-13&toDate=2026-12-18"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on the answers of option chains that z-Wind/schwab_api (2024), dshipe/maximum-pain-public (2024), jwplatta/schwab_rb (2025), camfruss/noopt (2025) and evargas963/Ed-s-Console-App (2026) keep: AAPL's calls and puts of four expirations as of the close of 2026-11-13, keyed by expiration and strike, a list of one contract under each strike, with the underlying's quote that includeUnderlyingQuote asks for and the keys that 2026's answers add (breakEven, ssid, a null currencyType); one contract on its last day has no volatility (-999), one new strike never traded, and one listed contract was never quoted (zeros, -999 greeks, a model value of -1, ssid -1)",
+    "cr": 0
+  },
+  {
+    "file": "expirationchain.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/expirationchain",
+      "query": "symbol=AAPL"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on the answers of expiration chains that z-Wind/schwab_api (2024) and jwplatta/schwab_rb (2025) keep: AAPL's expirations as of 2026-11-13, soonest first, with a null status, as answers have held since 2025; June 2027's monthly is on Thursday the 17th, before Juneteenth",
+    "cr": 0
+  },
+  {
     "file": "order.json",
     "request": {
       "method": "GET",

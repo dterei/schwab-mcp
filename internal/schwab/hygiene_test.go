@@ -295,15 +295,19 @@ func (c *valueChecker) checkJSON(file, kind string, tab *table, root *node) {
 }
 
 // recordPath returns path, a key path in an answer of kind, as a path in
-// its record: path itself, or, in an answer of records by key, path
-// without the key of the record; or nil for a path in the errors entry
-// of such an answer, which no record holds.
+// its record: path without a chain's expiration and strike keys, or, in an
+// answer of records by key, path without the key of the record; or nil for
+// a path in the errors entry of such an answer, which no record holds.
 func recordPath(kind string, path []string) []string {
-	if k, ok := kindByName(kind); ok && k.shape == keyedRecords && len(path) > 0 {
+	k, ok := kindByName(kind)
+	switch {
+	case ok && k.shape == keyedRecords && len(path) > 0:
 		if path[0] == "errors" {
 			return nil
 		}
 		return path[1:]
+	case ok:
+		path, _ = recordKeys(k.typ, path)
 	}
 	return path
 }
@@ -844,6 +848,26 @@ func TestValueHygieneCatches(t *testing.T) {
 		{"an errors entry's key of no list", "quotes.json", addAt("note", `"x"`, "errors"), "errors.note: no rule of the scrub policy for quotes covers it"},
 		{"an option's quote in a query", "quotes.json", editEntry(func(e *schwabtest.Entry) { e.Request.Query += "%2CXYZ+++261218P00012345" }), ""},
 		{"candles' figure that is no number", "pricehistory.json", setAt(`true`, "candles", "volume"), "candles.volume: not a number"},
+
+		// A chain's contracts are held to their side's rules, whatever the
+		// keys of their expiration and strike; an OCC symbol's strike may
+		// hold eight digits, and no other text may.
+		{
+			"a contract's figure that is no number", "chains.json", setAt(`"1.5"`, "callExpDateMap", "2026-11-13:0", "225.0", "bid"),
+			`callExpDateMap."2026-11-13:0"."225.0".bid: not a number`,
+		},
+		{
+			"a contract's symbol that is no symbol", "chains.json", setAt(`"AAPL 261113C00225000"`, "putExpDateMap", "2026-11-13:0", "225.0", "symbol"),
+			`putExpDateMap."2026-11-13:0"."225.0".symbol: not a symbol`,
+		},
+		{
+			"eight digits in a contract's description", "chains.json",
+			setAt(`"AAPL 11/13/2026 12345678 C"`, "callExpDateMap", "2026-11-13:0", "225.0", "description"), "eight digits",
+		},
+		{
+			"a contract's key that no field takes", "chains.json", addAt("zzNote", `"short"`, "callExpDateMap", "2026-11-13:0", "225.0"), "",
+		},
+		{"an expiration's roots that are no roots", "expirationchain.json", setAt(`"AAPL;SPX"`, "expirationList", "optionRoots"), "not option roots"},
 		{"an error with a key of no error's", "errors/invalid_account_400.json", addAt("accountNumber", `"29470135"`), "an answer of no kind"},
 		{
 			"an account's answer that is a page", "accounts.json", replaceText(string(readTestdata(t, "accounts.json")), "<html><body>Hi</body></html>"),
