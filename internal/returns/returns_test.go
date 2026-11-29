@@ -474,7 +474,8 @@ func TestMoneyWeightedShortPeriods(t *testing.T) {
 
 // The period's money-weighted return is over the days of cash, from the
 // first day whose cash does not add up to 0 to the last: not over months
-// after an account was emptied, nor from a day whose flows cancel.
+// after an account was emptied, nor from a day whose flows cancel, or
+// cancel but for the rounding of their dollars.
 func TestMoneyWeightedDaysOfCash(t *testing.T) {
 	m, _ := MoneyWeighted(Value{"2023-01-01", 1000}, Value{"2024-01-01", 0}, []Flow{{"2023-01-31", -1100}})
 	if m.Undefined != "" || m.Base != "2023-01-01" || !near(m.Annual, 2.188680476905303383, 1e-12) ||
@@ -486,6 +487,12 @@ func TestMoneyWeightedDaysOfCash(t *testing.T) {
 	if m.Undefined != "" || m.Base != "2024-06-30" || !near(m.Annual, 0.209369971088127853, 1e-12) ||
 		!near(m.Period, 0.1, 1e-12) {
 		t.Errorf("a day whose flows cancel: %+v", m)
+	}
+	m, _ = MoneyWeighted(Value{"2024-01-01", 0}, Value{"2024-12-30", 1100},
+		[]Flow{{"2024-01-10", 100.10}, {"2024-01-10", 200.20}, {"2024-01-10", -300.30}, {"2024-06-30", 1000}})
+	if m.Undefined != "" || m.Base != "2024-06-30" || !near(m.Annual, 0.209369971088127853, 1e-12) ||
+		!near(m.Period, 0.1, 1e-12) {
+		t.Errorf("a day whose flows cancel but for their dollars' rounding: %+v", m)
 	}
 }
 

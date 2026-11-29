@@ -47,12 +47,19 @@ const (
 	xSteps      = 7000
 )
 
+// cancels is the part of a day's cash in and out that the day's cash may
+// add up to and still be taken as 0: dollars are not held exactly, so that
+// 100.10 + 200.20 - 300.30 adds up to 5.7e-14.
+const cancels = 1e-9
+
 // XIRR returns the annual rate of return of cash, the investor's: paid is
 // negative, received positive. It is the rate at which the cash is worth
 // nothing at its first day, each day's cash discounted by (1+rate)^(days
 // from the first day / 365), as Excel's, LibreOffice's and Portfolio
 // Performance's XIRR count it. The cash of one day is added together
-// first, and the days need not be in order. It fails with ErrNoSignChange
+// first, and taken as 0 when it comes to a billionth or less of the day's
+// cash in and out, as cash that cancels does but for the rounding of its
+// dollars; the days need not be in order. It fails with ErrNoSignChange
 // for cash all of one sign, ErrNoRoot when no rate fits, and a
 // *MultipleRootsError when several do, which cash that changes sign more
 // than once can.
@@ -76,7 +83,7 @@ func XIRR(cash []Flow) (float64, error) {
 // xirr returns XIRR's rate as x = ln(1 + rate), and the first and the last
 // day whose cash does not add up to 0.
 func xirr(cash []Flow) (float64, nytime.Date, nytime.Date, error) {
-	byDay := map[nytime.Date]float64{}
+	byDay, gross := map[nytime.Date]float64{}, map[nytime.Date]float64{}
 	for _, c := range cash {
 		if _, err := parseDay(c.Day); err != nil {
 			return 0, "", "", err
@@ -85,10 +92,11 @@ func xirr(cash []Flow) (float64, nytime.Date, nytime.Date, error) {
 			return 0, "", "", fmt.Errorf("the cash of %s is not a number", c.Day)
 		}
 		byDay[c.Day] += c.Amount
+		gross[c.Day] += math.Abs(c.Amount)
 	}
 	days := make([]nytime.Date, 0, len(byDay))
 	for d, a := range byDay {
-		if a != 0 {
+		if math.Abs(a) > cancels*gross[d] {
 			days = append(days, d)
 		}
 	}
