@@ -360,12 +360,12 @@ func TestMethodNotAllowed(t *testing.T) {
 	}
 	s.Script(Answer(http.StatusTeapot, "scripted"))
 	s.Override(TestRoute, Answer(http.StatusTeapot, "overridden"))
-	s.OverridePath("/marketdata/v1/", Answer(http.StatusTeapot, "market data"))
+	s.OverridePath("/marketdata/v1/AAPL/", Answer(http.StatusTeapot, "market data"))
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodPost, "/trader/v1/test"},
 		{http.MethodPost, "/trader/v1/accounts/x/orders"},
 		{http.MethodPut, "/trader/v1/accounts/x/orders/1"},
-		{http.MethodDelete, "/marketdata/v1/quotes"},
+		{http.MethodDelete, "/marketdata/v1/AAPL/quotes"},
 	} {
 		req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
 		req.Header.Set("Authorization", auth)

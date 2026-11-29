@@ -59,7 +59,13 @@
 // first by entry and a larger orderId first at one time, of status= only
 // when it is set, and at most maxResults, MaxOrders by default; an order is
 // found by its orderId in its own account only. GET /userPreference sends
-// what SetUserPreference set, or one built from the accounts. A path under
+// what SetUserPreference set, or one built from the accounts. GET
+// /marketdata/v1/quotes sends the quote of each symbol asked that SetQuotes
+// or LoadFixtures set, in the order asked and each once, a future's root
+// asking for its contract, and lists the others in an errors entry, last;
+// GET /marketdata/v1/pricehistory makes up candles from a stock's, fund's
+// or index's last price on the NYSE's sessions of the window asked, as
+// priceHistoryAnswer says, and sends none for any other symbol. A path under
 // /trader/v1/ or /marketdata/v1/ that no Route serves and nothing else
 // answers gets a 404 that says it is the fake's.
 //

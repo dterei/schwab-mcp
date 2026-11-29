@@ -126,19 +126,19 @@ func (s *Server) quoteFor(symbol string) *quote {
 	return nil
 }
 
-// marketDataError returns an answer of status in the Market Data API's
-// form of error, whose detail is what, which says that it is a guess. It
-// needs the lock.
-func (s *Server) marketDataError(status int, parameter, what string) answer {
+// badRequest returns a 400 in the Market Data API's form of error, about
+// parameter, whose detail is what, which says that it is a guess. It needs
+// the lock.
+func (s *Server) badRequest(parameter, what string) answer {
 	body := map[string]any{"errors": []any{map[string]any{
-		"id": s.uuid(), "status": strconv.Itoa(status), "title": http.StatusText(status),
+		"id": s.uuid(), "status": "400", "title": "Bad Request",
 		"detail": "a guess: " + what, "source": map[string]any{"parameter": parameter},
 	}}}
 	b, err := json.Marshal(body)
 	if err != nil {
 		panic("schwabtest: encoding an error: " + err.Error())
 	}
-	return s.built(status, b)
+	return s.built(http.StatusBadRequest, b)
 }
 
 // quotesAnswer answers GET /marketdata/v1/quotes: the quote of each symbol
@@ -155,9 +155,9 @@ func (s *Server) quotesAnswer(q url.Values) answer {
 	}
 	switch {
 	case len(asked) == 0:
-		return s.marketDataError(http.StatusBadRequest, "symbols", "Schwab's answer to a request for quotes without symbols is not recorded")
+		return s.badRequest("symbols", "Schwab's answer to a request for quotes without symbols is not recorded")
 	case len(asked) > MaxQuoteSymbols:
-		return s.marketDataError(http.StatusBadRequest, "symbols", "Search combination should not exceed 500.")
+		return s.badRequest("symbols", "Search combination should not exceed 500.")
 	}
 	var members [][]byte
 	var invalid []string
@@ -245,16 +245,16 @@ const (
 func (s *Server) priceHistoryAnswer(q url.Values) answer {
 	symbol := q.Get("symbol")
 	if symbol == "" {
-		return s.marketDataError(http.StatusBadRequest, "symbol", "Schwab's answer to a request of price history without a symbol is not recorded")
+		return s.badRequest("symbol", "Schwab's answer to a request of price history without a symbol is not recorded")
 	}
 	size, bad := barSizeOf(q)
 	if bad != "" {
-		return s.marketDataError(http.StatusBadRequest, "frequency", bad)
+		return s.badRequest("frequency", bad)
 	}
 	start, okStart := millisParam(q, "startDate")
 	end, okEnd := millisParam(q, "endDate")
 	if !okStart || !okEnd {
-		return s.marketDataError(http.StatusBadRequest, "startDate", "the fake serves only windows with a startDate and an endDate")
+		return s.badRequest("startDate", "the fake serves only windows with a startDate and an endDate")
 	}
 	from, to := nytime.DateOf(start), nytime.DateOf(end)
 	if size.minutes > 0 {
@@ -272,7 +272,7 @@ func (s *Server) priceHistoryAnswer(q url.Values) answer {
 	if qt != nil && qt.symbol == symbol && hasCandles(qt.assetType) && from <= to {
 		sessions, err := nyse.Between(from, to)
 		if err != nil {
-			return s.marketDataError(http.StatusBadRequest, "startDate", err.Error())
+			return s.badRequest("startDate", err.Error())
 		}
 		candles = makeCandles(qt, sessions, size, q.Get("needExtendedHoursData") != "false", from)
 		if len(candles) > MaxCandles {

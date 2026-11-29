@@ -74,9 +74,14 @@ func (q *Quote) UnmarshalJSON(b []byte) error {
 	isObject, err := decode(b, &w)
 	*q = Quote(w.plain)
 	ps := recordProblems(b, q, isObject, err, "problems")
-	if q.Fundamental != nil {
-		ps = within(ps, "fundamental", q.Fundamental.problems)
-		q.Fundamental.problems = nil
+	if f := q.Fundamental; f != nil {
+		ps = within(ps, "fundamental", f.problems)
+		f.problems = nil
+		if f.notObject {
+			// Of a value of another kind, as of one absent, there is no
+			// block.
+			q.Fundamental = nil
+		}
 	}
 	q.Problems, q.Raw = ps, copyRaw(b)
 	return nil
@@ -270,8 +275,10 @@ type Fundamental struct {
 	LastEarningsDate time.Time `json:"lastEarningsDate,omitzero"`
 
 	// problems are what UnmarshalJSON could not read, for the quote that
-	// holds the block to report.
-	problems []Problem
+	// holds the block to report, and notObject whether Schwab sent a value
+	// that is not an object, which is no block.
+	problems  []Problem
+	notObject bool
 }
 
 // fundamentalDates are the keys of Fundamental's dates, which it reads by
@@ -307,7 +314,7 @@ func (f *Fundamental) UnmarshalJSON(b []byte) error {
 	f.NextDivExDate, _ = readTime(w.NextDivExDate, "nextDivExDate", &ps)
 	f.NextDivPayDate, _ = readTime(w.NextDivPayDate, "nextDivPayDate", &ps)
 	f.LastEarningsDate, _ = readTime(w.LastEarningsDate, "lastEarningsDate", &ps)
-	f.problems = ps
+	f.problems, f.notObject = ps, !isObject
 	return nil
 }
 

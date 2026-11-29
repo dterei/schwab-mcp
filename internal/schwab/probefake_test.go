@@ -312,7 +312,7 @@ func (m fakeMarket) closes(sym string, now time.Time) (days []time.Time, closes 
 
 // serve serves m on fl's fake.
 func (m fakeMarket) serve(fl *fakeLive) {
-	fl.f.OverridePath("GET /marketdata/v1/quotes", func(w http.ResponseWriter, r *http.Request) {
+	fl.f.Override(schwabtest.QuotesRoute, func(w http.ResponseWriter, r *http.Request) {
 		now := fl.clock.Now()
 		ex := m.exDate
 		if now.Before(ex) {
@@ -326,7 +326,7 @@ func (m fakeMarket) serve(fl *fakeLive) {
 		}
 		writeJSON(w, http.StatusOK, "{"+strings.Join(parts, ",")+"}")
 	})
-	fl.f.OverridePath("GET /marketdata/v1/pricehistory", func(w http.ResponseWriter, r *http.Request) {
+	fl.f.Override(schwabtest.PriceHistoryRoute, func(w http.ResponseWriter, r *http.Request) {
 		sym := r.URL.Query().Get("symbol")
 		days, closes := m.closes(sym, fl.clock.Now())
 		var b strings.Builder
@@ -1592,7 +1592,7 @@ func testAdjustmentOnTheFake(t *testing.T) {
 	t.Run("no Market Data product", func(t *testing.T) {
 		t.Parallel()
 		fl := newProbeLive(t, probeNow, "Q8", "Q6")
-		fl.f.OverridePath("GET /marketdata/v1/quotes", schwabtest.NotAuthorized)
+		fl.f.Override(schwabtest.QuotesRoute, schwabtest.NotAuthorized)
 		if err := fl.runClean(t); err != nil {
 			t.Fatal(err)
 		}
@@ -1610,7 +1610,7 @@ func testAdjustmentOnTheFake(t *testing.T) {
 		// On the ex-date, before the open, SPY's history is refused and VTI's
 		// empty: the first run's closes are kept, read before the ex-date.
 		middle := fl.again(t, time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC), true)
-		fl.f.OverridePath("GET /marketdata/v1/pricehistory", func(w http.ResponseWriter, r *http.Request) {
+		fl.f.Override(schwabtest.PriceHistoryRoute, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("symbol") == "SPY" {
 				writeJSON(w, http.StatusBadRequest, `{"message":"a guess: no history"}`)
 				return
@@ -1753,7 +1753,7 @@ func testAdjustmentOnTheFake(t *testing.T) {
 			t.Errorf("%d runs kept, the first read at %v, the last at %v with %d closes", len(kept), kept[0].Read, kept[len(kept)-1].Read, len(kept[len(kept)-1].Closes))
 		}
 		later := fl.again(t, probeNow.Add(oneDay), false)
-		later.f.OverridePath("GET /marketdata/v1/pricehistory", func(w http.ResponseWriter, _ *http.Request) {
+		later.f.Override(schwabtest.PriceHistoryRoute, func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusBadRequest, `{"message":"a guess: no history"}`)
 		})
 		if err := later.runClean(t); err != nil {

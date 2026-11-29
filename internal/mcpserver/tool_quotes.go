@@ -538,7 +538,7 @@ func (c *call) quoteDetailOf(q schwab.Quote, f *schwab.QuoteFigures, ref *schwab
 		}
 	}
 	if fu := q.Fundamental; fu != nil && q.AssetMainType != schwab.AssetIndex {
-		day := func(t schwab.Date) *Date { return datePtr(t) }
+		day := datePtr
 		d.Fundamentals = &quoteFunds{
 			PERatio: NumNonZero(fu.PERatio), EPS: NumNonZero(fu.EPS), DivYield: NumValue(fu.DivYield),
 			DivAmount: lookup.PriceOf(fu.DivAmount), DivPayAmount: lookup.PriceOf(fu.DivPayAmount),

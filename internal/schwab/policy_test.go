@@ -1295,18 +1295,19 @@ func policyEntry(method, path string, status int) schwabtest.Entry {
 	return e
 }
 
-// Each fixture is of its route's kind, or of errors: the account routes'
-// 200 answers by route, a recording's too, and every file of
-// testdata/errors and every other answer of a recording, the pages and the
-// 429's white space among them, on any path. A 200 of another route,
-// or an answer that is not a 200 and has no shape of Schwab's errors, is of
-// no kind. The scrubber scrubs every kind but the orders'.
+// Each fixture is of its route's kind, or of errors: the 200 answers of
+// the routes that checkAnswer reads by route, a recording's too, and every
+// file of testdata/errors and every other answer of a recording, the pages
+// and the 429's white space among them, on any path. A 200 of another
+// route, or an answer that is not a 200 and has no shape of Schwab's
+// errors, is of no kind. The scrubber scrubs every kind but the orders' and
+// market data's.
 func TestPolicyKinds(t *testing.T) {
 	pages := errorPages(t)
 	routes := map[string]string{
 		"account_numbers.json": "accountNumbers", "accounts.json": "accounts", "transactions.json": "transactions",
 		"transaction.json": "transaction", "user_preference.json": "userPreference", "orders.json": "orders",
-		"order.json": "order",
+		"order.json": "order", "quotes.json": "quotes", "pricehistory.json": "priceHistory",
 	}
 	for _, e := range schwabtest.Index() {
 		want, ok := routes[e.File]
@@ -1337,7 +1338,9 @@ func TestPolicyKinds(t *testing.T) {
 		{policyEntry("GET", "/trader/v1/accounts/"+hash+"/orders", 200), `[]`, "orders"},
 		{policyEntry("GET", "/trader/v1/accounts/"+hash+"/orders/1", 200), `{}`, "order"},
 		{policyEntry("GET", "/trader/v1/orders", 200), `[]`, "allOrders"},
-		{policyEntry("GET", "/marketdata/v1/quotes", 200), `{}`, ""},
+		{policyEntry("GET", "/marketdata/v1/quotes", 200), `{}`, "quotes"},
+		{policyEntry("GET", "/marketdata/v1/pricehistory", 200), `{}`, "priceHistory"},
+		{policyEntry("GET", "/marketdata/v1/AAPL/quotes", 200), `{}`, ""},
 		{policyEntry("GET", "/trader/v1/test", 200), `{"ok":true}`, ""},
 		{policyEntry("GET", "/marketdata/v1/quotes", 401), string(readTestdata(t, "errors/not_authorized_401.json")), errorsKind},
 		{policyEntry("GET", "/trader/v1/accounts", 400), `[{"message":"x"}]`, errorsKind},

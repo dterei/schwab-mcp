@@ -411,11 +411,11 @@ func TestCheckAnswer(t *testing.T) {
 		}
 	}
 	defer func() {
-		if r := recover(); fmt.Sprint(r) != `checkAnswer: no kind of answer is called "quotes"` {
+		if r := recover(); fmt.Sprint(r) != `checkAnswer: no kind of answer is called "movers"` {
 			t.Errorf("checkAnswer of a kind it does not read: %v", r)
 		}
 	}()
-	checkAnswer("quotes", []byte("{}"))
+	checkAnswer("movers", []byte("{}"))
 }
 
 // valueFree takes out each value that a problem quotes, a string or a
@@ -1185,6 +1185,9 @@ func TestCheckTheFakesAnswers(t *testing.T) {
 		t.Fatal("quotes.json is not an object")
 	}
 	symbols := slices.DeleteFunc(keys, func(k string) bool { return k == "errors" })
+	// The fake keeps minute bars for as long before its clock as Schwab is
+	// reported to.
+	f.SetNow(func() time.Time { return testNow })
 	check("quotes", "/marketdata/v1/quotes", url.Values{"symbols": {strings.Join(symbols, ",") + ",/ES,ZQZQZ"}})
 	check("quotes", "/marketdata/v1/quotes", url.Values{"symbols": {"ZQZQZ"}})
 	for _, every := range CandleFrequencies() {

@@ -34,6 +34,16 @@ Every file here today is made by hand; none is a recording.
   orders, which follows Schwab's spec, since no capture holds one.
   `order.json` is one of them with the keys of an execution's leg in
   another order, as captures of both orders are known.
+- `quotes.json` and `pricehistory.json` are answers of Market Data, modeled
+  on the captures of z-Wind/schwab_api, jwplatta/schwab_rb,
+  2020dataanalysis/2024schwab, dshipe/maximum-pain-public and
+  evargas963/Ed-s-Console-App. `quotes.json` holds a quote of each asset
+  type, keyed by symbol, with every block that its type has, and the errors
+  entry last; a future's `futureTradingHours` is left out, since its codes
+  hold runs of eight digits. `pricehistory.json` holds five daily candles,
+  stamped at midnight in Chicago, with the previous close, whose date comes
+  as a float. `LoadFixtures` serves the quotes, and makes up the candles of
+  any window from each quote's last price.
 - `errors/` holds Schwab's error bodies and pages, rebuilt from community
   logs and from the gateway's documented faults. Each entry's `source` says
   which, and whether Schwab has been seen sending it. The refusals of the
