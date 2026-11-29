@@ -182,6 +182,110 @@ var marketCases = []toolCase{
 			t.Errorf("13 days of 1-minute bars: %s", r.text)
 		}
 	}},
+	{
+		tool: "get_price_history", name: "too_long_extended", args: `{"symbol":"SPY","interval":"1m","from":"2026-11-12","extended_hours":true}`,
+		check: func(t *testing.T, _ *env, r result) {
+			if !r.isError || !strings.Contains(r.text, "[bad_argument]") || !strings.Contains(r.text, "extended hours") {
+				t.Errorf("2 days of 1-minute bars round the clock: %s", r.text)
+			}
+		},
+	},
+	{tool: "get_price_history", name: "weekend", args: `{"symbol":"SPY","from":"2026-11-07","to":"2026-11-08"}`, check: func(t *testing.T, _ *env, r result) {
+		if len(barsOf(r)) != 0 || !slices.Equal(r.warnings(), []string{"no_bars"}) || !strings.Contains(r.text, "hold no NYSE session") {
+			t.Errorf("a weekend: %s", r.text)
+		}
+	}},
+	{
+		tool: "get_price_history", name: "retention", args: `{"symbol":"SPY","interval":"5m","from":"2026-02-10","to":"2026-03-11"}`,
+		check: func(t *testing.T, _ *env, r result) {
+			if r.value["complete"] != false || !slices.Contains(r.warnings(), "partial") {
+				t.Errorf("a window that starts before Schwab's 5-minute bars: complete %v, warnings %v", r.value["complete"], r.warnings())
+			}
+		},
+	},
+	{tool: "get_price_history", name: "forming", args: `{"symbol":"SPY","from":"2026-11-09"}`, check: func(t *testing.T, _ *env, r result) {
+		if bars := barsOf(r); len(bars) != 5 || bars[4]["date"] != "2026-11-13" || !slices.Equal(r.warnings(), []string{"forming_bar"}) {
+			t.Errorf("today's day bar may still change: %s", r.text)
+		}
+	}},
+	{tool: "get_quotes", name: "future_root", opts: []envOption{withFake(func(f *schwabtest.Server) {
+		f.SetQuotes(`{"assetMainType":"FUTURE","symbol":"/ESH27","realtime":true,"ssid":73281844,"quote":{"closePrice":7350.0,` +
+			`"netChange":10.0,"securityStatus":"Normal","tradeTime":1763066399000,"lastPrice":7360.0},"reference":{"description":` +
+			`"E-mini S&P 500 Index Futures,Mar-2027,ETH","exchange":"@","exchangeName":"XCME","product":"/ES","futureIsActive":false}}`)
+	})}, args: `{"symbols":["/ESH27","/ES"]}`, check: func(t *testing.T, _ *env, r result) {
+		qs, order := quotesOf(r)
+		if !slices.Equal(order, []string{"/ESH27", "/ESZ26"}) || qs["/ESZ26"]["asked"] != "/ES" || qs["/ESH27"]["asked"] != nil {
+			t.Errorf("a root beside another contract of it: %s", r.text)
+		}
+	}},
+}
+
+// A symbol that could hold an account number is refused before anything
+// is sent to Schwab, and never echoed: digits in a run or in groups, and an
+// OCC strike that is an account number, even as a session's first call.
+func TestQuoteSymbolsHoldNoAccountNumber(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ tool, args string }{
+		{"get_quotes", `{"symbols":["AAPL","ACCT29470135"]}`},
+		{"get_quotes", `{"symbols":["ACCT 2947 0135"]}`},
+		{"get_quotes", `{"symbols":["ACCT 2947-0135"]}`},
+		{"get_quotes", `{"symbols":["AAPL  261218C29470135"]}`},
+		{"get_quotes", `{"symbols":["AAPL12345678 261218C00200000"]}`},
+		{"get_price_history", `{"symbol":"ACCT29470135"}`},
+		{"get_price_history", `{"symbol":"AAPL  261218C29470135"}`},
+	} {
+		e := newEnv(t)
+		r := e.call(tc.tool, tc.args)
+		if !r.isError || !strings.HasPrefix(r.text, "[bad_argument]") || strings.Contains(r.text, "2947") || strings.Contains(r.text, "0135") {
+			t.Errorf("%s %s: %s", tc.tool, tc.args, r.text)
+		}
+		for _, req := range e.fake.Requests() {
+			if req.Route == schwabtest.QuotesRoute || req.Route == schwabtest.PriceHistoryRoute {
+				t.Errorf("%s %s asked Schwab %s", tc.tool, tc.args, req.Query)
+			}
+		}
+	}
+	// An OCC symbol whose strike is no account number is quoted.
+	e := newEnv(t)
+	if r := e.call("get_quotes", `{"symbols":["`+fixtureOption+`"]}`); r.isError {
+		t.Errorf("an OCC symbol: %s", r.text)
+	}
+}
+
+// The warnings of a page of get_quotes name only the page's symbols: a
+// delayed quote that the page's bytes left for the next page is warned of
+// there.
+func TestQuoteWarningsArePerPage(t *testing.T) {
+	t.Parallel()
+	var qs, symbols []string
+	for i := range 12 {
+		realtime := i != 11
+		qs = append(qs, fmt.Sprintf(`{"assetMainType":"EQUITY","symbol":"W%02d","realtime":%t,"quote":{"closePrice":10.0,`+
+			`"netChange":0.5,"securityStatus":"Normal","tradeTime":1763066399000,"lastPrice":10.5},"reference":{"description":`+
+			`"%s","exchange":"N","exchangeName":"NYSE"},"fundamental":{"avg10DaysVolume":1.0,"avg1YearVolume":1.0,`+
+			`"divAmount":0.0,"divFreq":0,"divPayAmount":0.0,"divYield":0.0,"eps":1.0,"fundLeverageFactor":0.0,"peRatio":10.0}}`,
+			i, realtime, strings.Repeat("A LONG NAME ", 150)))
+		symbols = append(symbols, fmt.Sprintf("W%02d", i))
+	}
+	e := newEnv(t, withFake(func(f *schwabtest.Server) { f.SetQuotes(qs...) }))
+	args := map[string]any{"symbols": symbols, "detail": "full"}
+	for page := 0; ; page++ {
+		r := e.call("get_quotes", args)
+		if r.isError {
+			t.Fatal(r.text)
+		}
+		_, order := quotesOf(r)
+		if delayed := slices.Contains(r.warnings(), "delayed"); delayed != slices.Contains(order, "W11") {
+			t.Errorf("page %d holds %v and warns %v", page, order, r.warnings())
+		}
+		if r.value["next_cursor"] == nil {
+			if page == 0 {
+				t.Fatal("one page held every row, so nothing was left for the next")
+			}
+			break
+		}
+		args["cursor"] = r.value["next_cursor"]
+	}
 }
 
 // marketPlantings plant account numbers where a quote holds text from
@@ -216,14 +320,15 @@ var marketPlantings = []func(t *testing.T, w *leakWorld){func(_ *testing.T, w *l
 // marketLeakCalls are the market data tools' calls of
 // TestNoAccountNumberLeaks.
 var marketLeakCalls = []leakCall{
+	{tool: "get_quotes", args: `{"symbols":["AAPL  261218C61803398"]}`},
 	{tool: "get_quotes", args: `{"symbols":["LEAK  261218C00050000","61803398","AAPL"],"detail":"full"}`},
 	{tool: "get_quotes", args: `{"symbols":["LEAK  261218C00050000","AAPL"],"detail":"full"}`},
 	{tool: "get_price_history", args: `{"symbol":"29470135"}`},
 }
 
 // marketSizeCases are the market data tools' cases of TestSizeCap: 500
-// quotes in full detail, and five days of 1-minute bars with extended
-// hours, page within the budget and lose nothing.
+// quotes in full detail, and a day of 1-minute bars with extended hours,
+// page within the budget and lose nothing.
 var marketSizeCases = []sizeCase{{name: "get_quotes of 500 symbols", opts: []envOption{withFake(func(f *schwabtest.Server) {
 	var qs []string
 	for i := range 500 {
@@ -243,7 +348,7 @@ var marketSizeCases = []sizeCase{{name: "get_quotes of 500 symbols", opts: []env
 	for i := range 500 {
 		symbols = append(symbols, fmt.Sprintf("S%03d", i))
 	}
-	args := map[string]any{"symbols": symbols, "detail": "full", "limit": 100}
+	args := map[string]any{"symbols": symbols, "detail": "full"}
 	var seen []string
 	for page := 0; ; page++ {
 		r := e.call("get_quotes", args)
@@ -264,7 +369,7 @@ var marketSizeCases = []sizeCase{{name: "get_quotes of 500 symbols", opts: []env
 		t.Errorf("the pages hold %d quotes, want the 500 in order", len(seen))
 	}
 }}, {name: "get_price_history pages", run: func(t *testing.T, e *env) {
-	args := map[string]any{"symbol": "SPY", "interval": "1m", "from": "2026-11-09", "to": "2026-11-13", "extended_hours": true}
+	args := map[string]any{"symbol": "SPY", "interval": "1m", "from": "2026-11-12", "to": "2026-11-12", "extended_hours": true}
 	n, total := 0, -1.0
 	var last string
 	for page := 0; ; page++ {
@@ -294,14 +399,15 @@ var marketSizeCases = []sizeCase{{name: "get_quotes of 500 symbols", opts: []env
 		}
 		args["cursor"] = r.value["next_cursor"]
 	}
-	if float64(n) != total || n != 5*16*60 {
-		t.Errorf("the pages hold %d bars, the summary %v, want %d", n, total, 5*16*60)
+	// Round the clock: from 20:00 the evening before.
+	if float64(n) != total || n != 24*60 {
+		t.Errorf("the pages hold %d bars, the summary %v, want %d", n, total, 24*60)
 	}
 }}}
 
 // A quote whose figures could not be read shows them null, and says so;
-// 0 where Schwab has no price is null, while a change of 0 is 0; and a
-// delayed quote says so.
+// 0 where Schwab has no price is null, and so is the change of a quote
+// without a trade; and a delayed quote says so.
 func TestQuoteFigures(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, withFake(func(f *schwabtest.Server) {
@@ -315,7 +421,7 @@ func TestQuoteFigures(t *testing.T) {
 	r := e.call("get_quotes", `{"symbols":["XYZ","XYZ   261218P00010000"]}`)
 	qs, _ := quotesOf(r)
 	x := qs["XYZ"]
-	if x["last"] != nil || x["bid"] != nil || x["ask"] != 10.5 || x["change"] != 0.0 || x["volume"] != 0.0 ||
+	if x["last"] != nil || x["bid"] != nil || x["ask"] != 10.5 || x["change"] != nil || x["volume"] != 0.0 ||
 		x["trade_time"] != nil || x["delayed"] != true {
 		t.Errorf("XYZ: %v", x)
 	}

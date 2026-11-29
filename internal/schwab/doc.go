@@ -3,7 +3,7 @@
 // using the login shares, a Client that reads from the API, trying again
 // after a failure where that is safe, under a rate limit that every process
 // using the app key shares, and the records that the account and order
-// endpoints return.
+// endpoints, and Market Data's quote and price history endpoints, return.
 //
 // Processes share the login through the token file. A lock file next to it
 // lets one process at a time decide whether to refresh, refresh, or replace
@@ -17,10 +17,11 @@
 //
 // # Records
 //
-// AccountNumber, Account, Position, Transaction, Order and UserPreference
-// are written by hand, since Schwab's answers differ from its spec, and they
-// decode leniently, so that a change at Schwab costs a field rather than an
-// answer:
+// AccountNumber, Account, Position, Transaction, Order and UserPreference,
+// of the trader API, and Quote, with its Fundamental block, and
+// PriceHistory, of Market Data, are written by hand, since Schwab's answers
+// differ from its spec, and they decode leniently, so that a change at
+// Schwab costs a field rather than an answer:
 //
 //   - Keys that the types do not know are ignored. A record's Raw keeps the
 //     exact bytes that Schwab sent for it, unknown keys included.
@@ -35,7 +36,10 @@
 //     values there. Any other field that Schwab sends only on some records
 //     reads as its zero value when absent, and is left out of the record's
 //     encoding, so that an encoded record holds only what Schwab sent.
-//   - Times are in UTC.
+//   - Times that Schwab sends as text, as the trader API sends all of its
+//     own, are read by hand into a time.Time, in UTC. Market Data sends
+//     most of its instants as Unix milliseconds, which its records keep as
+//     the numbers sent; MillisTime reads one.
 //   - Where a key appears twice in an object, the last copy counts. An
 //     object or array sent twice is also a problem, since encoding/json may
 //     combine the copies into a value that Schwab did not send; one whose
@@ -44,7 +48,12 @@
 // A record's Problems cover its own JSON and the objects nested in it, at
 // every depth, but not the Positions inside an Account, which have their
 // own. The orders that an Order holds have their own too, which its
-// Problems also hold, under the key that holds them.
+// Problems also hold, under the key that holds them. A Quote's Problems
+// hold its fundamental block's, under "fundamental", and a PriceHistory's
+// its candles', under "candles". QuoteAnswer, the answer to a request for
+// quotes, is not a record: its Problems are the answer's own, such as a
+// key sent twice or a value that is not an object, and each of its Quotes
+// has its own.
 //
 // To build a type around a record, give it the record as a named field. A
 // record embedded in a struct brings its UnmarshalJSON along, which would

@@ -689,9 +689,13 @@ func FuzzPriceHistory(f *testing.F) {
 // each key once, the last copy's; or a problem of the answer, for a member
 // that is not an object; and it refuses anything that is not an object.
 func FuzzDecodeQuotes(f *testing.F) {
+	bs := "\x5c" // a backslash, spelled so that no editor unescapes the keys below
 	for _, s := range []string{
 		string(readTestdata(f, "quotes.json")), `{}`, " { } ", `{"errors":{"invalidSymbols":["X"],"invalidSSIDs":[1,"2"]}}`,
 		`{"A":` + baseQuote + `,"A":5,"B":null,"errors":[]}`, `{"A":{},"errors":{"invalidSymbols":[1,null,{}]},"errors":{}}`,
+		`{"` + bs + `u0041":` + baseQuote + `,"B` + bs + `u0026C":{},"A":5}`, `{"A":{},"` + bs + `u0041":` + baseQuote + `}`,
+		`{"` + bs + `u0065rrors":{"invalidSymbols":["X"]},"errors":[]}`,
+		"{\"A\xff\":{}}", "{\"A\xff\":{},\"A" + bs + "ufffd\":{}}",
 		`[]`, `null`, ``, `{"A":`, `{"A":{}} {}`,
 	} {
 		f.Add([]byte(s))

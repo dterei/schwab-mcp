@@ -3,18 +3,25 @@ package mcpserver
 import (
 	"cmp"
 	"context"
+	"errors"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dterei/schwab-mcp/internal/lookup"
+	"github.com/dterei/schwab-mcp/internal/nyse"
 	"github.com/dterei/schwab-mcp/internal/nytime"
 	"github.com/dterei/schwab-mcp/internal/schwab"
 )
 
 // get_price_history reads one symbol's candles between two New York
-// dates. Each page asks Schwab for the whole window again, so that the
-// summary is the same on every page, and starts after the cursor's bar.
+// dates. Each page asks Schwab for the whole window again and keeps the
+// bars that start by the first page's as_of, which the cursor holds, so
+// that a session running between pages adds none; the summary is then the
+// same on every page but for the newest bar, which may still be forming,
+// and a page starts after the cursor's bar.
 
 // intervals are the bar sizes that get_price_history takes, shortest
 // first, as schwab.CandleFrequency names them.
@@ -22,10 +29,12 @@ var intervals = []string{"1m", "5m", "10m", "15m", "30m", "day", "week", "month"
 
 // intervalDays are, for each interval, the days that from goes back from
 // to when left out, and the most days that one call may ask for, to keep
-// a call to a few pages: about 2,000 bars or fewer.
-var intervalDays = map[string]struct{ dflt, max int }{
-	"1m": {0, 5}, "5m": {4, 30}, "10m": {4, 60}, "15m": {4, 90}, "30m": {4, 180},
-	"day": {91, 3660}, "week": {365, 7320}, "month": {1826, 18300},
+// a call to a few pages, about 2,000 bars or fewer: max for the regular
+// session's minute bars, and extended with extended hours, which Schwab
+// sends round the clock, 1,440 one-minute bars a weekday.
+var intervalDays = map[string]struct{ dflt, max, extended int }{
+	"1m": {0, 5, 1}, "5m": {4, 30, 7}, "10m": {4, 60, 14}, "15m": {4, 90, 21}, "30m": {4, 180, 42},
+	"day": {91, 3660, 3660}, "week": {365, 7320, 7320}, "month": {1826, 18300, 18300},
 }
 
 // getPriceHistoryDef is get_price_history's definition.
@@ -47,9 +56,12 @@ var getPriceHistoryDef = toolDef{
 		},
 		"from": {desc: "The first New York date, YYYY-MM-DD; when left out, to's day for 1m, 4 days before to for the other " +
 			"minute bars, 91 days for day, 365 for week and 1826 for month. One call asks for at most 5 days of 1m bars, " +
-			"30 of 5m, 60 of 10m, 90 of 15m, 180 of 30m, 3660 of day, 7320 of week and 18300 of month."},
-		"to":             {desc: "The last New York date, YYYY-MM-DD, included; today when left out, or when later than today."},
-		"extended_hours": {desc: "Minute bars from 04:00 to 20:00 New York time, not only 09:30 to 16:00. Day, week and month bars are the regular session either way."},
+			"30 of 5m, 60 of 10m, 90 of 15m and 180 of 30m (with extended_hours 1, 7, 14, 21 and 42), 3660 of day, 7320 " +
+			"of week and 18300 of month."},
+		"to": {desc: "The last New York date, YYYY-MM-DD, included; today when left out, or when later than today."},
+		"extended_hours": {desc: "Minute bars outside 09:30 to 16:00 New York time too: Schwab sends them round the clock from " +
+			"Sunday 20:00 to Friday 20:00, and the day in progress only from 07:00. Day, week and month bars are the regular " +
+			"session either way."},
 		"limit": {
 			desc: "The most bars of a page, 1 to 500; 200 when left out. A page also stops at about 20,000 bytes.",
 			min:  new(1.0), max: new(500.0),
@@ -102,7 +114,9 @@ type priceSummary struct {
 	Change     lookup.Price `json:"change"`
 	ChangeFrom *Ident       `json:"change_from"`
 	ChangePct  Num          `json:"change_pct"` // in percent
-	Volume     lookup.Qty   `json:"volume"`     // the bars' sum; null for an index, whose bars have none
+	// Volume is the bars' sum, exact to 2^53; null for an index, whose bars
+	// have none, or when a bar's could not be read.
+	Volume Num `json:"volume"`
 }
 
 // A priceBar is one bar.
@@ -130,18 +144,22 @@ type priceArgs struct {
 }
 
 // priceKey is where a page of get_price_history ended: the last bar sent,
-// by its Unix milliseconds.
+// by its Unix milliseconds, and the first page's as_of, after which no bar
+// may start.
 type priceKey struct {
-	At int64 `json:"t"`
+	At   int64 `json:"t"`
+	AsOf int64 `json:"a"`
 }
 
 // priceArgsOf checks in, get_price_history's arguments beyond the cursor,
 // and applies their defaults. Its errors never quote a value.
-func (c *call) priceArgsOf(in getPriceHistoryIn) (priceArgs, error) {
-	symbols, err := c.quoteSymbolsOf([]string{in.Symbol})
-	if err != nil {
+func (c *call) priceArgsOf(ctx context.Context, in getPriceHistoryIn) (priceArgs, error) {
+	symbols, err := c.quoteSymbolsOf(ctx, []string{in.Symbol})
+	if te, ok := errors.AsType[*toolErr](err); ok && te.code == codeBadArgument {
 		return priceArgs{}, c.failf(codeBadArgument, "symbol must have a letter, hold only letters, digits, spaces and "+
-			"$ / . _ -, and no run of 8 or more digits.")
+			"$ / . _ -, and no account number, nor 8 or more digits in a row or in groups.")
+	} else if err != nil {
+		return priceArgs{}, err
 	}
 	a := priceArgs{Symbol: symbols[0], Interval: cmp.Or(in.Interval, "day"), ExtendedHours: in.ExtendedHours}
 	days, ok := intervalDays[a.Interval]
@@ -170,6 +188,9 @@ func (c *call) priceArgsOf(in getPriceHistoryIn) (priceArgs, error) {
 	case from > to:
 		return a, c.failf(codeBadArgument, "from comes after to, or after today when to is later or left out; "+
 			"from takes the first day asked, to the last.")
+	case a.ExtendedHours && daysFrom(from, to)+1 > days.extended:
+		return a, c.failf(codeBadArgument, "from: one call asks for at most %d days of %s bars with extended hours; ask "+
+			"for fewer days, or a longer interval.", days.extended, Ident(a.Interval))
 	case daysFrom(from, to)+1 > days.max:
 		return a, c.failf(codeBadArgument, "from: one call asks for at most %d days of %s bars; ask for fewer days, or "+
 			"a longer interval.", days.max, Ident(a.Interval))
@@ -181,16 +202,21 @@ func (c *call) priceArgsOf(in getPriceHistoryIn) (priceArgs, error) {
 // getPriceHistory answers get_price_history: the window's candles, asked
 // of Schwab in one request, summed up, and a page of them.
 func getPriceHistory(ctx context.Context, c *call, in getPriceHistoryIn) (getPriceHistoryOut, error) {
-	args, err := c.priceArgsOf(in)
+	args, err := c.priceArgsOf(ctx, in)
 	if err != nil {
 		return getPriceHistoryOut{}, err
 	}
+	asOf := c.now
 	var after *priceKey
 	if in.Cursor != "" {
 		after = new(priceKey)
 		if err := c.readCursor(in.Cursor, args, after); err != nil {
 			return getPriceHistoryOut{}, err
 		}
+		if after.AsOf <= 0 || after.AsOf > c.now.UnixMilli() {
+			return getPriceHistoryOut{}, c.badCursor()
+		}
+		asOf = time.UnixMilli(after.AsOf)
 	}
 	from, to := nytime.Date(args.From), nytime.Date(args.To)
 	q := schwab.PriceHistoryQuery{
@@ -202,6 +228,9 @@ func getPriceHistory(ctx context.Context, c *call, in getPriceHistoryIn) (getPri
 	if err != nil {
 		return getPriceHistoryOut{}, marketError(c, err)
 	}
+	// The window as of the first page: a bar that started later came while
+	// the pages were read.
+	h.Candles = slices.DeleteFunc(h.Candles, func(k schwab.Candle) bool { return k.Datetime > asOf.UnixMilli() })
 
 	minutes := strings.HasSuffix(args.Interval, "m")
 	index := strings.HasPrefix(args.Symbol, "$")
@@ -213,15 +242,7 @@ func getPriceHistory(ctx context.Context, c *call, in getPriceHistoryIn) (getPri
 	if len(h.Problems) > 0 {
 		c.warnProblems("the price history", [][]schwab.Problem{h.Problems}, "a figure that could not be read is null")
 	}
-	switch {
-	case len(h.Candles) == 0:
-		c.warn("no_bars", "Schwab sent no bars of %s for these days: it keeps 1-minute bars about 48 days and 5- to "+
-			"30-minute bars about 9 months, and has none for an option, a future or a symbol it does not know.", Ident(args.Symbol))
-	case len(h.Candles) >= schwab.MaxCandles-1000:
-		out.Complete = false
-		c.warn("partial", "Schwab sent %d bars, about its most, so the oldest of the window may be missing; ask for fewer days.",
-			len(h.Candles))
-	}
+	c.warnPriceWindow(&out, h, args, asOf)
 
 	start := 0
 	if after != nil {
@@ -251,11 +272,69 @@ func getPriceHistory(ctx context.Context, c *call, in getPriceHistoryIn) (getPri
 	n := c.pageRows(len(fixed), sizes, cmp.Or(in.Limit, 200))
 	out.Bars = append(out.Bars, bars[:n]...)
 	if n < len(bars) {
-		if out.NextCursor, err = c.newCursor(args, priceKey{At: h.Candles[start+n-1].Datetime}); err != nil {
+		key := priceKey{At: h.Candles[start+n-1].Datetime, AsOf: asOf.UnixMilli()}
+		if out.NextCursor, err = c.newCursor(args, key); err != nil {
 			return getPriceHistoryOut{}, err
 		}
 	}
 	return out, nil
+}
+
+// warnPriceWindow adds the warnings of h, the window that args asked for,
+// as of asOf: no bars, and why; bars missing from its start; and a newest
+// bar that may still change.
+func (c *call) warnPriceWindow(out *getPriceHistoryOut, h schwab.PriceHistory, args priceArgs, asOf time.Time) {
+	from, to := nytime.Date(args.From), nytime.Date(args.To)
+	minutes := strings.HasSuffix(args.Interval, "m")
+	sessions, _ := nyse.Between(from, to)
+	if len(h.Candles) == 0 {
+		if len(sessions) == 0 && from >= nyse.First {
+			c.warn("no_bars", "%s to %s hold no NYSE session, so there are no bars; ask for days with a session.", Ident(from), Ident(to))
+			return
+		}
+		c.warn("no_bars", "Schwab sent no bars of %s for these days: it keeps 1-minute bars about 48 days and 5- to "+
+			"30-minute bars about 9 months, has none for an option, a future or a symbol it does not know, and none of "+
+			"a session that has not opened.", Ident(args.Symbol))
+		return
+	}
+	switch first := h.Candles[0]; {
+	case len(h.Candles) >= schwab.MaxCandles-1000:
+		out.Complete = false
+		c.warn("partial", "Schwab sent %d bars, about its most, so the oldest of the window may be missing; ask for fewer days.",
+			len(h.Candles))
+	case minutes && len(sessions) > 0 && schwab.DateInNewYork(first.Time()) > sessions[0].Date:
+		out.Complete = false
+		c.warn("partial", "Schwab sent bars of %s only from %s on: it keeps 1-minute bars about 48 days and 5- to "+
+			"30-minute bars about 9 months, so the summary covers fewer days than asked.",
+			Ident(args.Symbol), Ident(schwab.DateInNewYork(first.Time())))
+	}
+	if last := h.Candles[len(h.Candles)-1]; forming(last, args.Interval, asOf) {
+		c.warn("forming_bar", "The newest bar, of %s, may still change: its period had not ended at %s, so its close "+
+			"and volume, and the summary's, are provisional.", Ident(args.Symbol), instantOf(asOf))
+	}
+}
+
+// forming reports whether k, a candle of interval, may still change as of
+// asOf: a minute bar that had not ended, or a day's, week's or month's
+// whose period ends after asOf's New York date, as the day's candle grows
+// until Schwab settles it the next morning.
+func forming(k schwab.Candle, interval string, asOf time.Time) bool {
+	if n, ok := strings.CutSuffix(interval, "m"); ok {
+		m, _ := strconv.Atoi(n)
+		return k.Time().Add(time.Duration(m) * time.Minute).After(asOf)
+	}
+	day := k.SessionDay()
+	var end nytime.Date
+	switch interval {
+	case "week":
+		end = addDays(day, 7)
+	case "month":
+		t, _ := time.Parse(time.DateOnly, string(day))
+		end = nytime.Date(t.AddDate(0, 1, 0).Format(time.DateOnly))
+	default:
+		end = addDays(day, 1)
+	}
+	return end > nytime.DateOf(asOf)
 }
 
 // The key paths of a candle's figures.
@@ -339,7 +418,7 @@ func (c *call) priceSummaryOf(h schwab.PriceHistory, minutes, index bool) priceS
 		s.Low = lookup.PriceOf(low)
 	}
 	if volumeOK {
-		s.Volume = lookup.QtyOf(volume)
+		s.Volume = NumValue(volume)
 	}
 	base, from := 0.0, ""
 	switch {

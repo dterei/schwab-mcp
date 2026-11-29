@@ -19,6 +19,7 @@ import (
 // is an error.
 func TestDecodeQuotes(t *testing.T) {
 	q := func(symbol string) string { return withKeys(baseQuote, "symbol", strconv.Quote(symbol)) }
+	bs := "\x5c" // a backslash, spelled so that no editor unescapes the keys below
 	for _, tc := range []struct {
 		name, body string
 		keys       []string
@@ -55,7 +56,24 @@ func TestDecodeQuotes(t *testing.T) {
 			"errors.invalidSSIDs: Schwab sent a boolean where a symbol was expected",
 		}},
 		{"errors not an object", `{"errors":["X"]}`, nil, nil, []string{"errors: Schwab sent an array where an object was expected"}},
-		{"a key escaped", `{"A":` + q("A") + `}`, []string{"A"}, nil, nil},
+		{
+			"keys escaped", `{"` + bs + `u0041":` + q("A") + `,"B` + bs + `u0026C":` + q("B&C") + `,"` + bs + `u0024SPX":` + q("$SPX") + `}`,
+			[]string{"A", "B&C", "$SPX"},
+			nil,
+			nil,
+		},
+		{
+			"a key escaped, then sent plain", `{"` + bs + `u0041":` + q("A") + `,"B":` + q("B") + `,"A":` + q("A2") + `}`,
+			[]string{"B", "A"},
+			nil,
+			[]string{"A: Schwab sent it more than once; the last copy counts"},
+		},
+		{
+			"a key sent plain, then escaped", `{"A":` + q("A") + `,"` + bs + `u0041":` + q("A2") + `}`,
+			[]string{"A"},
+			nil,
+			[]string{"A: Schwab sent it more than once; the last copy counts"},
+		},
 	} {
 		a, err := decodeQuotes([]byte(tc.body))
 		if err != nil {
@@ -74,8 +92,10 @@ func TestDecodeQuotes(t *testing.T) {
 				tc.keys, tc.invalid, tc.problems)
 		}
 	}
-	if a, _ := decodeQuotes([]byte(`{"A":` + q("A") + `,"A":` + q("A2") + `}`)); len(a.Quotes) != 1 || a.Quotes[0].Symbol != "A2" {
-		t.Errorf("the last copy of a key does not count: %+v", a.Quotes)
+	for _, second := range []string{`"A"`, `"` + bs + `u0041"`} {
+		if a, _ := decodeQuotes([]byte(`{"A":` + q("A") + `,` + second + `:` + q("A2") + `}`)); len(a.Quotes) != 1 || a.Quotes[0].Symbol != "A2" {
+			t.Errorf("the last copy of a key, %s, does not count: %+v", second, a.Quotes)
+		}
 	}
 	for _, body := range []string{``, `null`, `[]`, `"x"`, `{"A":`, `{"A":{}} {}`, `{"A":{}`} {
 		if a, err := decodeQuotes([]byte(body)); err == nil {

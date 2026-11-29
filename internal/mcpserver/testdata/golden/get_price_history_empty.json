@@ -4,7 +4,7 @@
   "warnings": [
     {
       "code": "no_bars",
-      "message": "Schwab sent no bars of ZQZQZ for these days: it keeps 1-minute bars about 48 days and 5- to 30-minute bars about 9 months, and has none for an option, a future or a symbol it does not know."
+      "message": "Schwab sent no bars of ZQZQZ for these days: it keeps 1-minute bars about 48 days and 5- to 30-minute bars about 9 months, has none for an option, a future or a symbol it does not know, and none of a session that has not opened."
     }
   ],
   "next_cursor": null,

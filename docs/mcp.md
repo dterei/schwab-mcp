@@ -199,20 +199,33 @@ order type and status means.
 
 `get_quotes` and `get_price_history` read Schwab's Market Data API, which
 an app has only once Schwab approves its Market Data Production product;
-without it every call answers `market_data_not_enabled`. `get_quotes`
-asks Schwab once a page, for that page's symbols only, so each page is as
-of its own call. A symbol is upper-cased; it must have a letter, and may
-hold a run of 8 or more digits only as an option's OCC symbol's strike,
-so that no account number is sent as one. A future's root, such as `/ES`,
-is answered under its contract, such as `/ESZ26`, with `asked` naming the
-root. Schwab sends 0 for a price that it has none of, as for a contract
-that has not traded or a market that is closed, and -999 for a greek it
-has none of; both are null. `get_price_history` asks Schwab for the whole
-window on every page, so the summary is the same on each. A day's bar is
-the regular session, a week's is dated its Monday and a month's its first
-day; Schwab keeps 1-minute bars about 48 days and 5- to 30-minute bars
-about 9 months, and has none of options or futures. An index's bars have
-no volume.
+without it every call answers `market_data_not_enabled`.
+
+`get_quotes` asks Schwab once a page, for as many symbols as a page shows,
+50, or 12 with `detail: "full"`, and shows those that fit the page's
+bytes; the next page asks again from the first symbol not shown, so each
+page is as of its own call. A symbol is upper-cased; it must have a
+letter, and may not hold 8 or more digits, in a row or in groups, but in
+an option's OCC strike, which may not be an account number of Schwab's or
+of the local history; so no account number is sent as a symbol or
+echoed. Schwab answers a future's root, such as `/ES`, under a contract,
+such as `/ESZ26`, and `asked` names the root. Schwab sends 0 for a price
+that it has none of, as for a contract that has not traded, a session
+that has not opened or a market that is closed, and -999 for a greek it
+has none of; both are null. An option's last trade can be weeks old, so
+its `change` is its mark's, from the previous close. Bid and ask sizes
+are shares; Schwab sent lots of 100 before late 2025.
+
+`get_price_history` asks Schwab for the whole window on every page, and
+keeps the bars that started by the first page's `as_of`, so the summary is
+the same on every page but for the newest bar while it is still forming,
+as the warning `forming_bar` says. A day's bar is the regular session, a
+week's is dated its Monday and a month's its first day. With
+`extended_hours`, Schwab sends minute bars round the clock from Sunday
+20:00 to Friday 20:00 New York time, but the day in progress only from
+07:00. Schwab keeps 1-minute bars about 48 days and 5- to 30-minute bars
+about 9 months, and has none of options or futures; a window that starts
+earlier is `partial`. An index's bars have no volume.
 
 ## Arguments and answers
 
@@ -364,8 +377,9 @@ answers the first one's error.
 | `empty_not_proof` | Schwab refused an older window as too old, or sent nothing for it, which does not show that there is nothing older. |
 | `delayed` | Schwab sent delayed quotes, not real-time ones, of the symbols named. |
 | `not_answered` | Schwab neither quoted nor named invalid the symbols named; they are listed in `invalid`. |
-| `no_bars` | Schwab sent no bars for the asked days: it keeps minute bars only so long, and has none of options, futures or symbols it does not know. |
-| `partial` | The call's time ran out before every asked day was read, and `next_cursor` goes on from there; or Schwab sent its most rows, or its most orders, 3000, for part of a window, so some may be missing; or a page of `get_orders` on which an account could not be read ends the answer; or Schwab sent about its most bars, 40,000, so the oldest of the window may be missing. Totals are null. |
+| `no_bars` | There are no bars for the asked days: they hold no NYSE session, or Schwab keeps minute bars only so long, has none of options, futures or symbols it does not know, or the session has not opened. |
+| `forming_bar` | The newest bar's period had not ended at `as_of`, so its close and volume, and the summary's, may still change. |
+| `partial` | The call's time ran out before every asked day was read, and `next_cursor` goes on from there; or Schwab sent its most rows, or its most orders, 3000, for part of a window, so some may be missing; or a page of `get_orders` on which an account could not be read ends the answer; or Schwab sent about its most bars, 40,000, or minute bars only from a later day than the window's first, as it keeps them only so long, so the oldest of the window are missing. Totals are null, but for `get_price_history`'s summary, which covers the bars sent. |
 | `account_failed` | One account could not be read; its row has the error's code. |
 | `types_filter` | `types` leaves out the local history's rows of History exports, which have no Schwab type. |
 | `raw_omitted` | Schwab's JSON was left out to stay under the size cap. |

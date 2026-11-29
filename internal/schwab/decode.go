@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Problem is a value in a record's JSON that its typed fields could not
@@ -420,7 +421,8 @@ func (s *scanner) more() bool {
 	return s.i < len(s.b) && s.b[s.i] != '}' && s.b[s.i] != ']'
 }
 
-// member returns the object's next key, unquoted, and its value.
+// member returns the object's next key, unquoted as encoding/json unquotes
+// it, invalid UTF-8 turned into U+FFFD, and its value.
 func (s *scanner) member() (key, value []byte, ok bool) {
 	if !s.more() || s.b[s.i] != '"' {
 		s.i = len(s.b)
@@ -432,7 +434,7 @@ func (s *scanner) member() (key, value []byte, ok bool) {
 		return nil, nil, false
 	}
 	key = s.b[s.i+1 : end-1]
-	if bytes.IndexByte(key, '\\') >= 0 {
+	if bytes.IndexByte(key, '\\') >= 0 || !utf8.Valid(key) {
 		var k string
 		if json.Unmarshal(s.b[s.i:end], &k) != nil {
 			s.i = len(s.b)

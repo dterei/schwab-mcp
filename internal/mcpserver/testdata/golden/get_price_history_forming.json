@@ -1,0 +1,74 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "forming_bar",
+      "message": "The newest bar, of SPY, may still change: its period had not ended at 2026-11-13T16:40:00-05:00, so its close and volume, and the summary's, are provisional."
+    }
+  ],
+  "next_cursor": null,
+  "complete": true,
+  "symbol": "SPY",
+  "interval": "day",
+  "from": "2026-11-09",
+  "to": "2026-11-13",
+  "extended_hours": false,
+  "summary": {
+    "bars": 5,
+    "first": "2026-11-09",
+    "last": "2026-11-13",
+    "open": 726.34,
+    "high": 732.90,
+    "low": 712.95,
+    "close": 719.41,
+    "prev_close": 735.79,
+    "prev_close_date": "2026-11-06",
+    "change": -16.38,
+    "change_from": "prev_close",
+    "change_pct": -2.2262,
+    "volume": 215450000
+  },
+  "bars": [
+    {
+      "date": "2026-11-09",
+      "open": 726.34,
+      "high": 732.90,
+      "low": 721.98,
+      "close": 728.53,
+      "volume": 43090000
+    },
+    {
+      "date": "2026-11-10",
+      "open": 723.95,
+      "high": 730.49,
+      "low": 719.61,
+      "close": 726.13,
+      "volume": 43090000
+    },
+    {
+      "date": "2026-11-11",
+      "open": 721.62,
+      "high": 728.13,
+      "low": 717.29,
+      "close": 723.79,
+      "volume": 43090000
+    },
+    {
+      "date": "2026-11-12",
+      "open": 719.38,
+      "high": 725.87,
+      "low": 715.06,
+      "close": 721.54,
+      "volume": 43090000
+    },
+    {
+      "date": "2026-11-13",
+      "open": 717.25,
+      "high": 723.73,
+      "low": 712.95,
+      "close": 719.41,
+      "volume": 43090000
+    }
+  ]
+}

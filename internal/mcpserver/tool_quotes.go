@@ -10,14 +10,18 @@ import (
 	"strings"
 
 	"github.com/dterei/schwab-mcp/internal/lookup"
+	"github.com/dterei/schwab-mcp/internal/mask"
 	"github.com/dterei/schwab-mcp/internal/schwab"
 )
 
 // get_quotes reads Schwab's quotes of up to 500 symbols, in pages: each
-// page asks Schwab once, for its own symbols only, so each page is as of
-// its own call. A symbol is upper-cased and checked before it is sent, so
-// that every symbol an answer echoes is one that cannot hold an account
-// number.
+// page asks Schwab once, for as many symbols from where it starts as a
+// page can show, and shows those that fit its bytes; the next page asks
+// again from the first symbol not shown, so each page is as of its own
+// call. A symbol is upper-cased and checked before it is sent, so that
+// every symbol an answer echoes is one that cannot hold an account number:
+// none holds what mask.Text reads as one outside an OCC symbol's strike,
+// and no strike holds a number the server knows from Schwab or the store.
 
 // registerMarket registers the tools of market data.
 func (s *Server) registerMarket() {
@@ -28,6 +32,16 @@ func (s *Server) registerMarket() {
 // quoteSymbolMax is the longest symbol that get_quotes takes: an OCC
 // symbol is 21 characters, and a future's or a pair's far fewer.
 const quoteSymbolMax = 32
+
+// quotePageMax and quotePageFull are the most symbols that a page asks
+// Schwab for, in compact and in full detail: about what a page of 20,000
+// bytes holds, so that few quotes are fetched only to be left out. A
+// compact row is about 360 bytes, an option's 540, and a full row 1.2 to
+// 1.8 KB.
+const (
+	quotePageMax  = 50
+	quotePageFull = 12
+)
 
 // getQuotesDef is get_quotes' definition.
 var getQuotesDef = toolDef{
@@ -48,8 +62,9 @@ var getQuotesDef = toolDef{
 		"detail": {desc: "compact (the default) or full, which adds sizes, times, the 52-week range, the regular and " +
 			"extended sessions, fundamentals, reference data, an option's other figures and a future's contract."},
 		"limit": {
-			desc: "The most symbols of a page, 1 to 100; 50 when left out. A page also stops at about 20,000 bytes.",
-			min:  new(1.0), max: new(100.0),
+			desc: "The most symbols of a page, 1 to 50; 50 when left out, 12 with detail full. A page also stops at about " +
+				"20,000 bytes.",
+			min: new(1.0), max: new(float64(quotePageMax)),
 		},
 	},
 }
@@ -85,8 +100,10 @@ type quoteRow struct {
 	Status      *Ident    `json:"status"`  // Normal, Closed, Halted, Unknown
 	// Last is the last trade's price, a mutual fund's net asset value; null
 	// for none, as for a contract that has not traded.
-	Last      lookup.Price `json:"last"`
-	Change    lookup.Price `json:"change"`     // from the previous close
+	Last lookup.Price `json:"last"`
+	// Change is from the previous close: an option's is its mark's, since
+	// its last trade can be weeks old; null without a trade.
+	Change    lookup.Price `json:"change"`
 	ChangePct Num          `json:"change_pct"` // in percent: 1.5 is 1.5%
 	Bid       lookup.Price `json:"bid"`
 	Ask       lookup.Price `json:"ask"`
@@ -123,7 +140,7 @@ type quoteDetail struct {
 	QuoteTime           *Instant       `json:"quote_time"`
 	BidTime             *Instant       `json:"bid_time"`
 	AskTime             *Instant       `json:"ask_time"`
-	BidSize             lookup.Qty     `json:"bid_size"`
+	BidSize             lookup.Qty     `json:"bid_size"` // shares, or contracts; Schwab sent lots of 100 before late 2025
 	AskSize             lookup.Qty     `json:"ask_size"`
 	LastSize            lookup.Qty     `json:"last_size"`
 	BidVenue            *Ident         `json:"bid_venue"` // a market identifier code, such as XNAS
@@ -243,18 +260,19 @@ type quoteArgs struct {
 // quoteSymbolChars is what a symbol may hold.
 var quoteSymbolChars = regexp.MustCompile(`^[A-Z0-9 $/._-]+$`)
 
-// longDigits matches a run of 8 or more digits, as an account number is.
-var longDigits = regexp.MustCompile(`[0-9]{8,}`)
-
 // quoteSymbolsOf returns in's symbols, trimmed, upper-cased and each once,
 // in order, or the error of the first that get_quotes does not take: one
 // without a letter, of other characters, or that could hold an account
-// number, a run of 8 or more digits outside an OCC symbol's strike, or a
-// number the server knows. The error never quotes a symbol.
-func (c *call) quoteSymbolsOf(in []string) ([]string, error) {
+// number: what mask.Text reads as one, digits in a run of 8 or more or in
+// groups, anywhere but in an OCC symbol's strike, or a number the server
+// knows. A strike of 8 digits is checked against the account numbers of
+// Schwab and the store, read first when no tool of the call has. The error
+// never quotes a symbol.
+func (c *call) quoteSymbolsOf(ctx context.Context, in []string) ([]string, error) {
 	if len(in) == 0 {
 		return nil, c.failf(codeBadArgument, "symbols takes 1 to %d symbols.", schwab.MaxQuoteSymbols)
 	}
+	loaded := false
 	var out []string
 	for i, s := range in {
 		s = asciiUpper(strings.TrimSpace(s))
@@ -265,9 +283,21 @@ func (c *call) quoteSymbolsOf(in []string) ([]string, error) {
 		case !quoteSymbolChars.MatchString(s) || !strings.ContainsAny(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
 			return nil, c.failf(codeBadArgument, "symbols: symbol %d must have a letter, and hold only letters, digits, "+
 				"spaces and $ / . _ -.", n)
-		case c.mask.known.Contains(s) || longDigits.MatchString(s) && !isOCC(s):
-			return nil, c.failf(codeBadArgument, "symbols: symbol %d holds 8 or more digits in a row, as an account "+
-				"number does; only an option's OCC symbol may.", n)
+		case mayHoldNumber(s):
+			return nil, c.failf(codeBadArgument, "symbols: symbol %d holds 8 or more digits, in a row or in groups, as "+
+				"an account number does; only an option's OCC symbol may, in its strike.", n)
+		}
+		if isOCC(s) && !loaded {
+			// The strike may be an account number: learn the numbers of
+			// Schwab and the store, which the directory reads at most once a
+			// while, before the masker is asked.
+			if _, err := c.accounts.load(ctx, c); err != nil {
+				return nil, err
+			}
+			loaded = true
+		}
+		if c.mask.known.Contains(s) {
+			return nil, c.failf(codeBadArgument, "symbols: symbol %d holds an account number.", n)
 		}
 		if !slices.Contains(out, s) {
 			out = append(out, s)
@@ -282,6 +312,17 @@ func isOCC(s string) bool {
 	return ok
 }
 
+// mayHoldNumber reports whether s holds what mask.Text reads as an account
+// number, digits in one run of 8 or more or in groups joined by spaces or
+// a dash, outside an OCC symbol's strike, its last 8 characters, which the
+// C or P before it parts from the rest.
+func mayHoldNumber(s string) bool {
+	if isOCC(s) {
+		s = s[:len(s)-8]
+	}
+	return mask.Text(s) != s
+}
+
 // quoteKey is where a page of get_quotes ended: how many of the symbols
 // it and the pages before it took.
 type quoteKey struct {
@@ -291,7 +332,7 @@ type quoteKey struct {
 // getQuotes answers get_quotes: the quotes of a page's symbols, asked of
 // Schwab in one request, in the order asked.
 func getQuotes(ctx context.Context, c *call, in getQuotesIn) (getQuotesOut, error) {
-	symbols, err := c.quoteSymbolsOf(in.Symbols)
+	symbols, err := c.quoteSymbolsOf(ctx, in.Symbols)
 	if err != nil {
 		return getQuotesOut{}, err
 	}
@@ -308,7 +349,11 @@ func getQuotes(ctx context.Context, c *call, in getQuotesIn) (getQuotesOut, erro
 		}
 		from = k.Next
 	}
-	asked := symbols[from:min(len(symbols), from+cmp.Or(in.Limit, 50))]
+	limit := cmp.Or(in.Limit, quotePageMax)
+	if full {
+		limit = min(limit, quotePageFull)
+	}
+	asked := symbols[from:min(len(symbols), from+limit)]
 	a, err := ask(ctx, c, func(cl *schwab.Client) (schwab.QuoteAnswer, error) { return cl.Quotes(ctx, asked...) })
 	if err != nil {
 		return getQuotesOut{}, marketError(c, err)
@@ -317,55 +362,37 @@ func getQuotes(ctx context.Context, c *call, in getQuotesIn) (getQuotesOut, erro
 	out := getQuotesOut{envelope: envelope{Source: sourceSchwab}, page: page{Complete: true}, Quotes: []quoteRow{}, Invalid: []Ident{}}
 	// Each asked symbol is a row or an invalid symbol, in the order asked;
 	// sizes are their encodings' sizes, for the page's budget.
-	type entry struct {
-		row     *quoteRow
-		invalid Ident
-	}
-	entries := make([]entry, len(asked))
+	entries := make([]quoteEntry, len(asked))
 	sizes := make([]int, len(asked))
-	var problems [][]schwab.Problem
-	if len(a.Problems) > 0 {
-		problems = append(problems, a.Problems)
-	}
-	var unanswered, delayed []Ident
 	for i, s := range asked {
-		q, ok := quoteFor(a, s)
+		q, ok := quoteFor(a, s, asked)
 		if !ok {
-			entries[i].invalid = Ident(s)
+			entries[i] = quoteEntry{invalid: Ident(s), unanswered: !slices.ContainsFunc(a.Invalid, func(v string) bool {
+				return strings.EqualFold(strings.TrimSpace(v), s)
+			})}
 			sizes[i] = len(s) + 3
-			if !slices.ContainsFunc(a.Invalid, func(v string) bool { return strings.EqualFold(strings.TrimSpace(v), s) }) {
-				unanswered = append(unanswered, Ident(s))
-			}
 			continue
 		}
 		row := c.quoteRowOf(q, s, full)
-		if len(q.Problems) > 0 {
-			problems = append(problems, q.Problems)
-		}
-		if row.Delayed {
-			delayed = append(delayed, row.Symbol)
-		}
 		b, err := encode(row)
 		if err != nil {
 			return getQuotesOut{}, err
 		}
-		entries[i].row, sizes[i] = &row, len(b)
+		entries[i], sizes[i] = quoteEntry{row: &row, problems: q.Problems}, len(b)
 	}
-	if len(delayed) > 0 {
-		c.warn("delayed", "Schwab sent delayed quotes, not real-time ones, of %s.", c.mask.join(identTexts(c, delayed), ", "))
-	}
-	if len(unanswered) > 0 {
-		c.warn("not_answered", "Schwab neither quoted nor named invalid %s; they are listed in invalid.",
-			c.mask.join(identTexts(c, unanswered), ", "))
-	}
-	c.warnProblems(plural(len(problems), "quote"), problems, "a figure that could not be read is null")
-
+	// The warnings name only the page's symbols: those of every asked
+	// symbol, the most they can be, measure the page, and then those of the
+	// symbols it holds, no longer, are its own.
+	base := len(c.warnings)
+	c.warnQuotes(a, entries)
 	out.AsOf, out.Warnings = instantOf(c.now), slices.Clone(c.warnings)
 	fixed, err := encode(out)
 	if err != nil {
 		return getQuotesOut{}, err
 	}
 	n := c.pageRows(len(fixed), sizes, len(sizes))
+	c.warnings = c.warnings[:base]
+	c.warnQuotes(a, entries[:n])
 	for _, e := range entries[:n] {
 		if e.row != nil {
 			out.Quotes = append(out.Quotes, *e.row)
@@ -381,6 +408,46 @@ func getQuotes(ctx context.Context, c *call, in getQuotesIn) (getQuotesOut, erro
 	return out, nil
 }
 
+// A quoteEntry is one asked symbol of a page of get_quotes: its row, or
+// the symbol as invalid, and whether Schwab neither quoted it nor named it
+// invalid.
+type quoteEntry struct {
+	row        *quoteRow
+	problems   []schwab.Problem
+	invalid    Ident
+	unanswered bool
+}
+
+// warnQuotes adds the warnings of es, entries of a page of a, Schwab's
+// answer: the delayed quotes, the symbols that Schwab did not answer, and
+// the problems of the quotes and of the answer itself.
+func (c *call) warnQuotes(a schwab.QuoteAnswer, es []quoteEntry) {
+	var delayed, unanswered []Ident
+	var problems [][]schwab.Problem
+	if len(a.Problems) > 0 {
+		problems = append(problems, a.Problems)
+	}
+	for _, e := range es {
+		switch {
+		case e.row != nil && e.row.Delayed:
+			delayed = append(delayed, e.row.Symbol)
+		case e.unanswered:
+			unanswered = append(unanswered, e.invalid)
+		}
+		if len(e.problems) > 0 {
+			problems = append(problems, e.problems)
+		}
+	}
+	if len(delayed) > 0 {
+		c.warn("delayed", "Schwab sent delayed quotes, not real-time ones, of %s.", c.mask.join(identTexts(c, delayed), ", "))
+	}
+	if len(unanswered) > 0 {
+		c.warn("not_answered", "Schwab neither quoted nor named invalid %s; they are listed in invalid.",
+			c.mask.join(identTexts(c, unanswered), ", "))
+	}
+	c.warnProblems(plural(len(problems), "quote"), problems, "a figure that could not be read is null")
+}
+
 // identTexts returns ids as free text, for a warning to join.
 func identTexts(c *call, ids []Ident) []FreeText {
 	out := make([]FreeText, len(ids))
@@ -390,32 +457,57 @@ func identTexts(c *call, ids []Ident) []FreeText {
 	return out
 }
 
-// quoteFor returns the quote of a, Schwab's answer, that symbol asked for:
-// the one under its key, in any case, or else the future whose root it is;
-// and whether there is one.
-func quoteFor(a schwab.QuoteAnswer, symbol string) (schwab.Quote, bool) {
+// quoteFor returns the quote of a, Schwab's answer, that symbol, one of
+// asked, asked for: the one under its key, in any case, or else a future
+// whose root it is, as Schwab answers a root under its contract: the
+// active contract of the root, else the first that no other symbol asked
+// names by its key, else the first; and whether there is one.
+func quoteFor(a schwab.QuoteAnswer, symbol string, asked []string) (schwab.Quote, bool) {
 	for _, q := range a.Quotes {
 		if strings.EqualFold(q.Key, symbol) {
 			return q, true
 		}
 	}
-	for _, q := range a.Quotes {
-		if r := q.Reference; r != nil && r.Product != "" && strings.EqualFold(r.Product, symbol) {
-			return q, true
+	best, rank := -1, 3
+	for i, q := range a.Quotes {
+		r := q.Reference
+		if r == nil || r.Product == "" || !strings.EqualFold(r.Product, symbol) {
+			continue
+		}
+		n := 2
+		switch {
+		case r.FutureIsActive != nil && *r.FutureIsActive || r.FutureActiveSymbol != "" && strings.EqualFold(r.FutureActiveSymbol, q.Symbol):
+			n = 0
+		case !slices.ContainsFunc(asked, func(s string) bool { return strings.EqualFold(s, q.Key) }):
+			n = 1
+		}
+		if n < rank {
+			best, rank = i, n
 		}
 	}
-	return schwab.Quote{}, false
+	if best < 0 {
+		return schwab.Quote{}, false
+	}
+	return a.Quotes[best], true
 }
 
 // marketError returns err, the failure of a request of market data, as
-// the tool's error: a 401 that Schwab sends once the client has a new
-// token is an app without Schwab's Market Data product, since the login
-// works, or the client would have said so.
+// the tool's error. Schwab's own 401, as the client returns it once a new
+// token was refused the same, or Schwab refused the token it had just
+// issued, is an app without Schwab's Market Data product, since the login
+// works; a 401 that the client wraps with why it could not get a new
+// token, such as a lapsed login or a rejected app, is that failure's, for
+// toolError to word.
 func marketError(c *call, err error) error {
-	if se, ok := errors.AsType[*schwab.Error](err); ok && se.Status == http.StatusUnauthorized && !errors.Is(err, schwab.ErrLoginExpired) {
-		e := c.s.errorFor(codeMarketDataNotEnabled)
-		e.detail = c.s.mask.schwabDetail(se)
-		return e
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		if se, ok := e.(*schwab.Error); ok {
+			if se.Status == http.StatusUnauthorized {
+				te := c.s.errorFor(codeMarketDataNotEnabled)
+				te.detail = c.s.mask.schwabDetail(se)
+				return te
+			}
+			break
+		}
 	}
 	return err
 }
@@ -429,8 +521,41 @@ func priceNonZero(p *float64) lookup.Price {
 	return lookup.PriceOf(*p)
 }
 
+// readPrice, readQty and readNum return v, a figure at path of a record
+// with the problems ps, or none when it is unread (unread).
+func readPrice(ps []schwab.Problem, path string, v float64) lookup.Price {
+	if unread(ps, path, v) {
+		return lookup.Price{}
+	}
+	return lookup.PriceOf(v)
+}
+
+func readQty(ps []schwab.Problem, path string, v float64) lookup.Qty {
+	if unread(ps, path, v) {
+		return lookup.Qty{}
+	}
+	return lookup.QtyOf(v)
+}
+
+func readNum(ps []schwab.Problem, path string, v float64) Num {
+	if unread(ps, path, v) {
+		return Num{}
+	}
+	return NumValue(v)
+}
+
+// qtyNonZero returns *p as a quantity, or none for nil or 0, which Schwab
+// sends in a quote's extended block for a volume it has none of.
+func qtyNonZero(p *float64) lookup.Qty {
+	if p == nil || *p == 0 {
+		return lookup.Qty{}
+	}
+	return lookup.QtyOf(*p)
+}
+
 // greek returns *p, or none for nil or -999, which Schwab sends for a
-// figure that it does not have.
+// figure that it does not have. A greek of 0 is real: a deep put's
+// gamma, theta, vega and rho are 0.
 func greek(p *float64) Num {
 	if p == nil || *p == -999 {
 		return Num{}
@@ -465,8 +590,17 @@ func (c *call) quoteRowOf(q schwab.Quote, asked string, full bool) quoteRow {
 		r.Asked = new(Ident(asked))
 	}
 	if q.Quote != nil {
-		if !unread(q.Problems, "quote.netChange", f.NetChange) {
-			r.Change = lookup.PriceOf(f.NetChange)
+		noTrade := f.TradeTime == 0 && !unread(q.Problems, "quote.tradeTime", 0)
+		switch {
+		case q.AssetMainType == schwab.AssetOption:
+			// An option's last trade, and the change to it, can be weeks old,
+			// so its change is its mark's, from the close.
+			r.Change, r.ChangePct = priceAt(f.MarkChange), NumOf(f.MarkPercentChange)
+		case noTrade:
+			// Without a trade, Schwab's change of 0 is none.
+			r.ChangePct = Num{}
+		default:
+			r.Change = readPrice(q.Problems, "quote.netChange", f.NetChange)
 		}
 		if !unread(q.Problems, "quote.closePrice", f.ClosePrice) && f.ClosePrice != 0 {
 			r.PrevClose = lookup.PriceOf(f.ClosePrice)
@@ -518,34 +652,43 @@ func (c *call) quoteDetailOf(q schwab.Quote, f *schwab.QuoteFigures, ref *schwab
 		BidVenue: identPtr(f.BidMICID), AskVenue: identPtr(f.AskMICID), LastVenue: identPtr(f.LastMICID),
 		MarkChange: priceAt(f.MarkChange), MarkChangePct: NumOf(f.MarkPercentChange),
 		High52Weeks: priceNonZero(f.Week52High), Low52Weeks: priceNonZero(f.Week52Low),
-		PostMarketChange: priceAt(f.PostMarketChange), PostMarketChangePct: NumOf(f.PostMarketPercentChange),
 		Problems: []problem{},
+	}
+	// The change after the regular session is the last price less the
+	// regular session's, so it means something only beside a regular block:
+	// an option's is its last price.
+	if q.Regular != nil && q.AssetMainType != schwab.AssetOption {
+		d.PostMarketChange, d.PostMarketChangePct = priceAt(f.PostMarketChange), NumOf(f.PostMarketPercentChange)
 	}
 	for _, p := range q.Problems {
 		d.Problems = append(d.Problems, problem{Path: Ident(p.Path), What: c.mask.free(p.What)})
 	}
+	ps := q.Problems
 	if g := q.Regular; g != nil {
 		d.Regular = &quoteRegular{
-			Last: priceNonZero(&g.LastPrice), LastSize: lookup.QtyOf(g.LastSize), Change: lookup.PriceOf(g.NetChange),
-			ChangePct: NumValue(g.PercentChange), TradeTime: millisInstant(g.TradeTime),
+			Last: priceNonZero(&g.LastPrice), LastSize: readQty(ps, "regular.regularMarketLastSize", g.LastSize),
+			Change:    readPrice(ps, "regular.regularMarketNetChange", g.NetChange),
+			ChangePct: readNum(ps, "regular.regularMarketPercentChange", g.PercentChange), TradeTime: millisInstant(g.TradeTime),
 		}
 	}
 	if x := q.Extended; x != nil {
 		d.Extended = &quoteExtended{
 			Bid: priceNonZero(x.BidPrice), Ask: priceNonZero(x.AskPrice), Last: priceNonZero(x.LastPrice),
 			Mark: priceNonZero(x.Mark), BidSize: qtyAt(x.BidSize), AskSize: qtyAt(x.AskSize), LastSize: qtyAt(x.LastSize),
-			Volume: qtyAt(x.TotalVolume), QuoteTime: millisInstant(x.QuoteTime), TradeTime: millisInstant(x.TradeTime),
+			Volume: qtyNonZero(x.TotalVolume), QuoteTime: millisInstant(x.QuoteTime), TradeTime: millisInstant(x.TradeTime),
 		}
 	}
 	if fu := q.Fundamental; fu != nil && q.AssetMainType != schwab.AssetIndex {
 		day := datePtr
 		d.Fundamentals = &quoteFunds{
-			PERatio: NumNonZero(fu.PERatio), EPS: NumNonZero(fu.EPS), DivYield: NumValue(fu.DivYield),
-			DivAmount: lookup.PriceOf(fu.DivAmount), DivPayAmount: lookup.PriceOf(fu.DivPayAmount),
-			DivExDate: day(schwab.DateOf(fu.DivExDate)), DivPayDate: day(schwab.DateOf(fu.DivPayDate)),
+			PERatio: NumNonZero(fu.PERatio), EPS: NumNonZero(fu.EPS), DivYield: readNum(ps, "fundamental.divYield", fu.DivYield),
+			DivAmount:    readPrice(ps, "fundamental.divAmount", fu.DivAmount),
+			DivPayAmount: readPrice(ps, "fundamental.divPayAmount", fu.DivPayAmount),
+			DivExDate:    day(schwab.DateOf(fu.DivExDate)), DivPayDate: day(schwab.DateOf(fu.DivPayDate)),
 			NextDivExDate: day(schwab.DateOf(fu.NextDivExDate)), NextDivPayDate: day(schwab.DateOf(fu.NextDivPayDate)),
 			DeclarationDate: day(schwab.DateOf(fu.DeclarationDate)), LastEarningsDate: day(schwab.DateOf(fu.LastEarningsDate)),
-			AvgVolume10Days: lookup.QtyOf(fu.Avg10DaysVolume), AvgVolume1Year: lookup.QtyOf(fu.Avg1YearVolume),
+			AvgVolume10Days:   readQty(ps, "fundamental.avg10DaysVolume", fu.Avg10DaysVolume),
+			AvgVolume1Year:    readQty(ps, "fundamental.avg1YearVolume", fu.Avg1YearVolume),
 			SharesOutstanding: qtyAt(fu.SharesOutstanding), FundLeverageFactor: NumNonZero(fu.FundLeverageFactor),
 			FundStrategy: identPtr(fu.FundStrategy),
 		}

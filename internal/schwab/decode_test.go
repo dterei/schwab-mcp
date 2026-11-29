@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"unicode/utf8"
 )
 
 // scanned returns what a scanner finds in b: the keys and values of an
@@ -74,6 +73,7 @@ func FuzzScanner(f *testing.F) {
 		`{"a":1,"a":"twice","A":[2]}`,
 		`[1, "a,b", {"b": [2, "]"]}, [], {}, null, -0.0, 1E9]`,
 		`{"a":"AT&T <x>","b":"\u2028"}`,
+		"{\"a\xff\":\"\xfe\",\"\xc3\":[\"\xff\"],\"a\\ufffd\":1}",
 		"{\r\n\t\"a\"\t:\t1\t,\r\n\t\"b\" :\r\n[\t2\r\n,\"x\"\t]\r\n,\"c\":true\r\n}",
 		"[\t1\r\n,\tnull\r,\r\nfalse\t]",
 		`"x"`, `5`, `null`, `true`,
@@ -83,7 +83,7 @@ func FuzzScanner(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		got := scanned([]byte(s))
-		if !json.Valid([]byte(s)) || !utf8.ValidString(s) {
+		if !json.Valid([]byte(s)) {
 			return // only not failing
 		}
 		if want := decoded(t, []byte(s)); !slices.Equal(got, want) {

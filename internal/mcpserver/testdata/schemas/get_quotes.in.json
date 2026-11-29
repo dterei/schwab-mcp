@@ -23,9 +23,9 @@
     },
     "limit": {
       "type": "integer",
-      "description": "The most symbols of a page, 1 to 100; 50 when left out. A page also stops at about 20,000 bytes.",
+      "description": "The most symbols of a page, 1 to 50; 50 when left out, 12 with detail full. A page also stops at about 20,000 bytes.",
       "minimum": 1,
-      "maximum": 100
+      "maximum": 50
     },
     "cursor": {
       "type": "string",
