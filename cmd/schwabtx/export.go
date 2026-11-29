@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,7 +29,7 @@ func runExport(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 	fl.SetOutput(stderr)
 	store := storeFlag(fl)
 	what := fl.String("what", "ledger", "what to export: one of the names below, a comma-separated list of them, or all (a list or all needs -dir)")
-	format := fl.String("format", "csv", "csv, or jsonl for JSON Lines")
+	format := fl.String("format", "csv", "csv, jsonl for JSON Lines, pp for Portfolio Performance (needs -dir), or ghostfolio for Ghostfolio")
 	account := fl.String("account", "", "only this account: A and its number in the store, the last digits of its number, or its nickname")
 	from := fl.String("from", "", "only rows of this day or later (YYYY-MM-DD or MM/DD/YYYY)")
 	to := fl.String("to", "", "only rows of this day or earlier")
@@ -59,13 +60,17 @@ func runExport(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 	if *out != "" && *dir != "" {
 		return errors.New("-o and -dir name two places to write; give one")
 	}
+	portable := history.PortableFiles(*format)
+	if *format == "pp" && *dir == "" {
+		return fmt.Errorf("-format pp writes %d files; give -dir", len(portable))
+	}
 	o := history.ExportOptions{Format: *format, Account: *account, All: *all, Raw: *raw, ShowAccounts: *show}
 	for w := range strings.SplitSeq(*what, ",") {
 		if w = strings.TrimSpace(w); w != "" {
 			o.What = append(o.What, w)
 		}
 	}
-	if *dir == "" && (len(o.What) > 1 || slices.Contains(o.What, "all")) {
+	if portable == nil && *dir == "" && (len(o.What) > 1 || slices.Contains(o.What, "all")) {
 		return fmt.Errorf("-what %s needs -dir", strings.Join(o.What, ","))
 	}
 	if o.From, err = parseDay("-from", *from); err != nil {
@@ -92,6 +97,8 @@ func runExport(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 		for _, k := range kinds {
 			names = append(names, k.Name+".csv", k.Name+".jsonl")
 		}
+		names = append(names, history.PortableFiles("pp")...)
+		names = append(names, history.PortableFiles("ghostfolio")...)
 		for _, n := range names {
 			if _, ok := companionOf(filepath.Join(*dir, n), path); ok {
 				return fmt.Errorf("-dir %s would put %s over the store itself (or one of its files); choose another folder", *dir, n)
@@ -137,6 +144,12 @@ func exportSummary(w io.Writer, path string, e *history.Export, out, dir string)
 	for _, t := range e.Tables {
 		parts = append(parts, fmt.Sprintf("%s %s", plural(t.Rows, "row"), t.Name))
 	}
+	if e.Files != nil {
+		parts = e.Files
+		if dir == "" {
+			parts = parts[:1]
+		}
+	}
 	where := ""
 	switch {
 	case dir != "":
@@ -161,9 +174,51 @@ func exportSummary(w io.Writer, path string, e *history.Export, out, dir string)
 		line = append(line, fmt.Sprintf("%s %s to %s", c.Source, c.From, c.To))
 	}
 	flush()
+	portableSummary(w, e, dir)
 	if e.Waiting > 0 {
 		fmt.Fprintf(w, "%d file %s for you to resolve %s (%s) and %s not in this export\n",
 			e.Waiting, pluralWord(e.Waiting, "transaction waits", "transactions wait"), pluralWord(e.Waiting, "it", "them"),
 			copyCommand(path, "status", "-review"), pluralWord(e.Waiting, "is", "are"))
+	}
+}
+
+// portableSummary says on w what a portable format left out and wrote
+// without a value, and its notes. In a directory the list of those rows is
+// in a file of the export, which it names; without one, it is on w.
+func portableSummary(w io.Writer, e *history.Export, dir string) {
+	if e.Files == nil {
+		return
+	}
+	counts := map[string]int{}
+	var left, unvalued int
+	for _, s := range e.Skipped {
+		if s.Written {
+			unvalued++
+			continue
+		}
+		left++
+		counts[s.Reason]++
+	}
+	list := ""
+	if dir != "" {
+		list = " (listed in " + filepath.Join(dir, e.Files[len(e.Files)-1]) + ")"
+	}
+	if left > 0 {
+		var why []string
+		for _, r := range slices.Sorted(maps.Keys(counts)) {
+			why = append(why, fmt.Sprintf("%d %s", counts[r], r))
+		}
+		fmt.Fprintf(w, "left out %s%s: %s\n", plural(left, "row"), list, strings.Join(why, ", "))
+	}
+	if unvalued > 0 {
+		fmt.Fprintf(w, "wrote %s of shares moved without cash at a value of 0, which the store does not know%s\n", plural(unvalued, "row"), list)
+	}
+	if dir == "" {
+		for _, s := range e.Skipped {
+			fmt.Fprintln(w, "  "+plainCell(s.Line()))
+		}
+	}
+	for _, n := range e.Notes {
+		fmt.Fprintln(w, "note: "+n)
 	}
 }

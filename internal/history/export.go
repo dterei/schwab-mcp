@@ -150,7 +150,9 @@ type ExportOptions struct {
 	// What names the tables (ExportKinds): one, several, or "all". None
 	// means the ledger.
 	What []string
-	// Format is "csv", or "jsonl" for JSON Lines. "" means csv.
+	// Format is "csv", "jsonl" for JSON Lines, or a portable format that
+	// maps the ledger onto another tool's import: "pp" for Portfolio
+	// Performance, "ghostfolio" for Ghostfolio (portable.go). "" means csv.
 	Format string
 	// Account selects one account, as ImportOptions.Account does: A and its
 	// id, its number, the digits that end it, or its nickname. "" means
@@ -176,10 +178,20 @@ type ExportOptions struct {
 type Export struct {
 	// At is when it was read.
 	At time.Time
-	// Format is how it is written: "csv" or "jsonl".
+	// Format is how it is written: "csv", "jsonl", "pp" or "ghostfolio".
 	Format string
-	// Tables are its tables, in the order asked for.
+	// Tables are its tables, in the order asked for; none in a portable
+	// format, which writes Files.
 	Tables []ExportedTable
+	// Files are the names of the files that a portable format writes, in
+	// order: in a directory, or the first alone to stdout or a file.
+	Files []string
+	// Skipped are the ledger's rows that a portable format left out, or
+	// wrote with a value it could not know, and why, in the ledger's order.
+	Skipped []ExportSkip
+	// Notes say what a portable format's files hold that their importer
+	// should know, such as short sales, one a line.
+	Notes []string
 	// Coverage is the days each source covers, of the accounts exported.
 	Coverage []ExportCoverage
 	// Waiting counts the file transactions inside the rows' days that wait
@@ -195,6 +207,26 @@ type Export struct {
 	account  string // the account exported, as "A2 ...456", or ""
 	versions versions
 	store    string
+	files    []portableFile // a portable format's files, in Files' order
+}
+
+// An ExportSkip is a row of the ledger that a portable format left out, or
+// wrote with a value of 0 that it could not know (Written), and why.
+type ExportSkip struct {
+	// AccountID is the row's account and Account the account's label in
+	// the files: its nickname, or its masked number.
+	AccountID int64
+	Account   string
+	Ref       string
+	Day       nytime.Date
+	// Category, Kind, Symbol and Description are the row's.
+	Category, Kind, Symbol, Description string
+	AmountCents, QuantityMicros         *int64
+	// Reason is a word that says why, such as inexact or needs_value, and
+	// Hint what you can do about it.
+	Reason, Hint string
+	// Written says that the row is in the files, with a value of 0.
+	Written bool
 }
 
 // An ExportedTable is one table of an export.
@@ -255,8 +287,10 @@ func (s *Store) Export(ctx context.Context, o ExportOptions) (*Export, error) {
 		return nil, err
 	}
 	var e *Export
+	var p *portable
 	err = s.withRead(ctx, func(r *rtx) error {
 		// A read may run again: everything it builds is built afresh.
+		p = nil
 		e = &Export{At: s.o.Now().UTC(), Format: o.Format, HoldsNumbers: o.Raw || o.ShowAccounts, opts: o, store: s.path}
 		if e.Format == "" {
 			e.Format = "csv"
@@ -278,7 +312,16 @@ func (s *Store) Export(ctx context.Context, o ExportOptions) (*Export, error) {
 				return err
 			}
 		}
+		if portableFormats[o.Format] != nil {
+			if p, err = readPortable(r, o, account, o.Format == "ghostfolio"); err != nil {
+				return err
+			}
+			tables = []exportTable{exportTables[0]} // the ledger, for Waiting
+		}
 		for _, t := range tables {
+			if p != nil {
+				break
+			}
 			et, err := exportRows(r, t, o, account)
 			if err != nil {
 				return err
@@ -299,14 +342,31 @@ func (s *Store) Export(ctx context.Context, o ExportOptions) (*Export, error) {
 	if err != nil {
 		return nil, err
 	}
+	if p != nil {
+		// The read has ended: the files are made from what it read.
+		out, err := portableFormats[o.Format](p, o)
+		if err != nil {
+			return nil, err
+		}
+		e.files, e.Skipped, e.Notes = out.files, out.skipped, out.notes
+		for _, f := range out.files {
+			e.Files = append(e.Files, f.name)
+		}
+	}
 	return e, nil
 }
 
 // tables checks the options and returns the tables they ask for, each
 // once, in the order asked.
 func (o ExportOptions) tables() ([]exportTable, error) {
-	if o.Format != "" && o.Format != "csv" && o.Format != "jsonl" {
-		return nil, fmt.Errorf("-format is csv or jsonl, not %q", mask.Text(o.Format))
+	switch {
+	case o.Format == "" || o.Format == "csv" || o.Format == "jsonl":
+	case portableFormats[o.Format] != nil:
+		if err := o.portableCheck(); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("-format is csv, jsonl, pp or ghostfolio, not %q", mask.Text(o.Format))
 	}
 	for _, d := range []nytime.Date{o.From, o.To} {
 		if _, err := time.Parse(time.DateOnly, string(d)); d != "" && err != nil {
@@ -628,6 +688,10 @@ func (e *Export) WriteTo(w io.Writer) (int64, error) {
 	if err := e.one(); err != nil {
 		return 0, err
 	}
+	if e.files != nil {
+		n, err := w.Write(e.files[0].data)
+		return int64(n), err
+	}
 	cw := &countingWriter{w: w}
 	err := e.Tables[0].write(cw, e.Format)
 	return cw.n, err
@@ -645,7 +709,13 @@ func (e *Export) WriteFile(path string) error {
 	if err := e.notTheStore(path); err != nil {
 		return err
 	}
-	return writePrivate(path, func(w io.Writer) error { return e.Tables[0].write(w, e.Format) })
+	return writePrivate(path, func(w io.Writer) error {
+		if e.files != nil {
+			_, err := w.Write(e.files[0].data)
+			return err
+		}
+		return e.Tables[0].write(w, e.Format)
+	})
 }
 
 // WriteDir writes each of the export's tables to a file of its own in dir
@@ -655,6 +725,9 @@ func (e *Export) WriteFile(path string) error {
 // source covers of each account. dir is made, readable only by you, if it
 // is missing; each file is written as WriteFile writes one.
 func (e *Export) WriteDir(dir string) error {
+	if e.files != nil {
+		return e.writePortableDir(dir)
+	}
 	names := []string{"manifest.json"}
 	for _, t := range e.Tables {
 		names = append(names, t.File)
@@ -685,6 +758,12 @@ func (e *Export) WriteDir(dir string) error {
 // one checks that the export holds one table, which WriteTo and WriteFile
 // write.
 func (e *Export) one() error {
+	if e.files != nil {
+		if len(e.files) > 1 {
+			return fmt.Errorf("-format %s writes %d files; give -dir", e.Format, len(e.files))
+		}
+		return nil
+	}
 	if len(e.Tables) == 1 {
 		return nil
 	}
