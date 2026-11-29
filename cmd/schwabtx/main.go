@@ -158,6 +158,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return runEdit(ctx, args, stdout, stderr)
 	case "export":
 		return runExport(ctx, args, stdout, stderr)
+	case "flows":
+		return runFlows(ctx, args, stdout, stderr)
 	case "store":
 		return runStoreCommand(ctx, args, stdout, stderr)
 	case "help":
@@ -187,7 +189,9 @@ commands use without a login:
   schwabtx import       import snapshot files and schwab.com's History and Realized exports
   schwabtx status       what the store holds, what waits for you (-review), or one thing (REF)
   schwabtx edit         record your decisions: a category, a match, a file's account
-  schwabtx export       write the ledger and the store's other views as CSV or JSON Lines
+  schwabtx export       write the ledger and the store's other views as CSV or JSON Lines,
+                        or for Portfolio Performance or Ghostfolio
+  schwabtx flows        the cash that came into each account from outside it, or left it
   schwabtx store        check, rebuild, back up or restore the store
 
 Run "schwabtx -h" or "schwabtx <command> -h" for flags. Credentials come from
