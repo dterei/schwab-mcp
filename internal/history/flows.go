@@ -304,13 +304,20 @@ func journalNets(x, o *LedgerRow) bool {
 // sharesOf returns the shares x moved: its quantity of its security, or,
 // when the ledger has none, as for an API row of several securities, the
 // shares of each of its legs of a security whose quantity is not 0, which
-// is nil when the store could not read it exactly. None for cash.
+// is nil when the store could not read it exactly. A History file row of a
+// quantity off the grid, which has no leg of a security, moves its
+// security's shares of a quantity nil. None for cash.
 func sharesOf(p *portable, x *LedgerRow) []FlowShares {
 	if x.QuantityMicros != nil {
 		if *x.QuantityMicros == 0 {
 			return nil
 		}
 		return []FlowShares{{Symbol: x.Symbol, SecurityKey: x.SecurityKey, QuantityMicros: x.QuantityMicros, Price: x.Price}}
+	}
+	if x.Source == "file" && x.GrossCents != nil && slices.Contains(x.Flags, "inexact") {
+		// Its amount and fees were read, so what is off the grid is its
+		// quantity.
+		return []FlowShares{{Symbol: x.Symbol, SecurityKey: x.SecurityKey, Price: x.Price}}
 	}
 	var shares []FlowShares
 	for _, l := range p.legs[portableKey{x.AccountID, x.Ref}] {

@@ -1597,14 +1597,14 @@ milestone 4: what came into an account from outside it, or left it.
   at the row's price, or at its journal partner's, a bond's in percent of
   its face, with the cash the row moved besides them before its own fees (a
   History file row's Fees & Comm, an API row's legs of a fee type), and of
-  unknown value without a price. An API row of several securities, which
-  the ledger keeps without a quantity, moves the shares of each of its legs
-  of a security, each at its leg's price or at its partner's for that
-  security; its value is unknown when one of them has no price, or a
-  quantity off the grid. A journal that your decision paired within one
-  account, and that nets, is none; one whose other side `-from` or `-to`
-  cuts off is a flow on its side inside the days, as the exports map it
-  (see [Portfolio Performance and
+  unknown value without a price or of a quantity off the grid. An API row
+  of several securities, which the ledger keeps without a quantity, moves
+  the shares of each of its legs of a security, each at its leg's price or
+  at its partner's for that security; its value is unknown when one of
+  them has no price, or a quantity off the grid. A journal that your
+  decision paired within one account, and that nets, is none; one whose
+  other side `-from` or `-to` cuts off is a flow on its side inside the
+  days, as the exports map it (see [Portfolio Performance and
   Ghostfolio](#portfolio-performance-and-ghostfolio)).
 - **Flows of the set**: those of its accounts, less the pairs of journals
   between two of them on one day that net, of opposite cash and no shares
@@ -1621,15 +1621,15 @@ milestone 4: what came into an account from outside it, or left it.
 - **Warnings**: `unvalued_shares` (shares moved without a price, or of a
   quantity off the grid), `shares_with_cash` (cash besides the row's own
   fees), `unknown_amount` (an amount off the grid), `unclassified_shares` (a
-  row booked `other` that moves shares, by its quantity or a leg's, or a
-  journal or transfer of shares of a quantity off the grid: if it is a
-  transfer, set its category), `unclassified_cash` (cash booked `other`
-  that nothing classifies, counted as return), `unexpected_sign`,
-  `unpaired_journal` (a journal you booked without its other side),
-  `late_api_row` (a file row that may count twice), and `not_whole`: days
-  from the account's first row, or `-from`, to its last, or `-to`, that
-  neither the API nor a complete History file covers. File transactions
-  waiting for you are counted, and hold no flow.
+  row booked `other` that moves shares, by its quantity or a leg's: if it
+  is a transfer, set its category; or a journal or transfer of shares of a
+  quantity off the grid, over whose day a return is not to be trusted),
+  `unclassified_cash` (cash booked `other` that nothing classifies, counted
+  as return), `unexpected_sign`, `unpaired_journal` (a journal you booked
+  without its other side), `late_api_row` (a file row that may count
+  twice), and `not_whole`: days from the account's first row, or `-from`,
+  to its last, or `-to`, that neither the API nor a complete History file
+  covers. File transactions waiting for you are counted, and hold no flow.
 
 The return math itself is `internal/returns`: the time-weighted return,
 daily as Portfolio Performance's TTWROR, `(V_t + O_t) / (V_{t−1} + I_t)` with

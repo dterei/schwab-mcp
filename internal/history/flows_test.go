@@ -301,24 +301,55 @@ func TestFlowsOtherShares(t *testing.T) {
 			csvRow{"02/17/2026", "Adjustment", "ABCD", "ABCD INC", "4", "", "", ""},
 			csvRow{"02/16/2026", "Security Transfer", "XYZ", "XYZ CORP", "10.1234567", "$50.00", "", ""},
 			csvRow{"02/11/2026", "MoneyLink Transfer", "", "Tfr BANK", "", "", "", "$2,000.00"}))
-	meta := stockOf("META", 1940083512)
+	aapl, meta := stockOf("AAPL", 1973757747), stockOf("META", 1940083512)
 	recordTxns(t, s, individual,
 		txnRaw(individual, 301, nyAt(2025, time.March, 11, 11, 30), "JOURNAL", "JOURNAL SHS FRM ...999", 0,
 			securityLeg(meta, 5.1234567, 0, 600, "")),
 		txnRaw(individual, 302, nyAt(2025, time.March, 12, 11, 30), "TRADE", "Buy Trade", -100,
-			securityLeg(meta, 0, -100, 600, "")))
+			securityLeg(meta, 0, -100, 600, "")),
+		// Legs of both signs, which the rules book other, and of which the
+		// ledger keeps no quantity.
+		txnRaw(individual, 303, nyAt(2025, time.March, 13, 11, 30), "JOURNAL", "JOURNAL SHS FRM ...999", 0,
+			securityLeg(meta, -5, 0, 600, ""), securityLeg(aapl, 5, 0, 200, "")))
 	r := flowsOfStore(t, s, FlowQuery{})
 	if len(r.Flows) != 1 || r.Flows[0].Description != "Tfr BANK" {
 		t.Errorf("flows: %+v", r.Flows)
 	}
 	codes := warningCodes(r)
-	for _, day := range []string{"2026-02-18", "2026-02-17", "2026-02-16", "2025-03-11"} {
+	for _, day := range []string{"2026-02-18", "2026-02-17", "2026-02-16", "2025-03-11", "2025-03-13"} {
 		if !slices.Equal(codes[day], []string{"unclassified_shares"}) {
 			t.Errorf("%s: %v", day, codes[day])
 		}
 	}
-	if len(codes) != 4 {
+	if len(codes) != 5 {
 		t.Errorf("warnings: %+v", r.Warnings)
+	}
+}
+
+// A History file row of shares whose quantity is off the grid, whose
+// category you set to a transfer's, is a flow of unknown value and said,
+// not cash of 0 that the flows leave out.
+func TestFlowsFileSharesOffTheGrid(t *testing.T) {
+	t.Parallel()
+	s := newStore(t, Options{})
+	content := historyCSV(
+		csvRow{"02/16/2026", "Security Transfer", "XYZ", "XYZ CORP", "10.1234567", "$50.00", "", ""},
+		csvRow{"02/11/2026", "MoneyLink Transfer", "", "Tfr BANK", "", "", "", "$2,000.00"})
+	importFiles(t, s, ImportOptions{Account: fileAccount, Completeness: "complete"}, exportName("20260301-090000", "csv"), content)
+	decide(t, s, Decision{Kind: "category", Subject: subjectOf(content, 1), Value: "transfer_in"})
+	r := flowsOfStore(t, s, FlowQuery{})
+	if len(r.Flows) != 2 {
+		t.Fatalf("flows: %+v", r.Flows)
+	}
+	if f := r.Flows[1]; f.Day != "2026-02-16" || f.Category != "transfer_in" || f.Cents != nil || sharesText(f) != "XYZ ?" {
+		t.Errorf("the shares off the grid: %+v", f)
+	}
+	codes := warningCodes(r)
+	if !slices.Equal(codes["2026-02-16"], []string{"unvalued_shares"}) || len(codes) != 1 {
+		t.Errorf("warnings: %+v", r.Warnings)
+	}
+	if a := r.Accounts[0]; a.Inflow != 200000 || a.Outflow != 0 || a.Unknown != 1 {
+		t.Errorf("the account's sums: %+v", a)
 	}
 }
 
