@@ -253,6 +253,46 @@ func TestFakeAnswersDecode(t *testing.T) {
 	if err != nil || len(exps.Problems) > 0 || len(exps.Expirations) != 15 {
 		t.Fatalf("ExpirationChain: %d, problems %q, %v", len(exps.Expirations), exps.Problems, err)
 	}
+	// The instruments of quotes.json's symbols, each kind of search, and
+	// AAPL by its CUSIP, which quotes.json gives it.
+	instruments, err := cl.InstrumentsBySymbol(ctx, "AAPL", "SPY", "AAPL  261218C00200000", "$SPX", "SWPPX", "/ES", "EUR/USD", "ZQZQZ")
+	if err != nil || len(instruments.Problems) > 0 || len(instruments.Instruments) != 7 {
+		t.Fatalf("InstrumentsBySymbol: %d, problems %q, %v", len(instruments.Instruments), instruments.Problems, err)
+	}
+	noProblems(t, instruments.Instruments, func(m MarketInstrument) []Problem { return m.Problems })
+	for i, q := range quotes.Quotes {
+		m := instruments.Instruments[i]
+		if q.Reference == nil || m.Description != q.Reference.Description || m.CUSIP != q.Reference.CUSIP || m.Exchange != q.Reference.ExchangeName {
+			t.Errorf("%s's instrument %+v disagrees with its quote's reference %+v", q.Symbol, m, q.Reference)
+		}
+	}
+	funds, err := cl.InstrumentFundamentals(ctx, "AAPL", "SPY")
+	if err != nil || len(funds.Problems) > 0 || len(funds.Instruments) != 2 {
+		t.Fatalf("InstrumentFundamentals: %+v, %v", funds, err)
+	}
+	noProblems(t, funds.Instruments, func(m MarketInstrument) []Problem { return m.Problems })
+	for i, q := range quotes.Quotes[:2] {
+		f := funds.Instruments[i].Fundamental
+		if f == nil || q.Quote.Week52High == nil || f.High52 != *q.Quote.Week52High || f.Low52 != *q.Quote.Week52Low {
+			t.Errorf("%s's block %+v disagrees with its quote's 52 weeks", q.Symbol, f)
+		}
+	}
+	if f, qf := funds.Instruments[0].Fundamental, quotes.Quotes[0].Fundamental; f.DividendYield != qf.DivYield || f.EPS != qf.EPS ||
+		f.PERatio != qf.PERatio || f.DividendDate != DateOf(qf.DivExDate) || f.NextDividendPayDate != DateOf(qf.NextDivPayDate) ||
+		f.Avg1DayVolume != qf.Avg1YearVolume || f.SharesOutstanding != *qf.SharesOutstanding {
+		t.Errorf("AAPL's block %+v disagrees with its quote's %+v", f, qf)
+	}
+	for _, by := range []InstrumentSearch{SearchSymbolRegex, SearchDescription, SearchDescriptionRegex, SearchSymbolOrDescription} {
+		found, err := cl.SearchInstruments(ctx, by, ".*S&P.*")
+		if err != nil || len(found.Problems) > 0 {
+			t.Fatalf("SearchInstruments(%s): %+v, %v", by, found, err)
+		}
+		noProblems(t, found.Instruments, func(m MarketInstrument) []Problem { return m.Problems })
+	}
+	byCUSIP, err := cl.InstrumentByCUSIP(ctx, quotes.Quotes[0].Reference.CUSIP)
+	if err != nil || len(byCUSIP.Problems) > 0 || len(byCUSIP.Instruments) != 1 || byCUSIP.Instruments[0].Symbol != "AAPL" {
+		t.Fatalf("InstrumentByCUSIP: %+v, %v", byCUSIP, err)
+	}
 
 	s.SetUserPreference("")
 	pref, err := cl.UserPreference(ctx)

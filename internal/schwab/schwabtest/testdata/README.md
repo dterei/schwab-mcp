@@ -57,6 +57,23 @@ Every file here today is made by hand; none is a recording.
   Schwab's zeros, -999 and -1 for what it has none of. `LoadFixtures`
   serves the chain, filtered by each request, and the expirations, each
   from the fake's day on, with their days counted from it.
+- `instruments.json` and `instruments_fundamental.json` are answers of
+  `GET /marketdata/v1/instruments`, modeled on the captures of
+  z-Wind/schwab_api, owen-gordon/schwab-api-wrapper, Schwabdev and
+  major/schwab-go, and on what schwab-py's live tests of 2026 report.
+  `instruments.json` holds one instrument of each of `quotes.json`'s
+  symbols, by symbol, each with the name, exchange and CUSIP of its
+  quote's reference, an ETF as `ETF`, and a future's root answered by its
+  contract, `/ESZ26:XCME`; the option's, the index's, the future's and the
+  pair's have no CUSIP, which no capture shows them with.
+  `instruments_fundamental.json` holds AAPL's and SPY's with their
+  fundamental blocks, as of the close of 2026-11-13, figures that agree
+  with `quotes.json`'s: dates as midnight with a tenth of a second, the
+  twelve figures that Schwab sends as 0, whole doubles written without
+  `.0` in one block and with it in the other, AAPL's market cap with an
+  exponent, and SPY's company figures a fund's, as VTI's are.
+  `LoadFixtures` serves both, each search finding its instruments in the
+  world, and each one's CUSIP finding it.
 - `errors/` holds Schwab's error bodies and pages, rebuilt from community
   logs and from the gateway's documented faults. Each entry's `source` says
   which, and whether Schwab has been seen sending it. The refusals of the

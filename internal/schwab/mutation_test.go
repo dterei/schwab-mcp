@@ -123,6 +123,9 @@ func kindOf(t reflect.Type) string {
 	if t == timeType {
 		return "a time"
 	}
+	if t == dateType {
+		return "a date"
+	}
 	switch t.Kind() {
 	case reflect.String:
 		return "a string"
@@ -142,7 +145,7 @@ func kindOf(t reflect.Type) string {
 // the JSON value raw, whatever its value.
 func takes(kind string, raw []byte) bool {
 	switch got := describeJSON(raw); kind {
-	case "a time":
+	case "a time", "a date":
 		return got == "a string"
 	case "a whole number":
 		return got == "a number"
@@ -200,7 +203,8 @@ func TestEveryMemberMutated(t *testing.T) {
 		"transferItems.instrument.optionDeliverables.deliverable.symbol",
 		"quote.52WeekHigh", "fundamental.divExDate", "reference.product", "candles.datetime", "previousCloseDate",
 		"callExpDateMap", "callExpDateMap.expirationDate", "putExpDateMap.optionDeliverablesList.currencyType", "underlying.bid",
-		"expirationList.expirationDate",
+		"expirationList.expirationDate", "instruments.cusip", "instruments.fundamental.marketCap",
+		"instruments.fundamental.nextDividendPayDate",
 	} {
 		if !mutated[path] {
 			t.Errorf("no member at %s was changed", path)

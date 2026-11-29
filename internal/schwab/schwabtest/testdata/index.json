@@ -76,6 +76,44 @@
     "cr": 0
   },
   {
+    "file": "instruments.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/instruments",
+      "query": "projection=symbol-search&symbol=AAPL%2CSPY%2CAAPL++261218C00200000%2C%24SPX%2CSWPPX%2C%2FES%2CEUR%2FUSD%2CZQZQZ"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on the answers of instruments that z-Wind/schwab_api (2024), Schwabdev (2024) and major/schwab-go keep, and on the asset types that schwab-py's live tests of 2026 and evargas963/Ed-s-Console-App (2026) report: the world's symbols, one record each in the order asked, its keys in the order of every capture, an ETF as ETF, a future's root answered by its contract, and the symbol that Schwab does not know left out; the option's, the index's, the future's and the pair's lack a cusip, which no capture shows them with, and their exchanges follow the quotes' names",
+    "cr": 0
+  },
+  {
+    "file": "instruments_fundamental.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/instruments",
+      "query": "projection=fundamental&symbol=AAPL%2CSPY"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on the answers of the fundamental projection that z-Wind/schwab_api (2024), owen-gordon/schwab-api-wrapper (2024, two symbols in one answer) and Schwabdev (2024) keep: the block first, its 56 keys in their order, dates as days at midnight with a tenth of a second, twelve figures 0 as Schwab sends them, whole doubles without .0 in AAPL's and with it in SPY's, and AAPL's marketCap with an exponent, as large doubles of Market Data come; SPY's company figures are a fund's, as VTI's are, and both agree with quotes.json",
+    "cr": 0
+  },
+  {
     "file": "order.json",
     "request": {
       "method": "GET",

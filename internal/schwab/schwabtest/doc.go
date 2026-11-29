@@ -75,9 +75,18 @@
 // contracts, and any other symbol with Schwab's 400. GET
 // /marketdata/v1/expirationchain sends the expirations that
 // SetExpirationChain or LoadFixtures set for the symbol, or else the dates
-// of its chain, from the fake's New York date on, or else an empty list. A path
-// under /trader/v1/ or /marketdata/v1/ that no Route serves and nothing
-// else answers gets a 404 that says it is the fake's.
+// of its chain, from the fake's New York date on, or else an empty list.
+// GET /marketdata/v1/instruments searches the instruments that
+// SetInstruments or LoadFixtures set, by each of Schwab's projections, as
+// instrumentsAnswer says: exact symbols in the order asked, a future's root
+// finding a contract, with each one's fundamental block for the
+// fundamental projection, or a regular expression or a word over symbols
+// or descriptions, in the world's order; {} when nothing is found. GET
+// /marketdata/v1/instruments/{cusip} sends the instrument of that CUSIP,
+// and answers any other with 400 and an error whose status is "404", as
+// Schwab is reported to. A path under /trader/v1/ or /marketdata/v1/ that
+// no Route serves and nothing else answers gets a 404 that says it is the
+// fake's.
 //
 // # How it reads a row
 //
@@ -174,4 +183,17 @@
 //     first session has its bars from 20:00 the evening before; whether
 //     Schwab sends them for a window that starts on the session's day is
 //     not known.
+//   - Of instruments, the order of a regular expression's matches, whether
+//     a symbol is found in another case, how desc-search splits words,
+//     whether the 4-character floor holds for the projections but
+//     symbol-regex, how many symbols one request takes, what the
+//     fundamental projection sends of an index, a fund, an option, a
+//     future or a pair, and the exchanges of those kinds are not known:
+//     the fake finds matches in its world's order and symbols in their
+//     case, splits words at spaces and commas, holds no floor but
+//     symbol-regex's and no bound, and sends a block only where one was
+//     given. Schwab's refusals of an empty symbol, of a projection not its
+//     own and of a short pattern carry its words as a client's tests keep
+//     them, in a body whose title is a guess; the 400 to an unknown CUSIP
+//     and to a pattern that is no regular expression say they are guesses.
 package schwabtest

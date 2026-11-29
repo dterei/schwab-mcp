@@ -481,9 +481,11 @@ func (s *Server) SetRowByID(hash string, id int64, body string) {
 // its row sends by id, the orders of orders.json under the account each
 // names, order.json as what its order sends by id, user_preference.json,
 // the quotes of quotes.json, whose candles the fake makes up from each
-// one's last price, the option chain of chains.json, and
+// one's last price, the option chain of chains.json,
 // expirationchain.json as the expiration chain of the symbol its index
-// entry asks for.
+// entry asks for, and the instruments of instruments.json, those of
+// instruments_fundamental.json with their fundamental blocks in their
+// place.
 func (s *Server) LoadFixtures() {
 	s.t.Helper()
 	s.mu.Lock()
@@ -617,6 +619,17 @@ func (s *Server) loadFixtures() error {
 		}
 		if err := s.setExpirationChain(q.Get("symbol"), string(mustFixture(e.File))); err != nil {
 			return fmt.Errorf("expirationchain.json: %w", err)
+		}
+	}
+	for _, name := range []string{"instruments.json", "instruments_fundamental.json"} {
+		records, err := instrumentElements(mustFixture(name))
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		for _, r := range records {
+			if err := s.setInstruments(string(r)); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
 		}
 	}
 	return nil

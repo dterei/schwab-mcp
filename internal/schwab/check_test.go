@@ -151,6 +151,8 @@ var answerKinds = []answerKind{
 	answerKindOf[PriceHistory]("priceHistory", schwabtest.PriceHistoryRoute, oneRecord),
 	answerKindOf[OptionChain]("chains", schwabtest.ChainsRoute, oneRecord),
 	answerKindOf[ExpirationChain]("expirationChain", schwabtest.ExpirationChainRoute, oneRecord),
+	answerKindOf[InstrumentAnswer]("instruments", schwabtest.InstrumentsRoute, oneRecord),
+	answerKindOf[InstrumentAnswer]("instrument", schwabtest.InstrumentRoute, oneRecord),
 }
 
 // kindOfRoute returns the kind of answer that route answers with, if it is
@@ -355,6 +357,25 @@ func TestCheckAnswer(t *testing.T) {
 		}},
 		{"an expiration's problem", "expirationChain", `{"expirationList":[` + withKeys(baseExpiration, "standard", "1") + `]}`, []string{
 			"problem: expirationList.standard: Schwab sent a number where a boolean was expected",
+		}},
+		{"instruments", "instruments", instrumentAnswerOf(baseMarketInstrument, instrumentWith(baseInstrumentFundamental)), nil},
+		{"no instrument", "instruments", baseInstrumentAnswer, nil},
+		{"an instrument by CUSIP", "instrument", instrumentAnswerOf(baseMarketInstrument), nil},
+		{"an instrument's problems and unknown keys", "instruments", instrumentAnswerOf(withKeys(baseMarketInstrument, "exchange", "5",
+			"bondPrice", "1"), instrumentWith(withKeys(baseInstrumentFundamental, "dividendDate", `"soon"`, "zz", "1"))), []string{
+			"problem: instruments.exchange: Schwab sent a number where a string was expected",
+			`problem: instruments.fundamental.dividendDate: Schwab sent "…", which is not a date`,
+			"unknown key: instruments.bondPrice: no field takes it",
+			"unknown key: instruments.fundamental.zz: no field takes it",
+		}},
+		{"a null in the list", "instruments", instrumentAnswerOf("null", baseMarketInstrument), []string{
+			"problem: instruments: Schwab sent null where an object was expected",
+		}},
+		{"a bare instrument", "instrument", baseMarketInstrument, []string{
+			"problem: Schwab sent one instrument without the list of instruments around it; it is read as a list of one",
+			"unknown key: assetType: no field takes it", "unknown key: cusip: no field takes it",
+			"unknown key: description: no field takes it", "unknown key: exchange: no field takes it",
+			"unknown key: symbol: no field takes it",
 		}},
 
 		{"an object for a list", "accounts", `{"x":1,"x":1}`, []string{"problem: the answer is an object, not a list"}},
@@ -1247,6 +1268,19 @@ func TestCheckTheFakesAnswers(t *testing.T) {
 	}
 	check("expirationChain", "/marketdata/v1/expirationchain", url.Values{"symbol": {"AAPL"}})
 	check("expirationChain", "/marketdata/v1/expirationchain", url.Values{"symbol": {"ZQZQZ"}})
+	// The instruments of instruments.json, by each search, and one by its
+	// CUSIP.
+	for _, q := range []url.Values{
+		{"symbol": {strings.Join(symbols, ",") + ",/ES,ZQZQZ"}, "projection": {"symbol-search"}},
+		{"symbol": {"AAPL,SPY,$SPX"}, "projection": {"fundamental"}},
+		{"symbol": {"AAPL.*"}, "projection": {"symbol-regex"}},
+		{"symbol": {"index"}, "projection": {"desc-search"}},
+		{"symbol": {".*S&P 500.*"}, "projection": {"desc-regex"}},
+		{"symbol": {"ZQZQ.*"}, "projection": {"search"}},
+	} {
+		check("instruments", "/marketdata/v1/instruments", q)
+	}
+	check("instrument", "/marketdata/v1/instruments/037833100", nil)
 	for _, k := range answerKinds {
 		if kinds[k.name] == 0 {
 			t.Errorf("no answer of %s was checked", k.name)

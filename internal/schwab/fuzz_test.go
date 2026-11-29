@@ -342,6 +342,15 @@ func agreesWithJSON(t *testing.T, raw []byte, v reflect.Value, path string, ps [
 				len(tps) == 0 && once && !inList && string(value) != "null" && hasProblemAt(ps, at) {
 				t.Fatalf("%s = %v, with problems %q; readTime reads %s as %v, %q", at, got, ps, value, want, tps)
 			}
+		case f.Type == dateType:
+			// A day read by hand, as readDay reads it.
+			var dps []Problem
+			want, _ := readDay(value, at, &dps)
+			got := fv.Interface().(Date)
+			if got != want || len(dps) > 0 && !slices.Contains(ps, dps[0]) ||
+				len(dps) == 0 && once && !inList && string(value) != "null" && hasProblemAt(ps, at) {
+				t.Fatalf("%s = %q, with problems %q; readDay reads %s as %q, %q", at, got, ps, value, want, dps)
+			}
 		case ft.Kind() == reflect.Struct:
 			if !once || value[0] != '{' {
 				continue
@@ -825,6 +834,33 @@ func FuzzOptionChain(f *testing.F) {
 		chainWith(`{"2026-12-18:35":{"6000.0":[`+withKeys(baseContract, "symbol", `"SPX   261218C06000000"`, "mark", "101.5",
 			"delta", "0.52", "openInterest", "8817")+`,`+withKeys(baseContract, "symbol", `"SPXW  261218C06000000"`, "mark", "99.25",
 			"delta", "0.5", "openInterest", "120")+`]}}`, ""),
+	)
+}
+
+// dateType is the type of a day that a record reads by hand, as an
+// instrument's fundamentals read their dates (readDay).
+var dateType = reflect.TypeFor[Date]()
+
+// An answer of instruments decoded from any bytes, with its instruments
+// and their fundamental blocks, has the properties fuzzRecord lists. The
+// seeds hold an empty answer and a bare instrument, elements and blocks of
+// the wrong kinds, a block of another symbol, and dates in every form.
+func FuzzInstrumentAnswer(f *testing.F) {
+	fuzzRecord[InstrumentAnswer](f,
+		baseInstrumentAnswer,
+		instrumentAnswerOf(baseMarketInstrument, instrumentWith(baseInstrumentFundamental)),
+		instrumentAnswerOf("null", "5", `"x"`, `[]`, `{}`),
+		instrumentAnswerOf(instrumentWith(`[]`), instrumentWith("null"), instrumentWith(withKeys(baseInstrumentFundamental, "symbol", `"MSFT"`))),
+		instrumentAnswerOf(instrumentWith(withKeys(baseInstrumentFundamental, "dividendDate", `"2024-08-12"`, "dividendPayDate",
+			`"2024-08-15T04:00:00Z"`, "declarationDate", `""`, "nextDividendDate", `"soon"`, "nextDividendPayDate", "5",
+			"corpactionDate", `"2024-08-12 24:00:00.0"`, "fundStrategy", `"A"`))),
+		instrumentAnswerOf(withKeys(baseMarketInstrument, "exchange", "", "cusip", "5", "assetType", "null")),
+		`{"instruments":{}}`, `{"instruments":null}`, `{"Instruments":[],"instruments":[`+baseMarketInstrument+`]}`,
+		instrumentWith(baseInstrumentFundamental), `{"instruments":[],"symbol":"AAPL"}`,
+		instrumentAnswerOf(instrumentWith(withKeys(baseInstrumentFundamental, "dividendDate", `"2024-08-12 00:00:00.0"`,
+			"DividendDate", `"2024-08-13 00:00:00.0"`, "beta", `"x"`, "BETA", "1.5"))),
+		" "+baseInstrumentAnswer+"\n",
+		withKeys(baseInstrumentAnswer, "problems", "[{}]"),
 	)
 }
 

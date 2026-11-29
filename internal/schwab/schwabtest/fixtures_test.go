@@ -510,6 +510,8 @@ func TestIndex(t *testing.T) {
 		"pricehistory.json":                    PriceHistoryRoute,
 		"chains.json":                          ChainsRoute,
 		"expirationchain.json":                 ExpirationChainRoute,
+		"instruments.json":                     InstrumentsRoute,
+		"instruments_fundamental.json":         InstrumentsRoute,
 		"errors/too_big_body_502.json":         ChainsRoute,
 		"errors/rate_limit_429.txt":            PriceHistoryRoute,
 		"errors/invalid_account_400.json":      AccountRoute,

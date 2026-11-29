@@ -36,6 +36,10 @@ const (
 	// ExpirationChainRoute answers the expiration dates of an
 	// underlying's options, beside ChainsRoute's contracts.
 	ExpirationChainRoute Route = "GET /marketdata/v1/expirationchain"
+	// InstrumentsRoute searches instruments by symbol, pattern or
+	// description, and InstrumentRoute finds one by its CUSIP.
+	InstrumentsRoute Route = "GET /marketdata/v1/instruments"
+	InstrumentRoute  Route = "GET /marketdata/v1/instruments/{cusip}"
 	// TestRoute answers {"ok":true}. It is not Schwab's.
 	TestRoute Route = "GET /trader/v1/test"
 )
@@ -44,7 +48,7 @@ const (
 var allRoutes = []Route{
 	AccountNumbersRoute, AccountsRoute, AccountRoute, TransactionsRoute, TransactionRoute,
 	OrdersRoute, OrderRoute, AllOrdersRoute, UserPreferenceRoute, QuotesRoute, PriceHistoryRoute, ChainsRoute,
-	ExpirationChainRoute, TestRoute,
+	ExpirationChainRoute, InstrumentsRoute, InstrumentRoute, TestRoute,
 }
 
 // apiPrefixes are the paths of the API, which need an access token.
@@ -119,6 +123,8 @@ type Server struct {
 	// expirations the bodies of the expiration chains by symbol.
 	chains      map[string]*chain
 	expirations map[string]string
+	// instruments are the instruments (instruments.go), in the order set.
+	instruments []*instrument
 }
 
 // New starts a fake over HTTP, which the end of the test closes.
@@ -360,6 +366,10 @@ func (s *Server) own(route Route, r *http.Request) answer {
 		return s.chainsAnswer(q)
 	case ExpirationChainRoute:
 		return s.expirationChainAnswer(q)
+	case InstrumentsRoute:
+		return s.instrumentsAnswer(q)
+	case InstrumentRoute:
+		return s.instrumentByCUSIP(r.PathValue("cusip"))
 	case TestRoute:
 		return s.built(http.StatusOK, []byte(`{"ok":true}`))
 	default:

@@ -409,6 +409,19 @@ var liveKeys = map[reflect.Type][]string{
 	reflect.TypeFor[Expiration](): {
 		"expirationDate", "daysToExpiration", "expirationType", "settlementType", "optionRoots", "standard",
 	},
+	reflect.TypeFor[InstrumentAnswer](): {"instruments"},
+	reflect.TypeFor[MarketInstrument](): {"fundamental", "cusip", "symbol", "description", "exchange", "assetType"},
+	reflect.TypeFor[InstrumentFundamental](): {
+		"symbol", "high52", "low52", "dividendAmount", "dividendYield", "dividendDate", "peRatio", "pegRatio", "pbRatio",
+		"prRatio", "pcfRatio", "grossMarginTTM", "grossMarginMRQ", "netProfitMarginTTM", "netProfitMarginMRQ",
+		"operatingMarginTTM", "operatingMarginMRQ", "returnOnEquity", "returnOnAssets", "returnOnInvestment", "quickRatio",
+		"currentRatio", "interestCoverage", "totalDebtToCapital", "ltDebtToEquity", "totalDebtToEquity", "epsTTM",
+		"epsChangePercentTTM", "epsChangeYear", "epsChange", "revChangeYear", "revChangeTTM", "revChangeIn",
+		"sharesOutstanding", "marketCapFloat", "marketCap", "bookValuePerShare", "shortIntToFloat", "shortIntDayToCover",
+		"divGrowthRate3Year", "dividendPayAmount", "dividendPayDate", "beta", "vol1DayAvg", "vol10DayAvg", "vol3MonthAvg",
+		"avg10DaysVolume", "avg1DayVolume", "avg3MonthVolume", "declarationDate", "dividendFreq", "eps", "dtnVolume",
+		"nextDividendPayDate", "nextDividendDate", "fundLeverageFactor",
+	},
 }
 
 // field is a struct field as JSON sees it.
@@ -1018,7 +1031,8 @@ func testdataRecords(t testing.TB) map[reflect.Type][]json.RawMessage {
 
 // Taking out, or making null, any one key of a testdata record that Schwab
 // sends on every record of its kind, at any depth, gives the record that
-// key's absence as its one problem. Each key path is taken out of the first
+// key's absence as its one problem, its own or that of a record it holds,
+// as an answer of instruments holds them. Each key path is taken out of the first
 // record of its type that has it, and a record of a shape seen already is
 // passed over before it is read, so that the cost follows the shapes of the
 // records rather than their number, which a recording can make large.
@@ -1047,7 +1061,7 @@ func TestDropAnyAlwaysPresentKey(t *testing.T) {
 					if err := json.Unmarshal(b, v.Interface()); err != nil {
 						t.Fatal(err)
 					}
-					if got, want := problemStrings(problemsField(v.Elem())), missing(keyPath(path)); !slices.Equal(got, want) {
+					if got, want := problemStrings(gatheredProblems(v.Elem())), missing(keyPath(path)); !slices.Equal(got, want) {
 						how := "taken out"
 						if to == nil {
 							how = "null"
@@ -1065,6 +1079,7 @@ func TestDropAnyAlwaysPresentKey(t *testing.T) {
 		"securitiesAccount.currentBalances", "instrument.assetType", "accounts.nickName",
 		"transferItems.instrument.optionDeliverables.deliverable.symbol", "callExpDateMap.optionDeliverablesList.symbol",
 		"putExpDateMap.expirationDate", "underlying.quoteTime", "expirationList.expirationDate",
+		"instruments.exchange", "instruments.fundamental.dtnVolume",
 	} {
 		if !seen[path] {
 			t.Errorf("no case takes out %s", path)
@@ -1431,6 +1446,8 @@ var baseRecords = []struct {
 	{reflect.TypeFor[PriceHistory](), basePriceHistory},
 	{reflect.TypeFor[OptionChain](), baseChain},
 	{reflect.TypeFor[ExpirationChain](), baseExpirationChain},
+	{reflect.TypeFor[InstrumentAnswer](), baseInstrumentAnswer},
+	{reflect.TypeFor[MarketInstrument](), baseMarketInstrument},
 }
 
 // baseQuote is a quote with every key that Schwab sends on every quote.
@@ -1535,6 +1552,7 @@ var recordTypes = []reflect.Type{
 	reflect.TypeFor[ExecutionLeg](), reflect.TypeFor[UserPreference](), reflect.TypeFor[Quote](),
 	reflect.TypeFor[Fundamental](), reflect.TypeFor[PriceHistory](), reflect.TypeFor[OptionChain](),
 	reflect.TypeFor[OptionContract](), reflect.TypeFor[ExpirationChain](), reflect.TypeFor[Expiration](),
+	reflect.TypeFor[InstrumentAnswer](), reflect.TypeFor[MarketInstrument](), reflect.TypeFor[InstrumentFundamental](),
 }
 
 // reachable adds t, if it is a struct, and the struct types that it holds,
@@ -1595,14 +1613,15 @@ func TestEveryTimeFieldIsReadByHand(t *testing.T) {
 				times = append(times, name)
 			}
 		}
-		// A string field after the times, in the order JSON objects keep.
+		// A string field after the times, in the order JSON objects keep,
+		// but a day that the record reads by hand.
 		b, err := json.Marshal(obj)
 		if err != nil {
 			t.Fatal(err)
 		}
 		trailer := ""
 		for name, f := range fields {
-			if f.t.Kind() == reflect.String && name != "status" {
+			if f.t.Kind() == reflect.String && f.t != dateType && name != "status" {
 				trailer = name
 				break
 			}
@@ -1650,7 +1669,8 @@ func fieldIndex(typ reflect.Type, name string) []int {
 
 // problemsField returns the problems of v, a record, whether exported or not:
 // those of an instrument, an execution's leg, a quote's fundamental block,
-// a chain's contract and an expiration are unexported.
+// a chain's contract, an expiration and an instrument's fundamental block
+// are unexported.
 func problemsField(v reflect.Value) []Problem {
 	if f := v.FieldByName("Problems"); f.IsValid() {
 		return f.Interface().([]Problem)
@@ -1666,6 +1686,9 @@ func problemsField(v reflect.Value) []Problem {
 	}
 	if x, ok := reflect.TypeAssert[*Expiration](v.Addr()); ok {
 		return x.problems
+	}
+	if f, ok := reflect.TypeAssert[*InstrumentFundamental](v.Addr()); ok {
+		return f.problems
 	}
 	return v.Addr().Interface().(*Instrument).problems
 }

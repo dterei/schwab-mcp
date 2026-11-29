@@ -331,14 +331,17 @@ func kindByName(name string) (answerKind, bool) {
 
 // admitsLong reports whether r admits s, a string of 20 or more characters
 // that has passed r's check: an enum's grammar does, as do a symbol's, a
-// time's, a security's name's, the streamer's address's and a code of
-// sessions', and Schwab's
+// time's, an instrument's day's, a security's name's, the streamer's
+// address's and a code of sessions', and Schwab's
 // wording, and the fakes of a hash, the streamer's IDs and an error's ID;
 // a placeholder does not.
 func admitsLong(r rule, s string) bool {
 	switch r.class {
 	case classKeep:
-		return r.gram.values != nil || slices.Contains([]*grammar{symbolGrammar, marketSymbolGrammar, timeGrammar, nameGrammar, urlGrammar, sessionCodeGrammar}, r.gram)
+		return r.gram.values != nil || slices.Contains([]*grammar{
+			symbolGrammar, marketSymbolGrammar, timeGrammar, instrumentDayGrammar,
+			nameGrammar, urlGrammar, sessionCodeGrammar,
+		}, r.gram)
 	case classPlaceholder:
 		return r.text.isWording(s)
 	case classMap:
@@ -868,6 +871,28 @@ func TestValueHygieneCatches(t *testing.T) {
 			"a contract's key that no field takes", "chains.json", addAt("zzNote", `"short"`, "callExpDateMap", "2026-11-13:0", "225.0"), "",
 		},
 		{"an expiration's roots that are no roots", "expirationchain.json", setAt(`"AAPL;SPX"`, "expirationList", "optionRoots"), "not option roots"},
+
+		// An answer of instruments holds each instrument to the table's
+		// rules, its block's days to the instruments' form, and no text
+		// to eight digits.
+		{
+			"an instrument's day in another form", "instruments_fundamental.json",
+			setAt(`"2026-11-10T00:00:00"`, "instruments", "fundamental", "dividendDate"),
+			"instruments.fundamental.dividendDate: not an instrument's day",
+		},
+		{
+			"an instrument's day that is none", "instruments_fundamental.json",
+			setAt(`"2026-02-30 00:00:00.0"`, "instruments", "fundamental", "nextDividendDate"),
+			"instruments.fundamental.nextDividendDate: not an instrument's day",
+		},
+		{"eight digits in an instrument's description", "instruments.json", setAt(`"APPLE INC 12345678"`, "instruments", "description"), "eight digits"},
+		{"a CUSIP in lower case", "instruments.json", setAt(`"03783310a"`, "instruments", "cusip"), "instruments.cusip: not a CUSIP"},
+		{"an asset type off the list", "instruments.json", setAt(`"ETFS"`, "instruments", "assetType"), "instruments.assetType: not a value of its closed list"},
+		{
+			"a block's figure that is no number", "instruments_fundamental.json", setAt(`"1.0"`, "instruments", "fundamental", "beta"),
+			"instruments.fundamental.beta: not a number",
+		},
+		{"a block's key that no field takes", "instruments_fundamental.json", addAt("zzNote", `"short"`, "instruments", "fundamental"), ""},
 		{"an error with a key of no error's", "errors/invalid_account_400.json", addAt("accountNumber", `"29470135"`), "an answer of no kind"},
 		{
 			"an account's answer that is a page", "accounts.json", replaceText(string(readTestdata(t, "accounts.json")), "<html><body>Hi</body></html>"),

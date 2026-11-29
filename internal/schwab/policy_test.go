@@ -222,6 +222,9 @@ var (
 	// optionRootsGrammar is the roots of an expiration, one or more joined
 	// by commas, such as AAPL or SPX,SPXW.
 	optionRootsGrammar = stringGrammar("option roots", optionRootsForm.MatchString)
+	// instrumentDayGrammar is a day as an instrument's fundamentals write
+	// one, 2024-08-12 00:00:00.0, which readDay reads without a problem.
+	instrumentDayGrammar = stringGrammar("an instrument's day", isInstrumentDay)
 )
 
 var (
@@ -278,6 +281,17 @@ func isTime(s string) bool {
 	var ps []Problem
 	readTime(jsonText(s), "", &ps)
 	return len(ps) == 0
+}
+
+// isInstrumentDay reports whether s is a day in the instruments' form,
+// which readDay reads without a problem.
+func isInstrumentDay(s string) bool {
+	if !instrumentDayForm.MatchString(s) {
+		return false
+	}
+	var ps []Problem
+	day, _ := readDay(jsonText(s), "", &ps)
+	return len(ps) == 0 && day != ""
 }
 
 // isJavaDate reports whether s is a time as Java's Date.toString writes it.
@@ -409,6 +423,10 @@ var (
 		"CONDOR", "DIAGONAL", "COLLAR", "ROLL")
 	chainSubTypes     = enumOf("COE", "PRF", "ADR", "GDR", "CEF", "ETF", "ETN", "UIT", "WAR", "RGT", "OEF", "MMF", "")
 	deliverableAssets = enumOf("STOCK", "CURRENCY")
+	// instrumentAssetTypes are the asset types of the spec's instruments,
+	// which name an exchange-traded fund ETF.
+	instrumentAssetTypes = enumOf("BOND", "EQUITY", "ETF", "EXTENDED", "FOREX", "FUTURE", "FUTURE_OPTION", "FUNDAMENTAL", "INDEX",
+		"INDICATOR", "MUTUAL_FUND", "OPTION", "UNKNOWN")
 	// faultCodes are the gateway's codes, those of testdata/errors.
 	faultCodes = enumOf("messaging.adaptors.http.flow.GatewayTimeout", "messaging.adaptors.http.flow.ServiceUnavailable",
 		"oauth.v2.InvalidApiKey", "protocol.http.TooBigBody")
@@ -761,6 +779,33 @@ var expirationChainTable = &table{rules: slices.Concat(
 	keepAt(codeGrammar, "status"),
 )}
 
+// instrumentFigures are the numbers of an instrument's fundamental block.
+var instrumentFigures = []string{
+	"high52", "low52", "dividendAmount", "dividendYield", "dividendPayAmount", "dividendFreq", "peRatio", "pegRatio", "pbRatio",
+	"prRatio", "pcfRatio", "grossMarginTTM", "grossMarginMRQ", "netProfitMarginTTM", "netProfitMarginMRQ", "operatingMarginTTM",
+	"operatingMarginMRQ", "returnOnEquity", "returnOnAssets", "returnOnInvestment", "quickRatio", "currentRatio",
+	"interestCoverage", "totalDebtToCapital", "ltDebtToEquity", "totalDebtToEquity", "eps", "epsTTM", "epsChangePercentTTM",
+	"epsChangeYear", "epsChange", "revChangeYear", "revChangeTTM", "revChangeIn", "sharesOutstanding", "marketCap",
+	"marketCapFloat", "bookValuePerShare", "shortIntToFloat", "shortIntDayToCover", "divGrowthRate3Year", "beta",
+	"fundLeverageFactor", "avg10DaysVolume", "avg1DayVolume", "avg3MonthVolume", "vol1DayAvg", "vol10DayAvg", "vol3MonthAvg",
+	"dtnVolume",
+}
+
+// instrumentAnswerTable is the policy for an answer of instruments, of a
+// search or of a CUSIP: public reference data and market data, which
+// name no one, all kept. Its numbers are figures of a security, none of
+// them money of an account's; its CUSIPs are securities'.
+var instrumentAnswerTable = &table{rules: slices.Concat(
+	keepAt(marketSymbolGrammar, "instruments.symbol", "instruments.fundamental.symbol"),
+	keepAt(instrumentAssetTypes, "instruments.assetType"),
+	keepAt(nameGrammar, "instruments.description", "instruments.exchange"),
+	keepAt(cusipGrammar, "instruments.cusip"),
+	keepAt(numberGrammar, under("instruments.fundamental", instrumentFigures...)...),
+	keepAt(instrumentDayGrammar, under("instruments.fundamental", "dividendDate", "dividendPayDate", "declarationDate",
+		"nextDividendDate", "nextDividendPayDate", "corpactionDate")...),
+	keepAt(fundStrategies, "instruments.fundamental.fundStrategy"),
+)}
+
 // answerRule returns the rule for the values at path in an answer of kind,
 // whose table is tab, and whether there is one: tab's for the path, without
 // a chain's expiration and strike keys; or, in an answer of records by
@@ -819,6 +864,8 @@ var policyTables = map[string]*table{
 	"priceHistory":    priceHistoryTable,
 	"chains":          optionChainTable,
 	"expirationChain": expirationChainTable,
+	"instruments":     instrumentAnswerTable,
+	"instrument":      instrumentAnswerTable,
 	errorsKind:        errorsTable,
 }
 
@@ -851,7 +898,9 @@ func policyKindOf(pages []*errorPage, e schwabtest.Entry, body []byte) (string, 
 // been held to. The scrubber leaves a recorded answer of one out, and says
 // that it does not scrub its kind yet, until a recording of the kind has
 // been read and the kind is taken off.
-var unscrubbedKinds = []string{"orders", "order", "allOrders", "quotes", "priceHistory", "chains", "expirationChain"}
+var unscrubbedKinds = []string{
+	"orders", "order", "allOrders", "quotes", "priceHistory", "chains", "expirationChain", "instruments", "instrument",
+}
 
 // scrubbedKindOf returns the kind of the answer that e names, given its
 // body, as policyKindOf does, and whether the scrubber scrubs it: an
@@ -1252,7 +1301,7 @@ func TestScrubPolicyFitsTheRecords(t *testing.T) {
 		"accountNumbers": accountNumbersTable, "accounts": accountTable, "transactions": transactionTable,
 		"instruments": instrumentTable, "userPreference": userPreferenceTable, "errors": errorsTable, "orders": orderTable,
 		"quotes": quoteTable, "quoteErrors": quoteErrorsTable, "priceHistory": priceHistoryTable, "chains": optionChainTable,
-		"expirationChain": expirationChainTable,
+		"expirationChain": expirationChainTable, "instrumentAnswer": instrumentAnswerTable,
 	} {
 		for i, r := range tab.rules {
 			for _, other := range tab.rules[i+1:] {
@@ -1396,7 +1445,7 @@ func TestPolicyKinds(t *testing.T) {
 		"account_numbers.json": "accountNumbers", "accounts.json": "accounts", "transactions.json": "transactions",
 		"transaction.json": "transaction", "user_preference.json": "userPreference", "orders.json": "orders",
 		"order.json": "order", "quotes.json": "quotes", "pricehistory.json": "priceHistory", "chains.json": "chains",
-		"expirationchain.json": "expirationChain",
+		"expirationchain.json": "expirationChain", "instruments.json": "instruments", "instruments_fundamental.json": "instruments",
 	}
 	for _, e := range schwabtest.Index() {
 		want, ok := routes[e.File]
@@ -1431,6 +1480,8 @@ func TestPolicyKinds(t *testing.T) {
 		{policyEntry("GET", "/marketdata/v1/pricehistory", 200), `{}`, "priceHistory"},
 		{policyEntry("GET", "/marketdata/v1/chains", 200), `{}`, "chains"},
 		{policyEntry("GET", "/marketdata/v1/expirationchain", 200), `{}`, "expirationChain"},
+		{policyEntry("GET", "/marketdata/v1/instruments", 200), `{}`, "instruments"},
+		{policyEntry("GET", "/marketdata/v1/instruments/037833100", 200), `{}`, "instrument"},
 		{policyEntry("GET", "/marketdata/v1/AAPL/quotes", 200), `{}`, ""},
 		{policyEntry("GET", "/trader/v1/test", 200), `{"ok":true}`, ""},
 		{policyEntry("GET", "/marketdata/v1/quotes", 401), string(readTestdata(t, "errors/not_authorized_401.json")), errorsKind},
