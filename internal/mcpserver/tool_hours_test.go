@@ -209,6 +209,29 @@ func TestMarketHoursRefuses(t *testing.T) {
 	}
 }
 
+// get_market_hours' today is New York's date, not UTC's: on a Friday
+// evening in New York, already Saturday in UTC, the hours asked with no
+// date are Friday's, and the window runs from 7 days before Friday to a
+// year after it.
+func TestMarketHoursTodayIsNewYorks(t *testing.T) {
+	t.Parallel()
+	friday := time.Date(2026, time.November, 14, 2, 0, 0, 0, time.UTC) // 21:00 on Friday 2026-11-13 in New York
+	e := newEnv(t, withOptions(func(o *Options) { o.Now = func() time.Time { return friday } }),
+		withFake(func(f *schwabtest.Server) { f.SetNow(func() time.Time { return friday }) }))
+	r := e.call("get_market_hours", `{}`)
+	if dates, _ := daysOf(r); r.isError || !slices.Equal(dates, []string{"2026-11-13"}) {
+		t.Errorf("no date on a Friday evening: %s", r.text)
+	}
+	for args, ok := range map[string]bool{
+		`{"from":"2026-11-05"}`: false, `{"from":"2026-11-06"}`: true,
+		`{"from":"2027-11-13","markets":["forex"]}`: true, `{"from":"2027-11-14","markets":["forex"]}`: false,
+	} {
+		if r := e.call("get_market_hours", args); r.isError == ok {
+			t.Errorf("%s on a Friday evening: %s", args, r.text)
+		}
+	}
+}
+
 // Pages hold the dates in turn, each asking Schwab for its own dates
 // only; a cursor of other arguments is bad_cursor.
 func TestMarketHoursPages(t *testing.T) {
@@ -387,11 +410,13 @@ var hoursSizeCases = []sizeCase{{name: "get_market_hours pages", opts: []envOpti
 })}, run: func(t *testing.T, e *env) {
 	args := map[string]any{"markets": []string{"future"}, "from": "2026-11-13", "to": "2026-11-26", "limit": 14, "detail": "full"}
 	var dates []string
+	pages := 0
 	for page := 0; ; page++ {
 		r := e.call("get_market_hours", args)
 		if r.isError {
 			t.Fatal(r.text)
 		}
+		pages++
 		ds, _ := daysOf(r)
 		if len(ds) == 0 || page == 0 && len(ds) == 14 {
 			t.Fatalf("page %d holds %d dates, where the budget holds fewer than 14", page, len(ds))
@@ -404,5 +429,10 @@ var hoursSizeCases = []sizeCase{{name: "get_market_hours pages", opts: []envOpti
 	}
 	if len(dates) != 14 || dates[0] != "2026-11-13" || dates[13] != "2026-11-26" || !slices.IsSorted(dates) {
 		t.Errorf("the pages hold %q", dates)
+	}
+	// A page that its bytes end asks for one date it does not show, and
+	// no more: the last page ends at to.
+	if n := asked(e, schwabtest.MarketsRoute); n > len(dates)+pages-1 {
+		t.Errorf("%d pages of %d dates asked Schwab %d times, over %d", pages, len(dates), n, len(dates)+pages-1)
 	}
 }}}

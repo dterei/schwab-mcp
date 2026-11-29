@@ -61,7 +61,8 @@ var getQuotesDef = toolDef{
 	args: map[string]argRule{
 		"symbols": {
 			desc: "The symbols, 1 to 500, in any case; each is asked once, in the order given. A symbol has a letter, " +
-				"and is letters, digits, spaces and $ / . _ - only.",
+				"and is letters, digits, spaces and $ / . _ - only; a future's, as search_instruments shows it with its " +
+				"exchange (/ESZ26:XCME), is asked without it.",
 			maxItems: new(schwab.MaxQuoteSymbols), itemMaxLen: new(quoteSymbolMax),
 		},
 		"detail": {desc: "compact (the default) or full, which adds sizes, times, the 52-week range, the regular and " +
@@ -265,6 +266,11 @@ type quoteArgs struct {
 // quoteSymbolChars is what a symbol may hold.
 var quoteSymbolChars = regexp.MustCompile(`^[A-Z0-9 $/._-]+$`)
 
+// futureExchange is a future's symbol as search_instruments shows it,
+// with its exchange's code after a colon, such as /ESZ26:XCME: the
+// symbol, then the code.
+var futureExchange = regexp.MustCompile(`^(/[A-Z0-9_.]+):([A-Z0-9]{4})$`)
+
 // quoteSymbolsOf returns in's symbols, trimmed, upper-cased and each once,
 // in order, or the error of the first that get_quotes does not take: one
 // without a letter, of other characters, or that could hold an account
@@ -273,13 +279,19 @@ var quoteSymbolChars = regexp.MustCompile(`^[A-Z0-9 $/._-]+$`)
 // knows. A strike of 8 digits is checked against the account numbers of
 // Schwab and the store, read first when no tool of the call has. The error
 // never quotes a symbol.
+//
+// A future's symbol as search_instruments shows it, with its exchange,
+// such as /ESZ26:XCME, is taken without the exchange, /ESZ26, as quotes
+// take a contract.
 func (c *call) quoteSymbolsOf(ctx context.Context, in []string) ([]string, error) {
-	return c.symbolsOf(ctx, in, "symbols", schwab.MaxQuoteSymbols)
+	return c.symbolsOf(ctx, in, "symbols", schwab.MaxQuoteSymbols, false)
 }
 
 // symbolsOf is quoteSymbolsOf for arg, the argument that holds in, which
-// takes at most most symbols; its errors name arg.
-func (c *call) symbolsOf(ctx context.Context, in []string, arg Ident, most int) ([]string, error) {
+// takes at most most symbols; its errors name arg. With exchange, a
+// future's symbol keeps its exchange, as the instruments that Schwab
+// sends name it.
+func (c *call) symbolsOf(ctx context.Context, in []string, arg Ident, most int, exchange bool) ([]string, error) {
 	if len(in) == 0 || len(in) > most {
 		return nil, c.failf(codeBadArgument, "%s takes 1 to %d symbols.", arg, most)
 	}
@@ -287,11 +299,17 @@ func (c *call) symbolsOf(ctx context.Context, in []string, arg Ident, most int) 
 	var out []string
 	for i, s := range in {
 		s = asciiUpper(strings.TrimSpace(s))
+		base := s
+		if m := futureExchange.FindStringSubmatch(s); m != nil {
+			if base = m[1]; !exchange {
+				s = base
+			}
+		}
 		n := i + 1
 		switch {
 		case s == "" || len(s) > quoteSymbolMax:
 			return nil, c.failf(codeBadArgument, "%s: symbol %d is empty or longer than %d characters.", arg, n, quoteSymbolMax)
-		case !quoteSymbolChars.MatchString(s) || !strings.ContainsAny(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+		case !quoteSymbolChars.MatchString(base) || !strings.ContainsAny(base, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
 			return nil, c.failf(codeBadArgument, "%s: symbol %d must have a letter, and hold only letters, digits, "+
 				"spaces and $ / . _ -.", arg, n)
 		case mayHoldNumber(s):

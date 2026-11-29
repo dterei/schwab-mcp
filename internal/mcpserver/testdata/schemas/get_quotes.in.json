@@ -10,7 +10,7 @@
         "type": "string",
         "maxLength": 32
       },
-      "description": "The symbols, 1 to 500, in any case; each is asked once, in the order given. A symbol has a letter, and is letters, digits, spaces and $ / . _ - only.",
+      "description": "The symbols, 1 to 500, in any case; each is asked once, in the order given. A symbol has a letter, and is letters, digits, spaces and $ / . _ - only; a future's, as search_instruments shows it with its exchange (/ESZ26:XCME), is asked without it.",
       "maxItems": 500
     },
     "detail": {

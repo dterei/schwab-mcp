@@ -214,6 +214,41 @@ func TestMoversAnswer(t *testing.T) {
 	}
 }
 
+// The fake's today is New York's date, not UTC's: on a Friday evening in
+// New York, already Saturday in UTC, the hours asked with no date are
+// Friday's, the window runs from 7 days before Friday to a year after it,
+// and the movers are Friday's; late on a Sunday in New York, already
+// Monday in UTC, there are none.
+func TestMarketsTodayIsNewYorks(t *testing.T) {
+	s, get := loggedIn(t, t)
+	s.LoadFixtures()
+	friday := time.Date(2026, time.November, 14, 2, 0, 0, 0, time.UTC) // 21:00 on Friday 2026-11-13 in New York
+	s.SetNow(func() time.Time { return friday })
+	if rec := get("/marketdata/v1/markets?markets=option%2Cequity"); rec.Code != http.StatusOK ||
+		rec.Body.String() != compact(t, Fixture(t, "markets.json")) {
+		t.Errorf("no date on a Friday evening: %d %s", rec.Code, rec.Body)
+	}
+	for date, want := range map[string]int{
+		"2026-11-05": http.StatusBadRequest, "2026-11-06": http.StatusOK,
+		"2027-11-13": http.StatusOK, "2027-11-14": http.StatusBadRequest,
+	} {
+		if rec := get("/marketdata/v1/markets?markets=forex&date=" + date); rec.Code != want {
+			t.Errorf("%s on a Friday evening: %d %s, want %d", date, rec.Code, rec.Body, want)
+		}
+	}
+	e := entryOf(t, "movers.json")
+	if rec := get(e.Request.Path + "?" + e.Request.Query); rec.Code != http.StatusOK ||
+		rec.Body.String() != string(Fixture(t, "movers.json")) {
+		t.Errorf("movers on a Friday evening: %d %s", rec.Code, rec.Body)
+	}
+	sunday := time.Date(2026, time.November, 16, 4, 0, 0, 0, time.UTC) // 23:00 on Sunday 2026-11-15 in New York
+	s.SetNow(func() time.Time { return sunday })
+	if rec := get(e.Request.Path + "?" + e.Request.Query); rec.Code != http.StatusOK ||
+		rec.Body.String() != compact(t, Fixture(t, "movers_closed.json")) {
+		t.Errorf("movers late on a Sunday: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // SetMovers refuses an index that is none of the spec's, and a body that
 // is not an object, and changes nothing.
 func TestSetMoversRefuses(t *testing.T) {

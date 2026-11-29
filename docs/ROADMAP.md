@@ -650,7 +650,7 @@ Everything planned, by area.
 | Client | Accounts, balances, positions, transactions and preferences, typed, raw JSON kept | done |
 | Client | Rate limiting, retries for reads, correlation IDs in errors | done |
 | Client | Orders' read endpoints, typed, raw JSON kept | done |
-| Client | Every Market Data endpoint, typed, raw JSON kept | M3 |
+| Client | Every Market Data endpoint, typed, raw JSON kept; one symbol's quotes and one market's hours through `/quotes` and `/markets`, which answer the same | done |
 | History | Recent transactions across all accounts (`schwabtx`) | done |
 | History | Position and balance snapshots (`schwabtx snapshot`) | done |
 | History | Snapshots on a daily schedule, with sample scheduler entries | done |
@@ -663,7 +663,7 @@ Everything planned, by area.
 | Lookups | Accounts, positions and balances at a glance (`schwabtx accounts`, `positions`, `balances`) | done |
 | MCP | Read-only tools for accounts, balances, positions and transactions | done |
 | MCP | Read-only tools for orders | done |
-| MCP | Read-only tools for market data | M3 |
+| MCP | Read-only tools for market data | done |
 | MCP | Resources, a prompt, structured output, tool annotations, masked account numbers | done |
 | MCP | Streamable HTTP on `127.0.0.1`, with a token and an `Origin` check | M7 |
 | Returns | Per-account and whole-portfolio cash flows | M4 |

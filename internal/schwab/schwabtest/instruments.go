@@ -196,7 +196,13 @@ func (s *Server) instrumentsAnswer(q url.Values) answer {
 		if projection == projectSymbolRegex && len([]rune(symbol)) < minSymbolRegex {
 			return s.marketRefusal("symbol", "Symbol length should be atleast : "+strconv.Itoa(max(3, len([]rune(symbol))+1)))
 		}
-		re, err := regexp.Compile(`^(?:` + symbol + `)$`)
+		// The pattern is read alone first: a ')' that it does not open
+		// would otherwise close the group that anchors it.
+		_, err := regexp.Compile(symbol)
+		var re *regexp.Regexp
+		if err == nil {
+			re, err = regexp.Compile(`^(?:` + symbol + `)$`)
+		}
 		if err != nil {
 			return s.badRequest("symbol", "Schwab's answer to a pattern that is no regular expression is not recorded")
 		}

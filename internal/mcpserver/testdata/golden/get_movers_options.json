@@ -17,7 +17,7 @@
       "trades": 6706,
       "share_pct": 4.29,
       "option": {
-        "underlying": "SPY",
+        "root": "SPY",
         "put_call": "CALL",
         "strike": 684.00,
         "expiration": "2025-12-09"
@@ -33,7 +33,7 @@
       "trades": 7820,
       "share_pct": 1.19,
       "option": {
-        "underlying": "SPXW",
+        "root": "SPXW",
         "put_call": "CALL",
         "strike": 6855.00,
         "expiration": "2025-12-09"

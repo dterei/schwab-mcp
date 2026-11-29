@@ -122,9 +122,11 @@ type moverRow struct {
 	Detail *moverDetail `json:"detail,omitempty"`
 }
 
-// moverOption is an option mover's contract.
+// moverOption is an option mover's contract. Its OCC symbol names the
+// option's root, not its underlying: an index option's root is not the
+// index ($SPX's are SPX and SPXW), and get_option_chain takes the index.
 type moverOption struct {
-	Underlying *Ident       `json:"underlying"`
+	Root       *Ident       `json:"root"`     // AAPL; SPX or SPXW for $SPX
 	PutCall    *Ident       `json:"put_call"` // CALL or PUT
 	Strike     lookup.Price `json:"strike"`
 	Expiration *Date        `json:"expiration"`
@@ -271,7 +273,7 @@ func (c *call) moverRowOf(m schwab.Mover, full bool) moverRow {
 	}
 	if occ, ok := schwab.ParseOCC(m.Symbol); ok && r.Symbol != nil {
 		r.Option = &moverOption{
-			Underlying: c.safeRoot(occ.Root), PutCall: identPtr(occ.PutCall),
+			Root: c.safeRoot(occ.Root), PutCall: identPtr(occ.PutCall),
 			Strike: lookup.PriceOf(float64(occ.StrikeThousandths) / 1000), Expiration: datePtr(occ.Expiration),
 		}
 	}

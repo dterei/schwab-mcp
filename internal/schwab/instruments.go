@@ -422,8 +422,10 @@ func (c *Client) instrumentsOf(ctx context.Context, projection string, symbols [
 // says, in Schwab's order: every match, which can be over a thousand
 // instruments, mostly structured notes, for a broad pattern, or an answer
 // too big for Schwab's gateway to send, ErrResponseTooBig. None is an
-// empty answer, not an error. A pattern that Schwab refuses, such as a
-// regular expression it cannot read, is its 400.
+// empty answer, not an error. A symbol-regex pattern under MinSymbolRegex
+// characters, which Schwab refuses with 400, is refused before it is sent;
+// what Schwab answers to a regular expression it cannot read is not
+// recorded.
 func (c *Client) SearchInstruments(ctx context.Context, by InstrumentSearch, pattern string) (InstrumentAnswer, error) {
 	switch {
 	case !slices.Contains(instrumentSearches, by):

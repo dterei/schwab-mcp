@@ -109,6 +109,9 @@ func TestInstrumentsRefused(t *testing.T) {
 		{instrumentsPath("A", "symbol-regex"), "symbol", "Symbol length should be atleast : 3"},
 		{instrumentsPath("AA.", "symbol-regex"), "symbol", "Symbol length should be atleast : 4"},
 		{instrumentsPath("AAPL(", "symbol-regex"), "symbol", "a guess: Schwab's answer to a pattern that is no regular expression is not recorded"},
+		{instrumentsPath("AAPL)|(SPY", "symbol-regex"), "symbol", "a guess: Schwab's answer to a pattern that is no regular expression is not recorded"},
+		{instrumentsPath("X)|(.*", "desc-regex"), "symbol", "a guess: Schwab's answer to a pattern that is no regular expression is not recorded"},
+		{instrumentsPath("X)|(.*", "search"), "symbol", "a guess: Schwab's answer to a pattern that is no regular expression is not recorded"},
 	} {
 		rec := get(tc.path)
 		var e struct {

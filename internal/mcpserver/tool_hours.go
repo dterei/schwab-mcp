@@ -243,7 +243,8 @@ type fetchedDay struct {
 
 // getMarketHours answers get_market_hours: one request of Schwab's for
 // each date of the page, in order, as many as the page's limit and the
-// call's time allow, and as many of them as fit the page's bytes.
+// call's time allow, until a date does not fit the page's bytes, which the
+// next page asks for again.
 func getMarketHours(ctx context.Context, c *call, in getMarketHoursIn) (getMarketHoursOut, error) {
 	args, err := c.hoursArgsOf(in)
 	if err != nil {
@@ -292,22 +293,20 @@ func getMarketHours(ctx context.Context, c *call, in getMarketHoursIn) (getMarke
 		}
 		fd.size = len(b)
 		days = append(days, fd)
+		// Each date costs a request, so the page stops asking once a date
+		// would not fit its bytes: at most one date asked is not shown.
+		fit, err := c.hoursFit(out, days, args.Markets)
+		if err != nil {
+			return getMarketHoursOut{}, err
+		}
+		if fit < len(days) {
+			break
+		}
 	}
-	// The warnings name only the page's dates: those of every date asked
-	// measure the page, and then those of the dates it holds are its own.
-	base := len(c.warnings)
-	c.warnHours(days, args.Markets)
-	out.AsOf, out.Warnings = instantOf(c.now), slices.Clone(c.warnings)
-	fixed, err := encode(out)
+	n, err := c.hoursFit(out, days, args.Markets)
 	if err != nil {
 		return getMarketHoursOut{}, err
 	}
-	sizes := make([]int, len(days))
-	for i, d := range days {
-		sizes[i] = d.size
-	}
-	n := c.pageRows(len(fixed), sizes, len(sizes))
-	c.warnings = c.warnings[:base]
 	c.warnHours(days[:n], args.Markets)
 	for _, d := range days[:n] {
 		out.Days = append(out.Days, d.row)
@@ -320,6 +319,26 @@ func getMarketHours(ctx context.Context, c *call, in getMarketHoursIn) (getMarke
 		}
 	}
 	return out, nil
+}
+
+// hoursFit returns how many of days, in order, fit a page's bytes beside
+// out's envelope. The warnings name only the page's dates: those of every
+// date given measure the page, and are then taken back, so the caller adds
+// those of the dates it holds.
+func (c *call) hoursFit(out getMarketHoursOut, days []fetchedDay, markets []string) (int, error) {
+	base := len(c.warnings)
+	defer func() { c.warnings = c.warnings[:base] }()
+	c.warnHours(days, markets)
+	out.AsOf, out.Warnings = instantOf(c.now), slices.Clone(c.warnings)
+	fixed, err := encode(out)
+	if err != nil {
+		return 0, err
+	}
+	sizes := make([]int, len(days))
+	for i, d := range days {
+		sizes[i] = d.size
+	}
+	return c.pageRows(len(fixed), sizes, len(sizes)), nil
 }
 
 // hoursError returns err, the failure of a request of market hours, as

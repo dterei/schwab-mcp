@@ -153,6 +153,7 @@ func TestInstrumentSearchRefuses(t *testing.T) {
 		`{"query":"AAPL,ACCT29470135"}`, `{"query":"ACCT 2947 0135"}`, `{"query":"AAPL  261218C29470135"}`,
 		`{"query":"29470135","by":"description"}`, `{"query":"ACCT 2947-0135","by":"description_regex"}`,
 		`{"query":"X2947013.*","by":"symbol_regex"}`, `{"query":"2947013","by":"symbol_or_description"}`,
+		`{"query":"ACCT 294-7013","by":"description_regex"}`, `{"query":"X2947 013","by":"symbol_or_description"}`,
 		`{"query":"294701354","by":"cusip"}`, `{"query":"029470135","by":"cusip"}`, `{"query":"037833101","by":"cusip"}`,
 		`{"query":"03783310","by":"cusip"}`, `{"query":"AAPL","fundamentals":true,"by":"symbol_regex"}`,
 		`{"query":"AAPL","asset_types":["EQUITY"]}`, `{"query":"037833100","by":"cusip","asset_types":["EQUITY"]}`,
@@ -295,16 +296,53 @@ func TestInstrumentsNotEnabled(t *testing.T) {
 	}
 }
 
+// A future's contract as search_instruments shows it, /ESZ26:XCME, can be
+// passed back: get_quotes and get_price_history ask Schwab for /ESZ26, as
+// quotes take a contract, and search_instruments for the symbol as shown.
+// Only a future's symbol takes an exchange, and only one of 4 characters.
+func TestFutureSymbolRoundTrips(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if _, order := rowsOf(e.call("search_instruments", `{"query":"/ES"}`)); !slices.Equal(order, []string{"/ESZ26:XCME"}) {
+		t.Fatalf("a future's root found %q", order)
+	}
+	r := e.call("get_quotes", `{"symbols":["/esz26:xcme"]}`)
+	if qs, order := quotesOf(r); r.isError || !slices.Equal(order, []string{"/ESZ26"}) || qs["/ESZ26"]["asked"] != nil {
+		t.Errorf("get_quotes of the contract shown: %s", r.text)
+	}
+	if last := e.fake.Requests()[len(e.fake.Requests())-1]; last.Route != schwabtest.QuotesRoute || !strings.HasSuffix(last.Query, "symbols=%2FESZ26") {
+		t.Errorf("get_quotes asked %s?%s", last.Route, last.Query)
+	}
+	if r := e.call("get_price_history", `{"symbol":"/ESZ26:XCME"}`); r.code() == "bad_argument" {
+		t.Errorf("get_price_history of the contract shown: %s", r.text)
+	}
+	if last := e.fake.Requests()[len(e.fake.Requests())-1]; last.Route != schwabtest.PriceHistoryRoute || !strings.Contains(last.Query, "symbol=%2FESZ26&") &&
+		!strings.HasSuffix(last.Query, "symbol=%2FESZ26") {
+		t.Errorf("get_price_history asked %s?%s", last.Route, last.Query)
+	}
+	r = e.call("search_instruments", `{"query":"/ESZ26:XCME"}`)
+	if rows, order := rowsOf(r); r.isError || !slices.Equal(order, []string{"/ESZ26:XCME"}) || rows["/ESZ26:XCME"]["asked"] != nil {
+		t.Errorf("search_instruments of the contract shown: %s", r.text)
+	}
+	for _, args := range []string{`{"symbols":["AAPL:XNAS"]}`, `{"symbols":["/ESZ26:XCM"]}`, `{"symbols":["/ESZ26:XCME:XCME"]}`, `{"symbols":["/:XCME"]}`} {
+		if r := e.call("get_quotes", args); r.code() != "bad_argument" {
+			t.Errorf("%s: %s", args, r.text)
+		}
+	}
+}
+
 // leakInstruments are instruments whose texts hold account numbers, as a
 // planting: a name and an exchange; a symbol of digits and an OCC symbol
-// whose strike is one, both null; and a CUSIP that holds one and its check
-// digit, which only the numbers the server knows can tell, since no mask
-// reads a CUSIP.
+// whose strike is one, both null; a symbol of digits that no account the
+// server knows has, which only the pattern nulls; and a CUSIP that holds
+// one and its check digit, which only the numbers the server knows can
+// tell, since no mask reads a CUSIP.
 func leakInstruments() []string {
 	return []string{
 		`{"cusip":"294701354","symbol":"LEAK","description":"LEAK HOLDINGS ` + options + `","exchange":"EXCH ` + individual + `",` +
 			`"assetType":"EQUITY"}`,
 		`{"symbol":"LEAK` + individual + `","description":"LEAK NOTE","exchange":"NYSE","assetType":"EQUITY"}`,
+		`{"symbol":"LEAK` + unknownShort + `","description":"LEAK BILL","exchange":"NYSE","assetType":"EQUITY"}`,
 		`{"cusip":"9` + options + `","symbol":"LEAK  261218C` + options + `","description":"LEAK 12/18/2026 61803.398 C",` +
 			`"exchange":"OPR","assetType":"OPTION"}`,
 	}
@@ -340,25 +378,27 @@ var instrumentLeakCalls = []leakCall{
 	{tool: "search_instruments", args: `{"query":"` + individual + `","by":"description"}`},
 }
 
-// The planted instruments show no account number: the symbols and the
-// CUSIP that could hold one are null, the name and the exchange masked,
-// as a session's first call, before the server has read the numbers: a
-// search by a pattern, and one by a symbol, with fundamentals and without.
+// The planted instruments show no account number, not even one the server
+// does not know: the symbols and the CUSIP that could hold one are null,
+// the name and the exchange masked, as a session's first call, before the
+// server has read the numbers: a search by a pattern, and one by a symbol,
+// with fundamentals and without.
 func TestInstrumentsHoldNoAccountNumber(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, withFake(func(f *schwabtest.Server) { f.SetInstruments(leakInstruments()...) }))
 	r := e.call("search_instruments", `{"query":"LEAK.*","by":"symbol_or_description"}`)
-	if r.isError || strings.Contains(r.text, individual) || strings.Contains(r.text, options) || r.value["total"] != 3.0 {
+	if r.isError || strings.Contains(r.text, individual) || strings.Contains(r.text, options) || strings.Contains(r.text, unknownShort) ||
+		r.value["total"] != 4.0 {
 		t.Fatalf("an account number in %s", r.text)
 	}
 	rows, order := rowsOf(r)
-	if !slices.Equal(order, []string{"-", "-", "LEAK"}) || rows["LEAK"]["cusip"] != nil || rows["LEAK"]["description"] != "LEAK HOLDINGS ...398" {
+	if !slices.Equal(order, []string{"-", "-", "-", "LEAK"}) || rows["LEAK"]["cusip"] != nil || rows["LEAK"]["description"] != "LEAK HOLDINGS ...398" {
 		t.Errorf("rows %q: %s", order, r.text)
 	}
 	for _, args := range []string{`{"query":"LEAK"}`, `{"query":"LEAK","fundamentals":true,"detail":"full"}`} {
 		e := newEnv(t, withFake(func(f *schwabtest.Server) { f.SetInstruments(leakInstruments()...) }))
 		r := e.call("search_instruments", args)
-		if r.isError || strings.Contains(r.text, individual) || strings.Contains(r.text, options) {
+		if r.isError || strings.Contains(r.text, individual) || strings.Contains(r.text, options) || strings.Contains(r.text, unknownShort) {
 			t.Fatalf("%s: an account number in %s", args, r.text)
 		}
 		rows, order := rowsOf(r)

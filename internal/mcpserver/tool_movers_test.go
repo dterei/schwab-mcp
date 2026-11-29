@@ -129,7 +129,7 @@ var moverCases = []toolCase{
 				t.Fatalf("options: %s", r.text)
 			}
 			o, _ := movers["SPXW  251209C06855000"]["option"].(map[string]any)
-			if o == nil || o["underlying"] != "SPXW" || o["put_call"] != "CALL" || o["strike"] != 6855.0 || o["expiration"] != "2025-12-09" {
+			if o == nil || o["root"] != "SPXW" || o["underlying"] != nil || o["put_call"] != "CALL" || o["strike"] != 6855.0 || o["expiration"] != "2025-12-09" {
 				t.Errorf("the option: %v", o)
 			}
 		},
@@ -203,12 +203,14 @@ func TestMoverFigures(t *testing.T) {
 }
 
 // leakMovers are movers that hold account numbers where Schwab's text
-// could: in a description, in a symbol, which is null, and in an OCC
-// symbol's strike, which only the numbers the server knows can tell.
+// could: in a description; in a symbol, which is null, as is one that no
+// account the server knows has, which only the pattern nulls; and in an
+// OCC symbol's strike, which only the numbers the server knows can tell.
 func leakMovers() []string {
 	return []string{
 		moverJSON("LEAK", "LEAK HOLDINGS "+options, 100, 5, 0.5, 50, 200, 10, 0.1111),
 		moverJSON("LEAK"+individual, "LEAK NOTE", 60, 5, 0.5, 30, 200, 10, 0.1111),
+		moverJSON("LEAK"+unknownShort, "LEAK BILL", 50, 5, 0.5, 25, 200, 10, 0.1111),
 		moverJSON("LEAK  261218C"+options, "LEAK   Dec 18 2026 61803.398 Call", 40, 5, 0.5, 20, 200, 10, 0.1111),
 	}
 }
@@ -236,11 +238,11 @@ func TestMoversHoldNoAccountNumber(t *testing.T) {
 		f.SetMovers("OPTION_ALL", `{"screeners":[`+strings.Join(leakMovers(), ",")+`]}`)
 	}))
 	r := e.call("get_movers", `{"index":"OPTION_ALL"}`)
-	if r.isError || strings.Contains(r.text, individual) || strings.Contains(r.text, options) {
+	if r.isError || strings.Contains(r.text, individual) || strings.Contains(r.text, options) || strings.Contains(r.text, unknownShort) {
 		t.Fatalf("an account number in %s", r.text)
 	}
 	movers, order := moversOf(r)
-	if !slices.Equal(order, []string{"LEAK", "-", "-"}) || movers["LEAK"]["description"] != "LEAK HOLDINGS ...398" || movers["-"]["option"] != nil {
+	if !slices.Equal(order, []string{"LEAK", "-", "-", "-"}) || movers["LEAK"]["description"] != "LEAK HOLDINGS ...398" || movers["-"]["option"] != nil {
 		t.Errorf("movers %q: %s", order, r.text)
 	}
 }

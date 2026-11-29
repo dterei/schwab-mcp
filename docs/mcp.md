@@ -270,12 +270,13 @@ comma-separated, checked as `get_quotes` checks them, and pages as it
 does: each page asks Schwab for its own symbols, in the order asked, and
 lists those Schwab does not know in `invalid`; a future's root, such as
 `/ES`, is answered by a contract, `/ESZ26:XCME`, and `asked` names the
-root. Only this way takes `fundamentals`, which asks Schwab's fundamental
-projection: a stock's or a fund's figures as of a recent close, not live,
-P/E on trailing earnings, and P/B, P/S and P/CF at an older price; a
-fund's company figures are the fund's as a whole, as the warning
-`fund_figures` says; `fundamentals` is null where Schwab sends no block.
-Schwab sends 0 for a figure it has none of, which is null, but for a
+root; `get_quotes` and `get_price_history` take the contract so, and ask
+Schwab for `/ESZ26`, as quotes take it. Only this way takes
+`fundamentals`, which asks Schwab's fundamental projection: a stock's or
+a fund's figures as of a recent close, not live, P/E on trailing
+earnings, and P/B, P/S and P/CF at an older price; a fund's company
+figures are the fund's as a whole, as the warning `fund_figures` says;
+`fundamentals` is null where Schwab sends no block. Schwab sends 0 for a figure it has none of, which is null, but for a
 stock without dividends, whose dividend amounts and yield are 0;
 `div_amount` is the last payment times the payments a year, and the next
 dividend's dates are Schwab's estimates. By `symbol_regex`,
@@ -305,9 +306,9 @@ call's time runs short first, `complete` is false and the warning
 `partial` says so. The next page asks again from the date after the
 page's last, so each page is as of its own call. `markets` takes
 `equity`, `option`, `bond`, `future` and `forex`, equity and option
-unless asked; `from` and `to` take New York dates, today unless asked,
-from 7 days before today to a year after it, at most 31 of them, as
-Schwab serves; Schwab counts the window from its own date, which need
+unless asked; `from` takes a New York date, today unless asked, and `to`
+the last, included, `from` unless asked; both from 7 days before today
+to a year after it, at most 31 dates, as Schwab serves; Schwab counts the window from its own date, which need
 not be New York's near midnight, and refuses a date outside it, which is
 `bad_argument`. On a date with a session, equity has `EQ` and option
 `EQO`, stock and ETF options, and `IND`, index options, each with the
@@ -344,10 +345,12 @@ the day, the same on every row as Schwab sends it, null when the rows
 disagree or Schwab sends 0, and `share_pct` each mover's percent of it,
 null when Schwab's share is not that. A mover of an option index has its
 contract, read from its OCC symbol, in `option`, since masking can cut
-the dates and strike that Schwab's description spells out. A symbol that
-could hold an account number is null, and so is an option's whose strike
-is one that the server knows from Schwab or the local history, which it
-reads first, even on a session's first call.
+the dates and strike that Schwab's description spells out. Its `root` is
+the OCC root, not the underlying: an index option's chain is asked of
+the index, `$SPX` for SPXW. A symbol that could hold an account number
+is null, and so is an option's whose strike is one that the server knows
+from Schwab or the local history, which it reads first, even on a
+session's first call.
 
 ## Arguments and answers
 

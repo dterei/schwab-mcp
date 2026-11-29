@@ -289,7 +289,7 @@ type instrumentEntry struct {
 
 // instrumentsBySymbol answers a search by symbols, as get_quotes pages.
 func (c *call) instrumentsBySymbol(ctx context.Context, in searchInstrumentsIn, full bool, out *searchInstrumentsOut) error {
-	symbols, err := c.symbolsOf(ctx, strings.Split(in.Query, ","), "query", schwab.MaxInstrumentSymbols)
+	symbols, err := c.symbolsOf(ctx, strings.Split(in.Query, ","), "query", schwab.MaxInstrumentSymbols, true)
 	if err != nil {
 		return err
 	}
@@ -455,7 +455,11 @@ func (c *call) instrumentsByPattern(ctx context.Context, in searchInstrumentsIn,
 		entry instrumentEntry
 	}
 	var rows []sorted
+	seen := map[instrumentKey]bool{}
 	for _, m := range a.Instruments {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if isZeroInstrument(m) || len(types) > 0 && !slices.Contains(types, asciiUpper(string(m.AssetType))) {
 			continue
 		}
@@ -464,9 +468,10 @@ func (c *call) instrumentsByPattern(ctx context.Context, in searchInstrumentsIn,
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(rows, func(r sorted) bool { return r.key == key }) {
+		if seen[key] {
 			continue // the same row, as the answer shows it, sent twice
 		}
+		seen[key] = true
 		e, err := entryOf(row, m.Problems)
 		if err != nil {
 			return err
@@ -557,7 +562,8 @@ func (c *call) patternOf(ctx context.Context, q, by string) (string, error) {
 		return "", c.failf(codeBadArgument, "query, by %s, takes 1 to %d characters of printable ASCII.", Ident(by), instrumentPatternMax)
 	case by == bySymbolRegex && len(p) < schwab.MinSymbolRegex:
 		return "", c.failf(codeBadArgument, "query, by symbol_regex, takes %d characters or more, as Schwab does; AAPL.* "+
-			"finds AAPL and its options.", schwab.MinSymbolRegex)
+			"finds AAPL and every symbol that starts with it, mostly structured notes; get_option_chain lists options.",
+			schwab.MinSymbolRegex)
 	case mask.Text(p) != p:
 		return "", c.failf(codeBadArgument, "query holds 8 or more digits, in a row or in groups, as an account number does.")
 	}
@@ -568,16 +574,18 @@ func (c *call) patternOf(ctx context.Context, q, by string) (string, error) {
 }
 
 // refuseKnown returns the error for s, an argument, when it holds a number
-// that the server knows, anywhere in a run of digits, reading the numbers
-// of Schwab and the store first when s holds digits enough for one.
+// that the server knows: where mask.Known masks one, its digits whole or in
+// groups that mask.Text would join, or anywhere in a run of digits; reading
+// the numbers of Schwab and the store first when s holds digits enough for
+// one, in a run or in groups.
 func (c *call) refuseKnown(ctx context.Context, s string) error {
-	if !hasDigitRun(s, knownDigits) {
+	if !hasDigits(s, knownDigits) {
 		return nil
 	}
 	if _, err := c.accounts.load(ctx, c); err != nil {
 		return err
 	}
-	if c.holdsKnown(s) {
+	if c.mask.known.Contains(s) || c.holdsKnown(s) {
 		return c.failf(codeBadArgument, "query holds an account number.")
 	}
 	return nil
@@ -586,19 +594,14 @@ func (c *call) refuseKnown(ctx context.Context, s string) error {
 // knownDigits is the fewest digits of a number that mask.Known holds.
 const knownDigits = 6
 
-// hasDigitRun reports whether s holds a run of n or more digits.
-func hasDigitRun(s string, n int) bool {
-	run := 0
-	for i := range len(s) {
+// hasDigits reports whether s holds n or more digits, in a run or not.
+func hasDigits(s string, n int) bool {
+	for i := 0; i < len(s) && n > 0; i++ {
 		if s[i] >= '0' && s[i] <= '9' {
-			if run++; run >= n {
-				return true
-			}
-		} else {
-			run = 0
+			n--
 		}
 	}
-	return false
+	return n <= 0
 }
 
 // holdsKnown reports whether s holds a number that the server knows
@@ -901,7 +904,7 @@ func (c *call) warnNoInstruments(by string, filtered bool) {
 			"name's case, so .*Apple.* finds the names that hold Apple.", also)
 	case bySymbolRegex:
 		c.warn("no_instruments", "Schwab found no instrument whose whole symbol matches the pattern%s: AAPL finds AAPL "+
-			"alone, AAPL.* its options too, and an index takes a $, as $SPX.", also)
+			"alone, AAPL.* every symbol that starts with it, and an index takes a $, as $SPX.", also)
 	default:
 		c.warn("no_instruments", "Schwab found no instrument whose whole symbol or name matches the pattern%s.", also)
 	}

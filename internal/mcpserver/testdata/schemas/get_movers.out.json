@@ -129,7 +129,7 @@
               "object"
             ],
             "properties": {
-              "underlying": {
+              "root": {
                 "type": [
                   "null",
                   "string"
@@ -155,7 +155,7 @@
               }
             },
             "required": [
-              "underlying",
+              "root",
               "put_call",
               "strike",
               "expiration"

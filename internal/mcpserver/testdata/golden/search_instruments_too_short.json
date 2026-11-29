@@ -1,1 +1,1 @@
-[bad_argument] query, by symbol_regex, takes 4 characters or more, as Schwab does; AAPL.* finds AAPL and its options.
+[bad_argument] query, by symbol_regex, takes 4 characters or more, as Schwab does; AAPL.* finds AAPL and every symbol that starts with it, mostly structured notes; get_option_chain lists options.
