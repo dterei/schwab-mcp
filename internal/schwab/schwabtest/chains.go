@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -217,16 +218,20 @@ func expirationEntries(body []byte) ([][]byte, error) {
 
 // expirationChainAnswer answers GET /marketdata/v1/expirationchain: the
 // expirations that SetExpirationChain or LoadFixtures set for the symbol,
-// each as given but for its daysToExpiration, counted from the fake's New
-// York date, from which date on they are sent; and, for any other symbol,
-// as Schwab is reported to answer one without options or that it does not
-// know, an empty list and a null status. It needs the lock.
+// or else the dates of the chain that SetChains set for it, each as given
+// but for its daysToExpiration, counted from the fake's New York date,
+// from which date on they are sent; and, for any other symbol, as Schwab
+// is reported to answer one without options or that it does not know, an
+// empty list and a null status. It needs the lock.
 func (s *Server) expirationChainAnswer(q url.Values) answer {
 	symbol := q.Get("symbol")
 	if symbol == "" {
 		return s.badRequest("symbol", "Schwab's answer to a request of an expiration chain without a symbol is not recorded")
 	}
 	body, ok := s.expirations[symbol]
+	if c, has := s.chains[symbol]; !ok && has {
+		body, ok = c.expirationChain(), true
+	}
 	if !ok {
 		return s.built(http.StatusOK, []byte(`{"expirationList":[],"status":null}`))
 	}
@@ -255,6 +260,58 @@ func (s *Server) expirationChainAnswer(q url.Values) answer {
 		}
 	}
 	return s.built(http.StatusOK, append(out, b[next:]...))
+}
+
+// expirationChain returns the expiration chain of c's dates, soonest
+// first, as Schwab would send it: of each date, the expirationType and
+// settlementType of its first contract, its contracts' optionRoots, each
+// once, comma-separated, and standard unless every contract is
+// nonStandard; daysToExpiration 0, which the answer counts again.
+func (c *chain) expirationChain() string {
+	type exp struct {
+		Date       nytime.Date `json:"expirationDate"`
+		Days       int         `json:"daysToExpiration"`
+		Type       string      `json:"expirationType"`
+		Settlement string      `json:"settlementType"`
+		Roots      string      `json:"optionRoots"`
+		Standard   bool        `json:"standard"`
+	}
+	byDate := map[nytime.Date]*exp{}
+	roots := map[nytime.Date][]string{}
+	for _, side := range c.sides {
+		for _, e := range side {
+			for _, st := range e.strikes {
+				for _, k := range st.contracts {
+					var probe struct {
+						ExpirationType string `json:"expirationType"`
+						SettlementType string `json:"settlementType"`
+						OptionRoot     string `json:"optionRoot"`
+					}
+					_ = json.Unmarshal(k.json, &probe) // a value of another kind reads as ""
+					x := byDate[e.date]
+					if x == nil {
+						x = &exp{Date: e.date, Type: probe.ExpirationType, Settlement: probe.SettlementType}
+						byDate[e.date] = x
+					}
+					x.Standard = x.Standard || !k.nonStandard
+					if probe.OptionRoot != "" && !slices.Contains(roots[e.date], probe.OptionRoot) {
+						roots[e.date] = append(roots[e.date], probe.OptionRoot)
+					}
+				}
+			}
+		}
+	}
+	list := []*exp{}
+	for _, d := range slices.Sorted(maps.Keys(byDate)) {
+		x := byDate[d]
+		x.Roots = strings.Join(roots[d], ",")
+		list = append(list, x)
+	}
+	b, err := json.Marshal(map[string]any{"expirationList": list, "status": nil})
+	if err != nil {
+		panic("schwabtest: encoding an expiration chain: " + err.Error())
+	}
+	return string(b)
 }
 
 // daysBetween returns the calendar days from one date to another.
@@ -331,6 +388,8 @@ func (s *Server) chainFilterOf(q url.Values) (chainFilter, *answer) {
 		f.itm = true
 	case v == "OTM":
 		f.otm = true
+	case v == "NTM":
+		return bad("range", "the fake does not serve NTM, which Schwab answers with a window near the money whose width is not known")
 	}
 	switch v, ok := one("expMonth", chainMonths); {
 	case !ok:
@@ -396,12 +455,17 @@ func (s *Server) chainFilterOf(q url.Values) (chainFilter, *answer) {
 // chain's underlyingPrice and the rest at or above it, without taking more
 // on one side where the other runs short, every strike for a negative
 // count and none for 0; or, without a strikeCount, strike's alone;
-// range's ITM or OTM contracts, the others changing nothing; optionType's
+// range's ITM or OTM contracts, SAK, SBK, SNK and ALL changing nothing,
+// and NTM, whose rule is not known, refused with a 400; optionType's
 // standard or other contracts; the underlying's quote with
 // includeUnderlyingQuote=true, and null without; and numberOfContracts
-// counted again. An expiration that keeps no contract is left out. A
-// symbol that the world has a quote of but no chain, such as a mutual
-// fund's, gets a chain without contracts; any other gets Schwab's 400.
+// counted again. An expiration that keeps no contract is left out, and a
+// chain that keeps none sends underlyingPrice, interestRate, volatility,
+// daysToExpiration and dividendYield as 0.0, as Schwab's one empty chain
+// seen did. A symbol that the world has a quote of but no chain gets a
+// chain without contracts, if it is a stock's, a fund's or an index's,
+// such as a mutual fund's, and Schwab's 400 otherwise, as a future's, a
+// currency pair's or an option's does; any other symbol gets Schwab's 400.
 // Every other member of the chain is sent as given. It needs the lock.
 func (s *Server) chainsAnswer(q url.Values) answer {
 	symbol := q.Get("symbol")
@@ -418,7 +482,10 @@ func (s *Server) chainsAnswer(q url.Values) answer {
 		if qt == nil || qt.symbol != symbol {
 			return s.badRequest("symbol", "Bad Request: Schwab does not know the symbol")
 		}
-		return s.built(http.StatusOK, emptyChain(qt))
+		if !slices.Contains([]string{"", "EQUITY", "MUTUAL_FUND", "INDEX"}, qt.assetType) {
+			return s.badRequest("symbol", "Bad Request: Schwab lists no chain of a "+qt.assetType)
+		}
+		return s.built(http.StatusOK, emptyChain(qt, f.underlying))
 	}
 	today := nytime.DateOf(s.now())
 	var maps [2][]byte
@@ -471,6 +538,8 @@ func (s *Server) chainsAnswer(q url.Values) answer {
 			v = []byte(strconv.Itoa(count))
 		case keyIs(m, "underlying") && !f.underlying:
 			v = []byte("null")
+		case count == 0 && slices.ContainsFunc(emptyChainZeros, func(k string) bool { return keyIs(m, k) }):
+			v = []byte("0.0")
 		default:
 			continue
 		}
@@ -519,14 +588,90 @@ func sortSearch(sorted []float64, p float64) int {
 	return i
 }
 
+// emptyChainZeros are the members that Schwab's one empty chain seen, of
+// SPY for a window without an expiration, sent as 0.0.
+var emptyChainZeros = []string{"underlyingPrice", "interestRate", "volatility", "daysToExpiration", "dividendYield"}
+
 // emptyChain returns the chain without contracts that Schwab sends for a
-// symbol it knows without options, such as SWPPX: its zeros, and its
-// asset type as qt, the world's quote of it, has it.
-func emptyChain(qt *quote) []byte {
+// symbol it knows without options, such as SWPPX: its zeros, its asset
+// type as qt, the world's quote of it, has it, and, with underlying, the
+// underlying's quote made from qt.
+func emptyChain(qt *quote, underlying bool) []byte {
 	key, _ := json.Marshal(qt.symbol)
 	assetType, _ := json.Marshal(cmp.Or(qt.assetType, "EQUITY"))
-	return fmt.Appendf(nil, `{"symbol":%s,"status":"SUCCESS","underlying":null,"strategy":"SINGLE","interval":0.0,`+
+	u := []byte("null")
+	if underlying {
+		u = chainUnderlying(qt)
+	}
+	return fmt.Appendf(nil, `{"symbol":%s,"status":"SUCCESS","underlying":%s,"strategy":"SINGLE","interval":0.0,`+
 		`"isDelayed":false,"isIndex":%t,"interestRate":0.0,"underlyingPrice":0.0,"volatility":0.0,"daysToExpiration":0.0,`+
 		`"dividendYield":0.0,"numberOfContracts":0,"assetMainType":%s,"assetSubType":"","isChainTruncated":false,`+
-		`"callExpDateMap":{},"putExpDateMap":{}}`, key, strings.HasPrefix(qt.symbol, "$"), assetType)
+		`"callExpDateMap":{},"putExpDateMap":{}}`, key, u, strings.HasPrefix(qt.symbol, "$"), assetType)
+}
+
+// chainUnderlying returns a chain's underlying, its 23 keys, made from qt,
+// the world's quote of it: each figure from the quote's figure of its
+// meaning, and 0 where the quote has none, since Schwab sends every key.
+func chainUnderlying(qt *quote) []byte {
+	var q struct {
+		Realtime  bool                       `json:"realtime"`
+		Quote     map[string]json.RawMessage `json:"quote"`
+		Reference map[string]json.RawMessage `json:"reference"`
+	}
+	_ = json.Unmarshal([]byte(qt.json), &q) // what is not of its kind reads as 0
+	figure := func(from map[string]json.RawMessage, key string) json.RawMessage {
+		if v, ok := from[key]; ok {
+			var f float64
+			if json.Unmarshal(v, &f) == nil {
+				return v
+			}
+		}
+		return json.RawMessage("0")
+	}
+	text := func(key string) string {
+		s, _ := jsonText(q.Reference[key])
+		return s
+	}
+	u := []struct {
+		key   string
+		value any
+	}{
+		{"symbol", qt.symbol},
+		{"description", text("description")},
+		{"change", figure(q.Quote, "netChange")},
+		{"percentChange", figure(q.Quote, "netPercentChange")},
+		{"close", figure(q.Quote, "closePrice")},
+		{"quoteTime", figure(q.Quote, "quoteTime")},
+		{"tradeTime", figure(q.Quote, "tradeTime")},
+		{"bid", figure(q.Quote, "bidPrice")},
+		{"ask", figure(q.Quote, "askPrice")},
+		{"last", figure(q.Quote, "lastPrice")},
+		{"mark", figure(q.Quote, "mark")},
+		{"markChange", figure(q.Quote, "markChange")},
+		{"markPercentChange", figure(q.Quote, "markPercentChange")},
+		{"bidSize", figure(q.Quote, "bidSize")},
+		{"askSize", figure(q.Quote, "askSize")},
+		{"highPrice", figure(q.Quote, "highPrice")},
+		{"lowPrice", figure(q.Quote, "lowPrice")},
+		{"openPrice", figure(q.Quote, "openPrice")},
+		{"totalVolume", figure(q.Quote, "totalVolume")},
+		{"exchangeName", text("exchangeName")},
+		{"fiftyTwoWeekHigh", figure(q.Quote, "52WeekHigh")},
+		{"fiftyTwoWeekLow", figure(q.Quote, "52WeekLow")},
+		{"delayed", !q.Realtime},
+	}
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, m := range u {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		k, _ := json.Marshal(m.key)
+		v, _ := json.Marshal(m.value)
+		b.Write(k)
+		b.WriteByte(':')
+		b.Write(v)
+	}
+	b.WriteByte('}')
+	return b.Bytes()
 }

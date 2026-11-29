@@ -4,7 +4,7 @@
   "warnings": [
     {
       "code": "no_contracts",
-      "message": "Schwab sent no contract of SWPPX from 2026-11-13 to 2026-12-13: it lists no options on the symbol, or none expire in these days; get_option_expirations lists the dates."
+      "message": "Schwab sent no contract of SWPPX from 2026-11-13 to 2026-12-13: it lists no options on the symbol, or none that expire in these days; get_option_expirations lists the dates."
     }
   ],
   "next_cursor": null,

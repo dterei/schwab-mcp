@@ -48,7 +48,9 @@ Every file here today is made by hand; none is a recording.
   expiration chain as of the close of 2026-11-13, modeled on the captures
   of z-Wind/schwab_api, dshipe/maximum-pain-public, jwplatta/schwab_rb,
   camfruss/noopt and evargas963/Ed-s-Console-App. `chains.json` holds the
-  calls and puts of four expirations, keyed by expiration and strike with
+  calls and puts of the six expirations to 2026-12-18 that
+  `expirationchain.json` lists, and none later, so a window past that day
+  finds no contracts in the fake; keyed by expiration and strike with
   a list of one contract under each strike, as Schwab sends them, and the
   underlying's quote; one contract on its last day has no volatility, one
   new strike never traded, and one listed contract was never quoted, with

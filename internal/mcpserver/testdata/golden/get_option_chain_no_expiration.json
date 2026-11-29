@@ -1,0 +1,23 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "no_contracts",
+      "message": "Schwab sent no contract of AAPL from 2026-11-14 to 2026-11-19: it lists no options on the symbol, or none that expire in these days; get_option_expirations lists the dates."
+    }
+  ],
+  "next_cursor": null,
+  "complete": true,
+  "cut": [],
+  "symbol": "AAPL",
+  "underlying_price": null,
+  "is_index": false,
+  "delayed": false,
+  "from": "2026-11-14",
+  "to": "2026-11-19",
+  "contract_type": "all",
+  "strike_count": 10,
+  "strike": null,
+  "expirations": []
+}

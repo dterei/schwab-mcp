@@ -2,8 +2,10 @@ package mcpserver
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -149,6 +151,8 @@ var chainCases = []toolCase{
 			"2026-11-13 AAPL 225CP,230CP,235CP,240CP,245CP",
 			"2026-11-20 AAPL 220CP,225CP,230CP,235CP,240CP,245CP,250CP",
 			"2026-11-27 AAPL 225CP,230CP,235CP,240CP,245CP",
+			"2026-12-04 AAPL 225CP,230CP,235CP,240CP,245CP",
+			"2026-12-11 AAPL 225CP,230CP,235CP,240CP,245CP",
 		}
 		if got := groupsOf(r); !slices.Equal(got, want) || r.value["detail"] != nil || len(r.warnings()) != 0 {
 			t.Errorf("groups %q, want %q: %s", got, want, r.text)
@@ -178,6 +182,28 @@ var chainCases = []toolCase{
 			}
 		},
 	},
+	{tool: "get_option_chain", name: "unlisted_strike", args: `{"symbol":"AAPL","strike":272}`, check: func(t *testing.T, _ *env, r result) {
+		// Schwab's chain without contracts has an underlying price of 0,
+		// whatever the reason: the strike's is named first.
+		if len(groupsOf(r)) != 0 || !slices.Equal(r.warnings(), []string{"no_contracts"}) || r.value["underlying_price"] != nil ||
+			!strings.Contains(r.text, "it lists no such strike") {
+			t.Errorf("a strike not listed: %s", r.text)
+		}
+	}},
+	{
+		tool: "get_option_chain", name: "no_expiration", args: `{"symbol":"AAPL","from":"2026-11-14","to":"2026-11-19"}`,
+		check: func(t *testing.T, _ *env, r result) {
+			if len(groupsOf(r)) != 0 || !slices.Equal(r.warnings(), []string{"no_contracts"}) || r.value["underlying_price"] != nil ||
+				!strings.Contains(r.text, "none that expire in these days") {
+				t.Errorf("a window without an expiration: %s", r.text)
+			}
+		},
+	},
+	{tool: "get_option_chain", name: "future", args: `{"symbol":"/ESZ26"}`, check: func(t *testing.T, _ *env, r result) {
+		if !r.isError || !strings.HasPrefix(r.text, "[bad_argument] Schwab refused") {
+			t.Errorf("a future, whose chain Schwab refuses: %s", r.text)
+		}
+	}},
 	{tool: "get_option_chain", name: "bad_symbol", args: `{"symbol":"29470135"}`, check: func(t *testing.T, e *env, r result) {
 		if !r.isError || !strings.Contains(r.text, "[bad_argument]") || strings.Contains(r.text, "29470135") || asked(e, schwabtest.ChainsRoute) != 0 {
 			t.Errorf("an account number as a symbol: %s", r.text)
@@ -206,11 +232,15 @@ var chainCases = []toolCase{
 	}},
 	{tool: "get_option_expirations", name: "full", args: `{"symbol":"aapl","detail":"full"}`, check: func(t *testing.T, _ *env, r result) {
 		dates := expirationsOf(r)
-		if len(dates) != 14 || dates[0] != "2026-11-13" || dates[10] != "2027-06-17" || len(r.warnings()) != 0 {
+		if len(dates) != 15 || dates[0] != "2026-11-13" || dates[11] != "2027-06-17" || len(r.warnings()) != 0 {
 			t.Fatalf("AAPL's dates: %q", dates)
 		}
 		es, _ := r.value["expirations"].([]any)
-		june, _ := es[10].(map[string]any)
+		christmas, _ := es[6].(map[string]any)
+		if cd, _ := christmas["detail"].(map[string]any); christmas["date"] != "2026-12-24" || cd == nil || cd["weekday"] != "Thu" {
+			t.Errorf("the weekly of Christmas week: %v", christmas)
+		}
+		june, _ := es[11].(map[string]any)
 		d, _ := june["detail"].(map[string]any)
 		if june["kind"] != "monthly" || june["settlement"] != "PM" || june["standard"] != true || d == nil || d["weekday"] != "Thu" ||
 			d["type"] != "S" || fmt.Sprint(r.value["roots"]) != "[AAPL]" {
@@ -220,7 +250,7 @@ var chainCases = []toolCase{
 	{
 		tool: "get_option_expirations", name: "window", args: `{"symbol":"AAPL","from":"2026-12-01","to":"2027-03-31"}`,
 		check: func(t *testing.T, _ *env, r result) {
-			want := []string{"2026-12-04", "2026-12-11", "2026-12-18", "2026-12-31", "2027-01-15", "2027-02-19", "2027-03-19"}
+			want := []string{"2026-12-04", "2026-12-11", "2026-12-18", "2026-12-24", "2026-12-31", "2027-01-15", "2027-02-19", "2027-03-19"}
 			if got := expirationsOf(r); !slices.Equal(got, want) {
 				t.Errorf("dates %q, want %q", got, want)
 			}
@@ -297,7 +327,7 @@ func TestOptionChainPages(t *testing.T) {
 	for _, g := range groups {
 		dates = append(dates, strings.Fields(g)[0])
 	}
-	if want := []string{"2026-11-13", "2026-11-20", "2026-11-27", "2026-12-18"}; !slices.Equal(dates, want) || len(froms) < 2 {
+	if want := []string{"2026-11-13", "2026-11-20", "2026-11-27", "2026-12-04", "2026-12-11", "2026-12-18"}; !slices.Equal(dates, want) || len(froms) < 2 {
 		t.Errorf("the pages hold %q, asked from %q", dates, froms)
 	}
 	for i := 1; i < len(froms); i++ {
@@ -334,7 +364,7 @@ func TestOptionChainTooBig(t *testing.T) {
 			t.Fatal(r.text)
 		}
 	}
-	if want := []string{"2026-11-13", "2026-11-20", "2026-11-27", "2026-12-18"}; !slices.Equal(dates, want) {
+	if want := []string{"2026-11-13", "2026-11-20", "2026-11-27", "2026-12-04", "2026-12-11", "2026-12-18"}; !slices.Equal(dates, want) {
 		t.Errorf("the pages hold %q, want %q", dates, want)
 	}
 
@@ -426,6 +456,105 @@ func TestChainSymbolsHoldNoAccountNumber(t *testing.T) {
 	// The root that is an account number gives way to the OCC symbol's.
 	if got := groupsOf(r); !slices.Equal(got, []string{"2026-12-18 LEAK 50C,55C,29470.135C"}) {
 		t.Errorf("groups %q", got)
+	}
+}
+
+// An expiration chain's roots show none that could hold an account number,
+// as a session's first call, before the server knows the numbers: one
+// shaped as an OCC symbol, whose strike would pass as a symbol's, or of
+// digits in a run. A null or a number in the list is no expiration.
+func TestExpirationRootsHoldNoAccountNumber(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, withFake(func(f *schwabtest.Server) {
+		f.Override(schwabtest.ExpirationChainRoute, schwabtest.Answer(http.StatusOK, `{"expirationList":[{"expirationDate":"2026-12-18",`+
+			`"daysToExpiration":35,"expirationType":"S","settlementType":"P","optionRoots":"LEAK,LEAK  261218C`+individual+`,LEAK`+
+			individual+`","standard":true},null,5],"status":null}`, "Content-Type", "application/json"))
+	}))
+	r := e.call("get_option_expirations", `{"symbol":"LEAK","detail":"full"}`)
+	if r.isError || strings.Contains(r.text, individual) || fmt.Sprint(r.value["roots"]) != "[LEAK]" || !slices.Equal(expirationsOf(r), []string{"2026-12-18"}) {
+		t.Errorf("roots %v, dates %q: %s", r.value["roots"], expirationsOf(r), r.text)
+	}
+	if es, _ := r.value["expirations"].([]any); len(es) != 1 || !slices.Equal(r.warnings(), []string{"problems"}) {
+		t.Errorf("the expirations %v, warned %q", es, r.warnings())
+	}
+}
+
+// A chain of $SPX, whose SPX and SPXW share the third Friday, pages by
+// date and root: each group once, in order, and a page that ends between
+// a date's two roots asks Schwab again from that date.
+func TestOptionChainRoots(t *testing.T) {
+	t.Parallel()
+	contract := func(root, date, side string, strike int) string {
+		d := date[2:4] + date[5:7] + date[8:10]
+		symbol := fmt.Sprintf("%-6s%s%s%08d", root, d, side[:1], strike*1000)
+		return `{"putCall":"` + side + `","symbol":"` + symbol + `","description":"` + root + `","exchangeName":"OPR","bid":10.0,` +
+			`"ask":10.5,"last":10.2,"mark":10.25,"bidSize":5,"askSize":5,"bidAskSize":"5X5","lastSize":1,"highPrice":11.0,` +
+			`"lowPrice":9.0,"openPrice":9.5,"closePrice":9.8,"totalVolume":100,"tradeTimeInLong":1794604686917,` +
+			`"quoteTimeInLong":1794604799880,"netChange":0.4,"volatility":15.0,"delta":0.5,"gamma":0.001,"theta":-1.0,` +
+			`"vega":3.0,"rho":0.5,"openInterest":1000,"timeValue":10.2,"theoreticalOptionValue":10.1,"theoreticalVolatility":29.0,` +
+			`"optionDeliverablesList":[{"symbol":"$SPX","assetType":"INDEX","deliverableUnits":100.0,"currencyType":null}],` +
+			`"strikePrice":` + strconv.Itoa(strike) + `.0,"expirationDate":"` + date + `T21:00:00.000+00:00","daysToExpiration":0,` +
+			`"expirationType":"W","lastTradingDay":1797642000000,"multiplier":100.0,"settlementType":"P","deliverableNote":"",` +
+			`"percentChange":4.0,"markChange":0.45,"markPercentChange":4.6,"intrinsicValue":0.0,"extrinsicValue":10.2,` +
+			`"optionRoot":"` + root + `","exerciseType":"E","high52Week":50.0,"low52Week":1.0,"inTheMoney":false,"mini":false,` +
+			`"nonStandard":false,"pennyPilot":false}`
+	}
+	expiration := func(date string, days int, roots ...string) string {
+		var sides [2][]string
+		for i, side := range []string{"CALL", "PUT"} {
+			var strikes []string
+			for _, k := range []int{5990, 6000, 6010} {
+				var cs []string
+				for _, root := range roots {
+					cs = append(cs, contract(root, date, side, k))
+				}
+				strikes = append(strikes, fmt.Sprintf(`"%d.0":[%s]`, k, strings.Join(cs, ",")))
+			}
+			sides[i] = append(sides[i], fmt.Sprintf(`"%s:%d":{%s}`, date, days, strings.Join(strikes, ",")))
+		}
+		return sides[0][0] + "\x00" + sides[1][0]
+	}
+	var calls, puts []string
+	for _, x := range []string{
+		expiration("2026-11-16", 3, "SPXW"), expiration("2026-11-17", 4, "SPXW"), expiration("2026-11-20", 7, "SPX", "SPXW"),
+		expiration("2026-11-23", 10, "SPXW"),
+	} {
+		c, p, _ := strings.Cut(x, "\x00")
+		calls, puts = append(calls, c), append(puts, p)
+	}
+	chain := `{"symbol":"$SPX","status":"SUCCESS","underlying":null,"strategy":"SINGLE","interval":0.0,"isDelayed":false,` +
+		`"isIndex":true,"interestRate":3.9,"underlyingPrice":5995.0,"volatility":29.0,"daysToExpiration":0.0,` +
+		`"dividendYield":-1.0,"numberOfContracts":30,"assetMainType":"INDEX","assetSubType":"","isChainTruncated":false,` +
+		`"callExpDateMap":{` + strings.Join(calls, ",") + `},"putExpDateMap":{` + strings.Join(puts, ",") + `}}`
+	e := newEnv(t, withFake(func(f *schwabtest.Server) { f.SetChains(chain) }), withOptions(func(o *Options) { o.PageBytes = 2600 }))
+	args := map[string]any{"symbol": "$SPX", "strike_count": 3, "to": "2026-11-30"}
+	var groups, froms []string
+	var pages [][]string
+	for range 10 {
+		r := e.call("get_option_chain", args)
+		if r.isError {
+			t.Fatal(r.text)
+		}
+		pages = append(pages, groupsOf(r))
+		groups = append(groups, groupsOf(r)...)
+		froms = append(froms, lastQuery(t, e, schwabtest.ChainsRoute).Get("fromDate"))
+		if r.value["next_cursor"] == nil {
+			break
+		}
+		args["cursor"] = r.value["next_cursor"]
+	}
+	want := []string{
+		"2026-11-16 SPXW 5990CP,6000CP,6010CP", "2026-11-17 SPXW 5990CP,6000CP,6010CP", "2026-11-20 SPX 5990CP,6000CP,6010CP",
+		"2026-11-20 SPXW 5990CP,6000CP,6010CP", "2026-11-23 SPXW 5990CP,6000CP,6010CP",
+	}
+	if !slices.Equal(groups, want) || len(froms) < 3 {
+		t.Fatalf("the pages hold %q, asked from %q; want %q", groups, froms, want)
+	}
+	// A page ended between the third Friday's roots, and the next asked
+	// from that Friday.
+	between := slices.IndexFunc(pages[:len(pages)-1], func(p []string) bool { return len(p) > 0 && p[len(p)-1] == want[2] })
+	if between < 0 || froms[between+1] != "2026-11-20" || pages[between+1][0] != want[3] {
+		t.Errorf("pages %q, asked from %q: no page ended between SPX and SPXW of 2026-11-20", pages, froms)
 	}
 }
 

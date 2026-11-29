@@ -24,7 +24,13 @@ type servedChain struct {
 	Symbol            string          `json:"symbol"`
 	NumberOfContracts int             `json:"numberOfContracts"`
 	Underlying        json.RawMessage `json:"underlying"`
-	Calls             map[string]map[string][]struct {
+	// The members that an empty chain sends as 0.
+	UnderlyingPrice  float64 `json:"underlyingPrice"`
+	InterestRate     float64 `json:"interestRate"`
+	Volatility       float64 `json:"volatility"`
+	DaysToExpiration float64 `json:"daysToExpiration"`
+	DividendYield    float64 `json:"dividendYield"`
+	Calls            map[string]map[string][]struct {
 		Symbol           string `json:"symbol"`
 		DaysToExpiration int    `json:"daysToExpiration"`
 		InTheMoney       bool   `json:"inTheMoney"`
@@ -70,7 +76,8 @@ func mapKeys[V any](m map[string]V) func(yield func(string) bool) {
 // reported to filter it: the side, the window of dates, the strikes about
 // the price, one strike, in or out of the money, and the underlying's
 // quote; the days are counted from the fake's clock, and the members it
-// does not change come as given.
+// does not change come as given, but for the figures that a chain without
+// contracts sends as 0.
 func TestChainsAnswer(t *testing.T) {
 	s, get := loggedIn(t, t)
 	s.LoadFixtures()
@@ -146,7 +153,7 @@ func TestChainsAnswer(t *testing.T) {
 		{
 			"a month",
 			url.Values{"symbol": {"AAPL"}, "expMonth": {"DEC"}, "contractType": {"CALL"}, "strikeCount": {"2"}},
-			[]string{"2026-12-18:35 230.0,240.0"},
+			[]string{"2026-12-04:21 230.0,235.0", "2026-12-11:28 230.0,235.0", "2026-12-18:35 230.0,240.0"},
 			nil,
 		},
 		{"a window without expirations", url.Values{"symbol": {"AAPL"}, "fromDate": {"2026-11-14"}, "toDate": {"2026-11-19"}}, nil, nil},
@@ -183,13 +190,35 @@ func TestChainsAnswer(t *testing.T) {
 		if c.NumberOfContracts != n || string(c.Underlying) != "null" || c.Symbol != "AAPL" {
 			t.Errorf("%s: numberOfContracts %d of %d, underlying %s, symbol %q", tc.name, c.NumberOfContracts, n, c.Underlying, c.Symbol)
 		}
+		figures := []float64{c.UnderlyingPrice, c.InterestRate, c.Volatility, c.DaysToExpiration, c.DividendYield}
+		want := []float64{234.7, 3.882, 29, 0, 0.44}
+		if n == 0 {
+			want = make([]float64, len(want))
+		}
+		if !slices.Equal(figures, want) {
+			t.Errorf("%s: %d contracts, with the figures %v, want %v", tc.name, n, figures, want)
+		}
+	}
+
+	// A chain without contracts keeps the underlying's quote it was asked
+	// for, as Schwab's did.
+	c, _ := read(url.Values{"symbol": {"AAPL"}, "fromDate": {"2026-11-14"}, "toDate": {"2026-11-19"}, "includeUnderlyingQuote": {"true"}})
+	var u struct {
+		Symbol string  `json:"symbol"`
+		Last   float64 `json:"last"`
+	}
+	if err := json.Unmarshal(c.Underlying, &u); err != nil || c.NumberOfContracts != 0 || u.Symbol != "AAPL" || u.Last != 234.7 || c.UnderlyingPrice != 0 {
+		t.Errorf("an empty window with the quote: underlying %s, price %v", c.Underlying, c.UnderlyingPrice)
 	}
 
 	// A week later, the days are counted from then, and what expired is
 	// gone.
 	s.SetNow(func() time.Time { return chainDay.AddDate(0, 0, 7) })
-	c, _ := read(url.Values{"symbol": {"AAPL"}, "contractType": {"CALL"}, "strikeCount": {"1"}})
-	if calls, _ := c.shape(); !slices.Equal(calls, []string{"2026-11-20:0 235.0", "2026-11-27:7 235.0", "2026-12-18:28 240.0"}) {
+	c, _ = read(url.Values{"symbol": {"AAPL"}, "contractType": {"CALL"}, "strikeCount": {"1"}})
+	if calls, _ := c.shape(); !slices.Equal(calls, []string{
+		"2026-11-20:0 235.0", "2026-11-27:7 235.0", "2026-12-04:14 235.0",
+		"2026-12-11:21 235.0", "2026-12-18:28 240.0",
+	}) {
 		t.Errorf("a week later: %q", calls)
 	}
 }
@@ -199,9 +228,10 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 // A request that Schwab refuses gets its 400, in Market Data's form: a
 // symbol it does not know, in its case too, a fromDate before the fake's
-// day or after toDate, a date or count that is no such thing, and a value
-// of no closed list; a symbol that the world quotes without a chain gets
-// a chain without contracts.
+// day or after toDate, a date or count that is no such thing, a value of
+// no closed list, a future, a currency pair or an option; and range NTM,
+// which the fake does not serve. A fund that the world quotes without a
+// chain gets a chain without contracts, with its quote when asked.
 func TestChainsRefused(t *testing.T) {
 	s, get := loggedIn(t, t)
 	s.LoadFixtures()
@@ -219,6 +249,10 @@ func TestChainsRefused(t *testing.T) {
 		{"symbol": {"AAPL"}, "expMonth": {"DECEMBER"}},
 		{"symbol": {"AAPL"}, "optionType": {"X"}},
 		{"symbol": {"AAPL"}, "strategy": {"VERTICAL"}},
+		{"symbol": {"AAPL"}, "range": {"NTM"}},
+		{"symbol": {"/ESZ26"}},
+		{"symbol": {"EUR/USD"}},
+		{"symbol": {"AAPL  261218C00200000"}},
 	} {
 		rec := get(chainsPath(q))
 		var e struct {
@@ -237,17 +271,27 @@ func TestChainsRefused(t *testing.T) {
 		len(c.Calls) != 0 || len(c.Puts) != 0 || !strings.Contains(rec.Body.String(), `"callExpDateMap":{}`) {
 		t.Errorf("a fund without options: %d %s", rec.Code, rec.Body)
 	}
+	rec = get(chainsPath(url.Values{"symbol": {"SWPPX"}, "strikeCount": {"5"}, "includeUnderlyingQuote": {"true"}}))
+	var u struct {
+		Underlying map[string]any `json:"underlying"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &u); err != nil || len(u.Underlying) != 23 || u.Underlying["symbol"] != "SWPPX" ||
+		u.Underlying["last"] == 0.0 || u.Underlying["delayed"] != false {
+		t.Errorf("a fund without options, with its quote: %v %s", err, rec.Body)
+	}
 }
 
-// SetChains takes a whole chain, which replaces its symbol's, and refuses
-// what the fake cannot filter.
+// SetChains takes a whole chain, which replaces its symbol's, whose dates
+// are its expiration chain, and refuses what the fake cannot filter.
 func TestSetChains(t *testing.T) {
 	r := &recorder{TB: t}
 	s, get := loggedIn(t, r)
 	s.SetNow(func() time.Time { return chainDay })
 	chain := `{"symbol":"XYZ","underlyingPrice":10.0,"numberOfContracts":2,"underlying":null,` +
-		`"callExpDateMap":{"2026-12-18:35":{"10.0":[{"symbol":"XYZ   261218C00010000","daysToExpiration":35,"inTheMoney":false},` +
-		`{"symbol":"XYZ1  261218C00010000","daysToExpiration":35,"inTheMoney":true}]}},"putExpDateMap":{}}`
+		`"callExpDateMap":{"2026-12-18:35":{"10.0":[{"symbol":"XYZ   261218C00010000","daysToExpiration":35,"inTheMoney":false,` +
+		`"optionRoot":"XYZ","expirationType":"S","settlementType":"P"},{"symbol":"XYZ1  261218C00010000","daysToExpiration":35,` +
+		`"inTheMoney":true,"optionRoot":"XYZ1","nonStandard":true}]}},"putExpDateMap":{"2026-11-20:7":{"5.0":[{"optionRoot":"XYZ",` +
+		`"nonStandard":true}]}}}`
 	s.SetChains(chain)
 	rec := get(chainsPath(url.Values{"symbol": {"XYZ"}, "range": {"ITM"}}))
 	var c servedChain
@@ -255,6 +299,9 @@ func TestSetChains(t *testing.T) {
 		len(c.Calls["2026-12-18:35"]["10.0"]) != 1 || c.Calls["2026-12-18:35"]["10.0"][0].Symbol != "XYZ1  261218C00010000" {
 		t.Errorf("two roots at one strike, in the money: %d %s", rec.Code, rec.Body)
 	}
+	wantAnswer(t, get("/marketdata/v1/expirationchain?symbol=XYZ"), `{"expirationList":[{"expirationDate":"2026-11-20",`+
+		`"daysToExpiration":7,"expirationType":"","settlementType":"","optionRoots":"XYZ","standard":false},{"expirationDate":`+
+		`"2026-12-18","daysToExpiration":35,"expirationType":"S","settlementType":"P","optionRoots":"XYZ,XYZ1","standard":true}],"status":null}`)
 	for _, bad := range []string{
 		`[]`, `{"callExpDateMap":{},"putExpDateMap":{}}`, `{"symbol":"X","putExpDateMap":{}}`,
 		`{"symbol":"X","callExpDateMap":[],"putExpDateMap":{}}`, `{"symbol":"X","callExpDateMap":{"soon":{}},"putExpDateMap":{}}`,

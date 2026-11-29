@@ -49,6 +49,14 @@
       "standard": true
     },
     {
+      "expirationDate": "2026-12-24",
+      "daysToExpiration": 41,
+      "expirationType": "W",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
       "expirationDate": "2026-12-31",
       "daysToExpiration": 48,
       "expirationType": "Q",

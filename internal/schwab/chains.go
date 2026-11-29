@@ -138,7 +138,8 @@ type OptionExpiration struct {
 // or one per root where roots share the date.
 type OptionStrike struct {
 	// Key is the key as sent, such as "190.0", and Strike its value; 0,
-	// with a problem, for a key that is not a number.
+	// with a problem, for a key that is not a plain decimal, digits with or
+	// without a point and digits after it.
 	Key       string           `json:"key"`
 	Strike    float64          `json:"strike"`
 	Contracts []OptionContract `json:"contracts"`
@@ -387,12 +388,11 @@ func readExpirations(b []byte, name, side string, ps *[]Problem) []OptionExpirat
 				continue
 			}
 			st := OptionStrike{Key: skey, Contracts: []OptionContract{}}
-			strike, err := strconv.ParseFloat(skey, 64)
-			strikeOK := err == nil && !math.IsInf(strike, 0)
+			strike, strikeOK := parseStrikeKey(skey)
 			if strikeOK {
 				st.Strike = strike
 			} else {
-				add(fmt.Sprintf("Schwab sent the strike key %q, which is not a number", skey))
+				add(fmt.Sprintf("Schwab sent the strike key %q, which is not a plain decimal", skey))
 			}
 			cs := scan(sv, '[')
 			for c, ok := cs.element(); ok; c, ok = cs.element() {
@@ -430,6 +430,22 @@ func parseExpirationKey(key string) (Date, int, bool) {
 		return "", 0, false
 	}
 	return Date(t.Format(time.DateOnly)), days, true
+}
+
+// parseStrikeKey reads key, a strike key such as "190.0", which must be a
+// plain decimal: digits, and a point and digits after them, so that a
+// form that strconv.ParseFloat also takes, such as NaN, Inf, 0x1p4 or
+// 1_000, is not a strike.
+func parseStrikeKey(key string) (float64, bool) {
+	whole, frac, point := strings.Cut(key, ".")
+	digits := func(s string) bool {
+		return s != "" && strings.Trim(s, "0123456789") == ""
+	}
+	if !digits(whole) || point && !digits(frac) {
+		return 0, false
+	}
+	strike, err := strconv.ParseFloat(key, 64)
+	return strike, err == nil && !math.IsInf(strike, 0)
 }
 
 // checkContract adds to o's problems where o, read without a problem at
@@ -505,9 +521,10 @@ type ChainQuery struct {
 	// From before its day.
 	From, To Date
 	// Range is ITM or OTM, which keep the contracts in or out of the
-	// money, or NTM, SAK, SBK, SNK or ALL, the default, which are reported
-	// to change nothing; ExpMonth is JAN to DEC or ALL; OptionType is S for
-	// standard contracts, NS for the others, or ALL.
+	// money; NTM, which keeps fewer than the whole chain, near the money,
+	// by a rule not known; or SAK, SBK, SNK or ALL, the default, which are
+	// reported to change nothing. ExpMonth is JAN to DEC or ALL; OptionType
+	// is S for standard contracts, NS for the others, or ALL.
 	Range, ExpMonth, OptionType string
 	// IncludeUnderlyingQuote asks for the underlying's quote.
 	IncludeUnderlyingQuote bool

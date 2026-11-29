@@ -250,8 +250,10 @@ implied volatility it has none of; both are null, while a greek of 0 is
 real. A contract's or a root's symbol that could hold an account number
 is null; the symbol asked passes the checks of `get_quotes`, and an
 option's symbol is no underlying. A symbol that Schwab does not know is
-`bad_argument`, and one without options, or a window without
-expirations, an empty list with the warning `no_contracts`.
+`bad_argument`, as a future or a currency pair is. One without options,
+a window without expirations, and a strike not listed give an empty list
+with the warning `no_contracts`; Schwab's empty chain does not say which,
+and its underlying price, 0, is null.
 `get_option_expirations` asks Schwab once and lists every date from
 `from`, today unless asked, to `to`; a symbol without options, or that
 Schwab does not know, has none, with the warning `no_expirations`. Both
@@ -269,9 +271,11 @@ tools send a share class with a slash, `BRK/B`, as Schwab takes it, for
   `account_ambiguous`.
 - **Detail.** Answers are compact; `detail: "full"` adds fields.
 - **Pages.** `get_positions`, `get_transactions`, `get_orders`,
-  `get_quotes`, `get_price_history` and `get_option_chain` answer a page at a time: pass `next_cursor` back as `cursor`, with the same other
-  arguments, until it is null. `limit` caps a page's rows. A page also
-  stops at about 20,000 bytes. When the time of a call of
+  `get_quotes`, `get_price_history` and `get_option_chain` answer a page
+  at a time: pass `next_cursor` back as `cursor`, with the same other
+  arguments, until it is null. `limit` caps a page's rows, but for
+  `get_option_chain`, which takes none: its pages hold whole expirations.
+  A page also stops at about 20,000 bytes. When the time of a call of
   `get_transactions` runs out before Schwab answered for every asked day,
   the page holds what came, `complete` is false, the totals are null, the
   warning `partial` says so, and `next_cursor` goes on from there.
@@ -412,7 +416,7 @@ answers the first one's error.
 | `not_answered` | Schwab neither quoted nor named invalid the symbols named; they are listed in `invalid`. |
 | `no_bars` | There are no bars for the asked days: they hold no NYSE session, or Schwab keeps minute bars only so long, has none of options, futures or symbols it does not know, or the session has not opened. |
 | `forming_bar` | The newest bar's period had not ended at `as_of`, so its close and volume, and the summary's, may still change. |
-| `no_contracts` | Schwab sent no contract of the option chain: the symbol has no options, no expiration falls in the asked days, or no expiration lists the asked strike. |
+| `no_contracts` | Schwab sent no contract of the option chain: the symbol has no options, no expiration falls in the asked days, or, for one `strike`, no expiration lists it. Schwab's answer does not say which. |
 | `no_expirations` | Schwab lists no options on the symbol: it has none, or Schwab does not know it; an index takes a `$`, as `$SPX`, and a share class a slash, as `BRK/B`. |
 | `partial` | The call's time ran out before every asked day was read, and `next_cursor` goes on from there; or Schwab sent its most rows, or its most orders, 3000, for part of a window, so some may be missing; or a page of `get_orders` on which an account could not be read ends the answer; or Schwab sent about its most bars, 40,000, or minute bars only from a later day than the window's first, as it keeps them only so long, so the oldest of the window are missing. Totals are null, but for `get_price_history`'s summary, which covers the bars sent. |
 | `account_failed` | One account could not be read; its row has the error's code. |

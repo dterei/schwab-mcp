@@ -240,12 +240,21 @@ func TestDecodeOptionChain(t *testing.T) {
 		},
 		{"a map whose last copy is null", `{"putExpDateMap":{},` + withKeys(baseChain, "putExpDateMap", "null")[1:], []string{}, nil, missing("putExpDateMap")},
 		{
-			"keys not of their form", chainWith(`{"2026-12-18":{"two":[]},"2026-02-30:1":{},"2026-12-18:x":{},"2026-12-18:+1":{}}`, ""),
-			[]string{"2026-12-18  two=", "2026-02-30:1 ", "2026-12-18:x ", "2026-12-18:+1 "},
+			"keys not of their form", chainWith(`{"2026-12-18":{"two":[],"NaN":[],"inf":[],"0x1p4":[],"1_000":[],"1e3":[],"-5.0":[],"5.":[],".5":[]},`+
+				`"2026-02-30:1":{},"2026-12-18:x":{},"2026-12-18:+1":{}}`, ""),
+			[]string{"2026-12-18  two= NaN= inf= 0x1p4= 1_000= 1e3= -5.0= 5.= .5=", "2026-02-30:1 ", "2026-12-18:x ", "2026-12-18:+1 "},
 			[]string{},
 			[]string{
 				`callExpDateMap: Schwab sent the expiration key "2026-12-18", which is not a date and a count of days`,
-				`callExpDateMap: Schwab sent the strike key "two", which is not a number`,
+				`callExpDateMap: Schwab sent the strike key "two", which is not a plain decimal`,
+				`callExpDateMap: Schwab sent the strike key "NaN", which is not a plain decimal`,
+				`callExpDateMap: Schwab sent the strike key "inf", which is not a plain decimal`,
+				`callExpDateMap: Schwab sent the strike key "0x1p4", which is not a plain decimal`,
+				`callExpDateMap: Schwab sent the strike key "1_000", which is not a plain decimal`,
+				`callExpDateMap: Schwab sent the strike key "1e3", which is not a plain decimal`,
+				`callExpDateMap: Schwab sent the strike key "-5.0", which is not a plain decimal`,
+				`callExpDateMap: Schwab sent the strike key "5.", which is not a plain decimal`,
+				`callExpDateMap: Schwab sent the strike key ".5", which is not a plain decimal`,
 				`callExpDateMap: Schwab sent the expiration key "2026-02-30:1", which is not a date and a count of days`,
 				`callExpDateMap: Schwab sent the expiration key "2026-12-18:x", which is not a date and a count of days`,
 				`callExpDateMap: Schwab sent the expiration key "2026-12-18:+1", which is not a date and a count of days`,
@@ -346,7 +355,7 @@ func expirationsText(es []OptionExpiration) []string {
 func itoa(n int) string     { b, _ := json.Marshal(n); return string(b) }
 func ftoa(f float64) string { b, _ := json.Marshal(f); return string(b) }
 
-// chains.json reads without problems: four expirations a side, in the
+// chains.json reads without problems: six expirations a side, in the
 // order sent, with the contracts, the underlying's quote, Schwab's zeros
 // and -999s as sent, and the figures that 2026 added.
 func TestOptionChainFixture(t *testing.T) {
@@ -354,7 +363,7 @@ func TestOptionChainFixture(t *testing.T) {
 	if err != nil || len(c.Problems) > 0 {
 		t.Fatalf("%q, %v", c.Problems, err)
 	}
-	if len(c.Calls) != 4 || len(c.Puts) != 4 || c.Calls[0].Key != "2026-11-13:0" || c.Calls[3].Date != "2026-12-18" || c.Calls[3].Days != 35 ||
+	if len(c.Calls) != 6 || len(c.Puts) != 6 || c.Calls[0].Key != "2026-11-13:0" || c.Calls[5].Date != "2026-12-18" || c.Calls[5].Days != 35 ||
 		len(c.Contracts()) != int(c.NumberOfContracts) || c.Underlying == nil || c.Underlying.Last != 234.7 || c.DividendYield == nil {
 		t.Fatalf("the chain: %d calls, %d puts, %d contracts, %+v", len(c.Calls), len(c.Puts), len(c.Contracts()), c.Underlying)
 	}
@@ -542,10 +551,10 @@ func TestDecodeExpirationChain(t *testing.T) {
 // the days they name.
 func TestExpirationChainFixture(t *testing.T) {
 	e, err := decodeOne[ExpirationChain](readTestdata(t, "expirationchain.json"))
-	if err != nil || len(e.Problems) > 0 || len(e.Expirations) != 14 || e.Status != "" {
+	if err != nil || len(e.Problems) > 0 || len(e.Expirations) != 15 || e.Status != "" {
 		t.Fatalf("%+v, %v", e, err)
 	}
-	first, june := e.Expirations[0], e.Expirations[10]
+	first, june := e.Expirations[0], e.Expirations[11]
 	if first.Day() != "2026-11-13" || first.DaysToExpiration != 0 || first.ExpirationType != "W" || !first.Standard ||
 		!slices.Equal(first.Roots(), []string{"AAPL"}) || june.Day() != "2027-06-17" || june.ExpirationDate.Weekday() != time.Thursday {
 		t.Errorf("the first, %+v, and June's, %+v", first, june)
@@ -559,14 +568,16 @@ func TestClientExpirationChain(t *testing.T) {
 	cl, f := fixturesClient(t)
 	f.SetNow(func() time.Time { return time.Date(2026, 11, 20, 15, 0, 0, 0, time.UTC) })
 	e, err := cl.ExpirationChain(t.Context(), "AAPL")
-	if err != nil || len(e.Problems) > 0 || len(e.Expirations) != 13 || e.Expirations[0].Day() != "2026-11-20" || e.Expirations[0].DaysToExpiration != 0 {
+	if err != nil || len(e.Problems) > 0 || len(e.Expirations) != 14 || e.Expirations[0].Day() != "2026-11-20" || e.Expirations[0].DaysToExpiration != 0 {
 		t.Fatalf("AAPL a week on: %+v, %v", e, err)
 	}
 	if r := f.Requests(); r[len(r)-1].Route != schwabtest.ExpirationChainRoute || r[len(r)-1].Query != "symbol=AAPL" {
 		t.Errorf("the request: %+v", r[len(r)-1])
 	}
-	if e, err := cl.ExpirationChain(t.Context(), "$SPX"); err != nil || len(e.Problems) > 0 || len(e.Expirations) != 0 || e.Expirations == nil {
-		t.Errorf("a symbol without a chain: %+v, %v", e, err)
+	for _, symbol := range []string{"SWPPX", "ZQZQZ"} {
+		if e, err := cl.ExpirationChain(t.Context(), symbol); err != nil || len(e.Problems) > 0 || len(e.Expirations) != 0 || e.Expirations == nil {
+			t.Errorf("%s, a fund without options or a symbol unknown: %+v, %v", symbol, e, err)
+		}
 	}
 	calls := f.APICalls()
 	if _, err := cl.ExpirationChain(t.Context(), " "); err == nil {

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/dterei/schwab-mcp/internal/lookup"
+	"github.com/dterei/schwab-mcp/internal/mask"
 	"github.com/dterei/schwab-mcp/internal/nytime"
 	"github.com/dterei/schwab-mcp/internal/schwab"
 )
@@ -429,7 +430,7 @@ func getOptionChain(ctx context.Context, c *call, in getOptionChainIn) (getOptio
 		c.warnProblems("the option chain", [][]schwab.Problem{chain.Problems}, "a figure that could not be read is null")
 	}
 	if len(groups) == 0 && in.Cursor == "" && q.To == nytime.Date(args.To) {
-		c.warnNoContracts(chain, args)
+		c.warnNoContracts(args)
 	}
 	sizes := make([]int, len(groups))
 	for i, g := range groups {
@@ -512,19 +513,20 @@ func symbolError(c *call, err error) error {
 	return err
 }
 
-// warnNoContracts says why chain, the first page's, holds no contract.
-func (c *call) warnNoContracts(chain schwab.OptionChain, args chainArgs) {
-	switch {
-	case chain.NumberOfContracts == 0 && chain.UnderlyingPrice == 0:
-		c.warn("no_contracts", "Schwab sent no contract of %s from %s to %s: it lists no options on the symbol, or none "+
-			"expire in these days; get_option_expirations lists the dates.", Ident(args.Symbol), Ident(args.From), Ident(args.To))
-	case args.StrikeCount == 0:
-		c.warn("no_contracts", "Schwab lists no contract of %s at that strike from %s to %s; give a strike exactly as "+
-			"listed, or a strike_count.", Ident(args.Symbol), Ident(args.From), Ident(args.To))
-	default:
-		c.warn("no_contracts", "Schwab sent no contract of %s from %s to %s: no expiration falls in these days; "+
-			"get_option_expirations lists the dates.", Ident(args.Symbol), Ident(args.From), Ident(args.To))
+// warnNoContracts says why the first page holds no contract. Schwab's
+// chain without contracts has sent an underlying price of 0 for a window
+// without an expiration as for a symbol without options, so nothing in it
+// tells the two apart; a query of one strike may also name a strike not
+// listed.
+func (c *call) warnNoContracts(args chainArgs) {
+	if args.StrikeCount == 0 {
+		c.warn("no_contracts", "Schwab sent no contract of %s at that strike from %s to %s: it lists no such strike, "+
+			"no options on the symbol, or none that expire in these days. Give a strike exactly as listed, or a "+
+			"strike_count; get_option_expirations lists the dates.", Ident(args.Symbol), Ident(args.From), Ident(args.To))
+		return
 	}
+	c.warn("no_contracts", "Schwab sent no contract of %s from %s to %s: it lists no options on the symbol, or none "+
+		"that expire in these days; get_option_expirations lists the dates.", Ident(args.Symbol), Ident(args.From), Ident(args.To))
 }
 
 // A chainGroup is one expiration date and root of a chain, as a row.
@@ -581,9 +583,9 @@ func (c *call) chainGroups(ctx context.Context, chain schwab.OptionChain, args c
 					// A root that could hold an account number is none, and
 					// never goes into a cursor.
 					root := ""
-					if occ, ok := schwab.ParseOCC(k.Symbol); c.safeSymbol(k.OptionRoot) != nil {
+					if occ, ok := schwab.ParseOCC(k.Symbol); c.safeRoot(k.OptionRoot) != nil {
 						root = k.OptionRoot
-					} else if ok && c.safeSymbol(occ.Root) != nil {
+					} else if ok && c.safeRoot(occ.Root) != nil {
 						root = occ.Root
 					}
 					key := at{date, cmp.Or(root, args.Symbol)}
@@ -818,6 +820,18 @@ func (c *call) safeSymbol(s string) *Ident {
 	return new(Ident(s))
 }
 
+// safeRoot returns s, an option root that Schwab sent, as safeSymbol
+// does, or nil for one that holds a space, as no root does, or digits that
+// could be an account number's anywhere: a root is no OCC symbol, whose
+// strike safeSymbol passes over, so that the masker alone, without the
+// numbers the server knows, keeps a planted one out.
+func (c *call) safeRoot(s string) *Ident {
+	if strings.ContainsRune(s, ' ') || mask.Text(s) != s {
+		return nil
+	}
+	return c.safeSymbol(s)
+}
+
 // chainDetailOf returns what detail full adds to the answer of chain.
 func (c *call) chainDetailOf(chain schwab.OptionChain) *chainDetail {
 	ps := chain.Problems
@@ -970,6 +984,11 @@ func getOptionExpirations(ctx context.Context, c *call, in getOptionExpirationsI
 		if day != "" && (day < from || to != "" && day > to) {
 			continue
 		}
+		if day == "" && x.DaysToExpiration == 0 && x.ExpirationType == "" && x.SettlementType == "" && x.OptionRoots == "" && !x.Standard {
+			// Nothing of it could be read, as of a null or a number in the
+			// list, which the problems say: it is no expiration.
+			continue
+		}
 		row := expiryRow{
 			Date: datePtr(day), Kind: codeWord(expirationKinds, x.ExpirationType),
 			Settlement: codeWord(map[string]string{"P": "PM", "A": "AM"}, x.SettlementType), Roots: []Ident{},
@@ -981,7 +1000,7 @@ func getOptionExpirations(ctx context.Context, c *call, in getOptionExpirationsI
 			row.Standard = new(x.Standard)
 		}
 		for _, r := range x.Roots() {
-			if id := c.safeSymbol(r); id != nil {
+			if id := c.safeRoot(r); id != nil {
 				row.Roots = append(row.Roots, *id)
 				if !slices.Contains(out.Roots, *id) {
 					out.Roots = append(out.Roots, *id)

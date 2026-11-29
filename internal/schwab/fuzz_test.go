@@ -356,6 +356,15 @@ func agreesWithJSON(t *testing.T, raw []byte, v reflect.Value, path string, ps [
 				fv = fv.Elem()
 			}
 			agreesWithJSON(t, value, fv, at, ps, inList)
+		case f.Type == keyedType:
+			// The record's problem covers a map that is not an object.
+			if !once || value[0] != '{' {
+				continue
+			}
+			if !inList && slices.Contains(ps, missing) {
+				t.Fatalf("%s is missing, with problems %q, though Schwab sent %s", at, ps, value)
+			}
+			agreesWithKeyed(t, value, fv.Interface().([]OptionExpiration), at, ps)
 		case ft.Kind() == reflect.Slice:
 			if !once || value[0] != '[' {
 				continue
@@ -391,6 +400,74 @@ func agreesWithJSON(t *testing.T, raw []byte, v reflect.Value, path string, ps [
 			}
 		}
 	}
+}
+
+// agreesWithKeyed checks property 8 of fuzzRecord on raw, a chain's map of
+// contracts as Schwab sent it, an object, and exps, the field read from it,
+// at path: each expiration and strike key that holds an object or an
+// array, in the order sent, the last copy of a key in its place; and each
+// contract, an object in a strike's array, against its JSON, as an
+// element of a list.
+func agreesWithKeyed(t *testing.T, raw []byte, exps []OptionExpiration, path string, ps []Problem) {
+	t.Helper()
+	ekeys, evalues := lastMembers(t, raw, '{')
+	if got := keysOf(exps, func(e OptionExpiration) string { return e.Key }); !slices.Equal(got, ekeys) {
+		t.Fatalf("%s holds the expirations %q, where Schwab sent %s", path, got, raw)
+	}
+	for i, e := range exps {
+		skeys, svalues := lastMembers(t, evalues[i], '[')
+		if got := keysOf(e.Strikes, func(s OptionStrike) string { return s.Key }); !slices.Equal(got, skeys) {
+			t.Fatalf("%s's expiration %q holds the strikes %q, where Schwab sent %s", path, e.Key, got, evalues[i])
+		}
+		for j, st := range e.Strikes {
+			var elems []json.RawMessage
+			if err := json.Unmarshal(svalues[j], &elems); err != nil {
+				t.Fatalf("%s's strike %q of %q is not an array: %s", path, st.Key, e.Key, svalues[j])
+			}
+			var contracts []json.RawMessage
+			for _, c := range elems {
+				if c = bytes.TrimSpace(c); c[0] == '{' {
+					contracts = append(contracts, c)
+				}
+			}
+			if len(st.Contracts) != len(contracts) {
+				t.Fatalf("%s's strike %q of %q holds %d contracts, where Schwab sent %s", path, st.Key, e.Key, len(st.Contracts), svalues[j])
+			}
+			for k, c := range contracts {
+				agreesWithJSON(t, c, reflect.ValueOf(&st.Contracts[k]).Elem(), path, ps, true)
+			}
+		}
+	}
+}
+
+// lastMembers returns the keys and values of the members of raw, a JSON
+// object, whose values open with kind, in the order sent, where a key sent
+// again replaces its earlier copy, at its own place, or drops it, when its
+// value does not open with kind.
+func lastMembers(t *testing.T, raw []byte, kind byte) (keys []string, values []json.RawMessage) {
+	t.Helper()
+	ks, vs, ok := jsonMembers(raw)
+	if !ok {
+		t.Fatalf("%s is not an object", raw)
+	}
+	for i, k := range ks {
+		if j := slices.Index(keys, k); j >= 0 {
+			keys, values = slices.Delete(keys, j, j+1), slices.Delete(values, j, j+1)
+		}
+		if v := bytes.TrimSpace(vs[i]); v[0] == kind {
+			keys, values = append(keys, k), append(values, v)
+		}
+	}
+	return keys, values
+}
+
+// keysOf returns key of each of list, never nil.
+func keysOf[E any](list []E, key func(E) string) []string {
+	out := []string{}
+	for _, e := range list {
+		out = append(out, key(e))
+	}
+	return out
 }
 
 // hasProblemAt reports whether ps holds a problem at path.
@@ -743,6 +820,11 @@ func FuzzOptionChain(f *testing.F) {
 		withKeys(baseChain, "dividendYield", "-1", "ethOptionEligible", "true", "hasBinaryOptions", `"no"`, "underlying", "null"),
 		" "+baseChain+"\n",
 		withKeys(baseChain, "problems", "[{}]"),
+		chainWith(`[{}]`, `[5]`),
+		chainWith(`{"2026-12-18:35":{"NaN":[],"200.0":[`+baseContract+`]}}`, ""),
+		chainWith(`{"2026-12-18:35":{"6000.0":[`+withKeys(baseContract, "symbol", `"SPX   261218C06000000"`, "mark", "101.5",
+			"delta", "0.52", "openInterest", "8817")+`,`+withKeys(baseContract, "symbol", `"SPXW  261218C06000000"`, "mark", "99.25",
+			"delta", "0.5", "openInterest", "120")+`]}}`, ""),
 	)
 }
 

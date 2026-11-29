@@ -250,7 +250,7 @@ func TestFakeAnswersDecode(t *testing.T) {
 		}
 	}
 	exps, err := cl.ExpirationChain(ctx, "AAPL")
-	if err != nil || len(exps.Problems) > 0 || len(exps.Expirations) != 14 {
+	if err != nil || len(exps.Problems) > 0 || len(exps.Expirations) != 15 {
 		t.Fatalf("ExpirationChain: %d, problems %q, %v", len(exps.Expirations), exps.Problems, err)
 	}
 

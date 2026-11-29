@@ -95,6 +95,20 @@
       }
     },
     {
+      "date": "2026-12-24",
+      "days": 41,
+      "kind": "weekly",
+      "settlement": "PM",
+      "roots": [
+        "AAPL"
+      ],
+      "standard": true,
+      "detail": {
+        "weekday": "Thu",
+        "type": "W"
+      }
+    },
+    {
       "date": "2026-12-31",
       "days": 48,
       "kind": "quarterly",

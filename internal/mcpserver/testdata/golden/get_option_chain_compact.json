@@ -599,6 +599,352 @@
           }
         }
       ]
+    },
+    {
+      "date": "2026-12-04",
+      "days": 21,
+      "root": "AAPL",
+      "kind": "weekly",
+      "strikes": [
+        {
+          "strike": 225.00,
+          "call": {
+            "symbol": "AAPL  261204C00225000",
+            "bid": 11.81,
+            "ask": 12.09,
+            "last": 11.98,
+            "mark": 11.95,
+            "volume": 915,
+            "open_interest": 6071,
+            "iv": 27.873,
+            "delta": 0.796,
+            "gamma": 0.018,
+            "theta": -0.121,
+            "vega": 0.159,
+            "itm": true
+          },
+          "put": {
+            "symbol": "AAPL  261204P00225000",
+            "bid": 1.97,
+            "ask": 2.03,
+            "last": null,
+            "mark": 2.00,
+            "volume": 0,
+            "open_interest": 0,
+            "iv": 28.873,
+            "delta": -0.212,
+            "gamma": 0.018,
+            "theta": -0.108,
+            "vega": 0.163,
+            "itm": false
+          }
+        },
+        {
+          "strike": 230.00,
+          "call": {
+            "symbol": "AAPL  261204C00230000",
+            "bid": 8.52,
+            "ask": 8.72,
+            "last": 8.59,
+            "mark": 8.62,
+            "volume": 984,
+            "open_interest": 6527,
+            "iv": 27.423,
+            "delta": 0.667,
+            "gamma": 0.024,
+            "theta": -0.146,
+            "vega": 0.205,
+            "itm": true
+          },
+          "put": {
+            "symbol": "AAPL  261204P00230000",
+            "bid": 3.66,
+            "ask": 3.74,
+            "last": 3.67,
+            "mark": 3.70,
+            "volume": 1484,
+            "open_interest": 2027,
+            "iv": 28.423,
+            "delta": -0.338,
+            "gamma": 0.023,
+            "theta": -0.132,
+            "vega": 0.206,
+            "itm": false
+          }
+        },
+        {
+          "strike": 235.00,
+          "call": {
+            "symbol": "AAPL  261204C00235000",
+            "bid": 6.04,
+            "ask": 6.16,
+            "last": 6.14,
+            "mark": 6.10,
+            "volume": 1052,
+            "open_interest": 6982,
+            "iv": 27.027,
+            "delta": 0.512,
+            "gamma": 0.026,
+            "theta": -0.154,
+            "vega": 0.224,
+            "itm": false
+          },
+          "put": {
+            "symbol": "AAPL  261204P00235000",
+            "bid": 6.13,
+            "ask": 6.25,
+            "last": 6.23,
+            "mark": 6.19,
+            "volume": 1552,
+            "open_interest": 2482,
+            "iv": 28.027,
+            "delta": -0.488,
+            "gamma": 0.025,
+            "theta": -0.14,
+            "vega": 0.224,
+            "itm": true
+          }
+        },
+        {
+          "strike": 240.00,
+          "call": {
+            "symbol": "AAPL  261204C00240000",
+            "bid": 3.64,
+            "ask": 3.71,
+            "last": 3.65,
+            "mark": 3.67,
+            "volume": 1121,
+            "open_interest": 7438,
+            "iv": 27.477,
+            "delta": 0.359,
+            "gamma": 0.024,
+            "theta": -0.145,
+            "vega": 0.211,
+            "itm": false
+          },
+          "put": {
+            "symbol": "AAPL  261204P00240000",
+            "bid": 8.64,
+            "ask": 8.84,
+            "last": 8.72,
+            "mark": 8.74,
+            "volume": 1621,
+            "open_interest": 2938,
+            "iv": 28.477,
+            "delta": -0.635,
+            "gamma": 0.024,
+            "theta": -0.13,
+            "vega": 0.212,
+            "itm": true
+          }
+        },
+        {
+          "strike": 245.00,
+          "call": {
+            "symbol": "AAPL  261204C00245000",
+            "bid": 2.05,
+            "ask": 2.11,
+            "last": 2.12,
+            "mark": 2.08,
+            "volume": 1189,
+            "open_interest": 7893,
+            "iv": 27.927,
+            "delta": 0.232,
+            "gamma": 0.02,
+            "theta": -0.119,
+            "vega": 0.171,
+            "itm": false
+          },
+          "put": {
+            "symbol": "AAPL  261204P00245000",
+            "bid": 11.95,
+            "ask": 12.25,
+            "last": 12.14,
+            "mark": 12.10,
+            "volume": 1689,
+            "open_interest": 3393,
+            "iv": 28.927,
+            "delta": -0.759,
+            "gamma": 0.019,
+            "theta": -0.105,
+            "vega": 0.175,
+            "itm": true
+          }
+        }
+      ]
+    },
+    {
+      "date": "2026-12-11",
+      "days": 28,
+      "root": "AAPL",
+      "kind": "weekly",
+      "strikes": [
+        {
+          "strike": 225.00,
+          "call": {
+            "symbol": "AAPL  261211C00225000",
+            "bid": 12.13,
+            "ask": 12.46,
+            "last": 12.33,
+            "mark": 12.30,
+            "volume": 457,
+            "open_interest": 3035,
+            "iv": 27.873,
+            "delta": 0.796,
+            "gamma": 0.016,
+            "theta": -0.105,
+            "vega": 0.184,
+            "itm": true
+          },
+          "put": {
+            "symbol": "AAPL  261211P00225000",
+            "bid": 2.28,
+            "ask": 2.35,
+            "last": null,
+            "mark": 2.31,
+            "volume": 0,
+            "open_interest": 0,
+            "iv": 28.873,
+            "delta": -0.212,
+            "gamma": 0.016,
+            "theta": -0.093,
+            "vega": 0.188,
+            "itm": false
+          }
+        },
+        {
+          "strike": 230.00,
+          "call": {
+            "symbol": "AAPL  261211C00230000",
+            "bid": 9.11,
+            "ask": 9.34,
+            "last": 9.20,
+            "mark": 9.22,
+            "volume": 492,
+            "open_interest": 3263,
+            "iv": 27.423,
+            "delta": 0.667,
+            "gamma": 0.021,
+            "theta": -0.127,
+            "vega": 0.236,
+            "itm": true
+          },
+          "put": {
+            "symbol": "AAPL  261211P00230000",
+            "bid": 4.23,
+            "ask": 4.31,
+            "last": 4.24,
+            "mark": 4.27,
+            "volume": 742,
+            "open_interest": 1013,
+            "iv": 28.423,
+            "delta": -0.338,
+            "gamma": 0.02,
+            "theta": -0.115,
+            "vega": 0.238,
+            "itm": false
+          }
+        },
+        {
+          "strike": 235.00,
+          "call": {
+            "symbol": "AAPL  261211C00235000",
+            "bid": 6.97,
+            "ask": 7.11,
+            "last": 7.09,
+            "mark": 7.04,
+            "volume": 526,
+            "open_interest": 3491,
+            "iv": 27.027,
+            "delta": 0.512,
+            "gamma": 0.023,
+            "theta": -0.134,
+            "vega": 0.259,
+            "itm": false
+          },
+          "put": {
+            "symbol": "AAPL  261211P00235000",
+            "bid": 7.03,
+            "ask": 7.17,
+            "last": 7.14,
+            "mark": 7.10,
+            "volume": 776,
+            "open_interest": 1241,
+            "iv": 28.027,
+            "delta": -0.488,
+            "gamma": 0.022,
+            "theta": -0.121,
+            "vega": 0.259,
+            "itm": true
+          }
+        },
+        {
+          "strike": 240.00,
+          "call": {
+            "symbol": "AAPL  261211C00240000",
+            "bid": 4.20,
+            "ask": 4.29,
+            "last": 4.21,
+            "mark": 4.25,
+            "volume": 560,
+            "open_interest": 3719,
+            "iv": 27.477,
+            "delta": 0.359,
+            "gamma": 0.021,
+            "theta": -0.125,
+            "vega": 0.243,
+            "itm": false
+          },
+          "put": {
+            "symbol": "AAPL  261211P00240000",
+            "bid": 9.16,
+            "ask": 9.39,
+            "last": 9.25,
+            "mark": 9.28,
+            "volume": 810,
+            "open_interest": 1469,
+            "iv": 28.477,
+            "delta": -0.635,
+            "gamma": 0.021,
+            "theta": -0.112,
+            "vega": 0.245,
+            "itm": true
+          }
+        },
+        {
+          "strike": 245.00,
+          "call": {
+            "symbol": "AAPL  261211C00245000",
+            "bid": 2.36,
+            "ask": 2.43,
+            "last": 2.45,
+            "mark": 2.40,
+            "volume": 594,
+            "open_interest": 3946,
+            "iv": 27.927,
+            "delta": 0.232,
+            "gamma": 0.017,
+            "theta": -0.103,
+            "vega": 0.198,
+            "itm": false
+          },
+          "put": {
+            "symbol": "AAPL  261211P00245000",
+            "bid": 12.21,
+            "ask": 12.55,
+            "last": 12.42,
+            "mark": 12.38,
+            "volume": 844,
+            "open_interest": 1696,
+            "iv": 28.927,
+            "delta": -0.759,
+            "gamma": 0.016,
+            "theta": -0.091,
+            "vega": 0.202,
+            "itm": true
+          }
+        }
+      ]
     }
   ]
 }
