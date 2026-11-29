@@ -1,0 +1,229 @@
+{
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string"
+    },
+    "as_of": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "next_cursor": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "symbol": {
+      "type": "string"
+    },
+    "interval": {
+      "type": "string"
+    },
+    "from": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string"
+    },
+    "extended_hours": {
+      "type": "boolean"
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "bars": {
+          "type": "integer"
+        },
+        "first": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "last": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "open": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "high": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "low": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "close": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "prev_close": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "prev_close_date": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "change": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "change_from": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "change_pct": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "volume": {
+          "type": [
+            "null",
+            "number"
+          ]
+        }
+      },
+      "required": [
+        "bars",
+        "first",
+        "last",
+        "open",
+        "high",
+        "low",
+        "close",
+        "prev_close",
+        "prev_close_date",
+        "change",
+        "change_from",
+        "change_pct",
+        "volume"
+      ],
+      "additionalProperties": false
+    },
+    "bars": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "open": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "high": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "low": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "close": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "volume": {
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "source",
+    "as_of",
+    "warnings",
+    "next_cursor",
+    "complete",
+    "symbol",
+    "interval",
+    "from",
+    "to",
+    "extended_hours",
+    "summary",
+    "bars"
+  ],
+  "additionalProperties": false
+}

@@ -76,6 +76,44 @@
     "cr": 0
   },
   {
+    "file": "pricehistory.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/pricehistory",
+      "query": "symbol=AAPL&periodType=year&period=20&frequencyType=daily&frequency=1&startDate=1795000000000&endDate=1795600000000&needExtendedHoursData=false&needPreviousClose=true"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on the answers of price history that 2020dataanalysis/2024schwab (2024), jwplatta/schwab_rb (2025) and evargas963/Ed-s-Console-App (2026) keep: daily candles stamped at midnight in Chicago, with previousClose and previousCloseDate, which schwab-py's live tests of 2026 say now comes as a float",
+    "cr": 0
+  },
+  {
+    "file": "quotes.json",
+    "request": {
+      "method": "GET",
+      "path": "/marketdata/v1/quotes",
+      "query": "symbols=AAPL%2CSPY%2CAAPL++261218C00200000%2C%24SPX%2CSWPPX%2C%2FESZ26%2CEUR%2FUSD%2CZQZQZ"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "otherHeaders": []
+    },
+    "source": "hand-made, modeled on the answers of quotes that z-Wind/schwab_api (2024 and 2026), jwplatta/schwab_rb (2025), dshipe/maximum-pain-public (2024) and evargas963/Ed-s-Console-App (2026) keep: one record of each asset type, keyed by symbol in the order asked, with every block that its type has, and the errors entry last, naming a symbol that Schwab does not know",
+    "cr": 0
+  },
+  {
     "file": "transaction.json",
     "request": {
       "method": "GET",

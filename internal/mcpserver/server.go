@@ -149,6 +149,7 @@ func New(o Options) (*Server, error) {
 	s.registerAccounts()
 	s.registerTransactions()
 	s.registerOrders()
+	s.registerMarket()
 	return s, nil
 }
 

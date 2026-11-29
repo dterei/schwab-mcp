@@ -18,8 +18,9 @@ This page covers setting it up for each kind of client, the tools, the
 resources and the prompt, the errors and warnings that answers carry, what
 reaches the model, the limits, and what to do when something fails. The
 command's flags, config file, exit codes and logs are in its
-[README](../cmd/schwab-mcp/README.md). Market data comes later (see
-[Later](#later)).
+[README](../cmd/schwab-mcp/README.md). The market data tools need the
+Market Data product on the Schwab app; the rest of market data comes
+later (see [Later](#later)).
 
 ## Set up
 
@@ -162,6 +163,8 @@ its next call, with no restart.
 | `get_transaction` | One transaction in full: every leg, the settlement date, the order ID, what the local history says of it (counted or not and why, its pair, its matches and its flags), and with `include_raw` Schwab's JSON of it. | "What were the fees on that trade?" |
 | `get_orders` | The orders entered between two New York dates, the last 60 days unless asked, newest first: status, and whether the order is open, its type, prices, quantities ordered, filled and remaining, and each leg's instruction, symbol, quantity and average fill price; the orders it holds, such as a bracket's, in `held`. Filters: account, Schwab's statuses, open, symbol. `detail: "full"` adds each fill, the venue and where the order came from. | "Which orders do I have open?" |
 | `get_order` | One order in full, by Schwab's order ID: each leg and fill, the orders it holds, and with `include_raw` Schwab's JSON of it. | "At what price did my META sale fill?" |
+| `get_quotes` | Quotes of up to 500 symbols, in the order asked: last price, change, bid, ask, the day's range, the previous close, volume and the last trade's time, and an option's strike, expiration, greeks, implied volatility and open interest. Symbols Schwab does not know are listed in `invalid`. `detail: "full"` adds sizes, times, the 52-week range, the regular and extended sessions, fundamentals and reference data. | "How is NVDA doing today?" |
+| `get_price_history` | One symbol's bars between two New York dates, 1 to 30 minutes, a day, a week or a month each, oldest first, with a summary of the whole window on every page: its open, high, low and close, the close before it, the change and the volume. | "How has SPY done over the last three months?" |
 
 `get_transactions` reads each account from the local history when the
 history holds every asked day of it whole, and else from Schwab, but never
@@ -194,6 +197,23 @@ needs `account` when the login shares several accounts: each order of
 `get_orders` names its `account_hash`. The reference pages say what each
 order type and status means.
 
+`get_quotes` and `get_price_history` read Schwab's Market Data API, which
+an app has only once Schwab approves its Market Data Production product;
+without it every call answers `market_data_not_enabled`. `get_quotes`
+asks Schwab once a page, for that page's symbols only, so each page is as
+of its own call. A symbol is upper-cased; it must have a letter, and may
+hold a run of 8 or more digits only as an option's OCC symbol's strike,
+so that no account number is sent as one. A future's root, such as `/ES`,
+is answered under its contract, such as `/ESZ26`, with `asked` naming the
+root. Schwab sends 0 for a price that it has none of, as for a contract
+that has not traded or a market that is closed, and -999 for a greek it
+has none of; both are null. `get_price_history` asks Schwab for the whole
+window on every page, so the summary is the same on each. A day's bar is
+the regular session, a week's is dated its Monday and a month's its first
+day; Schwab keeps 1-minute bars about 48 days and 5- to 30-minute bars
+about 9 months, and has none of options or futures. An index's bars have
+no volume.
+
 ## Arguments and answers
 
 - **Accounts.** `account` takes an account's `account_hash`, from
@@ -204,8 +224,8 @@ order type and status means.
   lists the accounts, and one that matches several is
   `account_ambiguous`.
 - **Detail.** Answers are compact; `detail: "full"` adds fields.
-- **Pages.** `get_positions`, `get_transactions` and `get_orders` answer a
-  page at a time: pass `next_cursor` back as `cursor`, with the same other
+- **Pages.** `get_positions`, `get_transactions`, `get_orders`,
+  `get_quotes` and `get_price_history` answer a page at a time: pass `next_cursor` back as `cursor`, with the same other
   arguments, until it is null. `limit` caps a page's rows. A page also
   stops at about 20,000 bytes. When the time of a call of
   `get_transactions` runs out before Schwab answered for every asked day,
@@ -295,6 +315,7 @@ codes are fixed; their sentences may change.
 | `login_expired` | The login has ended, after its 7 days, or because a login elsewhere replaced it. Run `schwabtx login` in your terminal. |
 | `app_rejected` | Schwab refused the app key or secret. Check them, run `schwabtx setup` again, and check that the app says Ready For Use on developer.schwab.com. |
 | `app_not_ready` | Schwab answers so until the app says Ready For Use, and for an account type its API does not serve. |
+| `market_data_not_enabled` | Schwab refused market data to the app while the login works: add the Market Data Production product to the app on developer.schwab.com, and once Schwab has approved it run `schwabtx login` again. The account tools work without it. |
 | `token_refused` | Schwab refused a token it had just issued. |
 | `rate_limited` | Schwab is limiting the app key's requests, which every program that uses the key shares. Try again in a minute. |
 | `edge_refused` | Schwab's network turned the request away; that usually passes within hours. |
@@ -341,7 +362,10 @@ answers the first one's error.
 | `store_covers_some` | An account was read from Schwab: the local history holds some of the asked days, but not every one whole. |
 | `before_decisions` | Rows read from Schwab carry the rules' category, before your decisions and the local history's pairing. |
 | `empty_not_proof` | Schwab refused an older window as too old, or sent nothing for it, which does not show that there is nothing older. |
-| `partial` | The call's time ran out before every asked day was read, and `next_cursor` goes on from there; or Schwab sent its most rows, or its most orders, 3000, for part of a window, so some may be missing; or a page of `get_orders` on which an account could not be read ends the answer. Totals are null. |
+| `delayed` | Schwab sent delayed quotes, not real-time ones, of the symbols named. |
+| `not_answered` | Schwab neither quoted nor named invalid the symbols named; they are listed in `invalid`. |
+| `no_bars` | Schwab sent no bars for the asked days: it keeps minute bars only so long, and has none of options, futures or symbols it does not know. |
+| `partial` | The call's time ran out before every asked day was read, and `next_cursor` goes on from there; or Schwab sent its most rows, or its most orders, 3000, for part of a window, so some may be missing; or a page of `get_orders` on which an account could not be read ends the answer; or Schwab sent about its most bars, 40,000, so the oldest of the window may be missing. Totals are null. |
 | `account_failed` | One account could not be read; its row has the error's code. |
 | `types_filter` | `types` leaves out the local history's rows of History exports, which have no Schwab type. |
 | `raw_omitted` | Schwab's JSON was left out to stay under the size cap. |
@@ -465,9 +489,8 @@ and the logs.
 These come with later stages of milestone 3 and are not served yet; their
 names are fixed now.
 
-- **Market data**: `get_quotes`, `get_price_history`, `get_option_chain`,
-  `get_option_expirations`, `search_instruments`, `get_market_hours` and
-  `get_movers`, which need the Market Data product on the Schwab app; an
-  app without it will get `market_data_not_enabled`.
+- **More market data**: `get_option_chain`, `get_option_expirations`,
+  `search_instruments`, `get_market_hours` and `get_movers`, which need
+  the Market Data product on the Schwab app, as `get_quotes` does.
 - **Updating the local history**: `sync_history`, once `schwabtx sync`
   exists.

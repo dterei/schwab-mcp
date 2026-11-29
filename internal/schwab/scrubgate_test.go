@@ -84,11 +84,14 @@ func (s *scrubber) gateDecoding(f *scrubbedFile) string {
 // Reference, and whether it says anything.
 func decodedOf(a *scrubAnswer, body []byte) []string {
 	if k, ok := kindByName(a.kind); ok {
-		records, err := k.decode(&reply{header: http.Header{}, body: body})
+		records, own, err := k.decode(&reply{header: http.Header{}, body: body})
 		if err != nil {
 			return []string{"not read: " + valueFree(err.Error())}
 		}
 		var out []string
+		for _, p := range own {
+			out = append(out, p.Path+": "+valueFree(p.What))
+		}
 		for _, rec := range records {
 			recordsIn(rec, "", func(path string, ps []Problem) {
 				for _, p := range ps {
@@ -141,7 +144,7 @@ func censusOfBody(k answerKind, body []byte) bodyCensus {
 	_ = dec.Decode(&v)
 	c := newCensus()
 	var out bodyCensus
-	for _, rec := range recordsOf(v) {
+	for _, rec := range k.recordsOf(v) {
 		unknown, nulls := c.add(k.typ, rec)
 		out.unknown = append(out.unknown, unknown...)
 		out.nulls = append(out.nulls, nulls...)

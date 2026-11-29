@@ -29,6 +29,8 @@ const (
 	OrderRoute          Route = "GET /trader/v1/accounts/{hash}/orders/{id}"
 	AllOrdersRoute      Route = "GET /trader/v1/orders"
 	UserPreferenceRoute Route = "GET /trader/v1/userPreference"
+	QuotesRoute         Route = "GET /marketdata/v1/quotes"
+	PriceHistoryRoute   Route = "GET /marketdata/v1/pricehistory"
 	// TestRoute answers {"ok":true}. It is not Schwab's.
 	TestRoute Route = "GET /trader/v1/test"
 )
@@ -36,7 +38,7 @@ const (
 // allRoutes are the Routes, in the order above.
 var allRoutes = []Route{
 	AccountNumbersRoute, AccountsRoute, AccountRoute, TransactionsRoute, TransactionRoute,
-	OrdersRoute, OrderRoute, AllOrdersRoute, UserPreferenceRoute, TestRoute,
+	OrdersRoute, OrderRoute, AllOrdersRoute, UserPreferenceRoute, QuotesRoute, PriceHistoryRoute, TestRoute,
 }
 
 // apiPrefixes are the paths of the API, which need an access token.
@@ -106,6 +108,7 @@ type Server struct {
 	serials    int    // the counter of accounts' and rows' serials
 	preference string // SetUserPreference's body
 	rules      TransactionRules
+	quotes     []*quote // the quote book (marketdata.go), in the order set
 }
 
 // New starts a fake over HTTP, which the end of the test closes.
@@ -337,6 +340,10 @@ func (s *Server) own(route Route, r *http.Request) answer {
 		return s.allOrders(q)
 	case UserPreferenceRoute:
 		return s.userPreference()
+	case QuotesRoute:
+		return s.quotesAnswer(q)
+	case PriceHistoryRoute:
+		return s.priceHistoryAnswer(q)
 	case TestRoute:
 		return s.built(http.StatusOK, []byte(`{"ok":true}`))
 	default:
@@ -435,7 +442,7 @@ func (s *Server) Override(route Route, h http.HandlerFunc) {
 
 // OverridePath answers the API requests that pattern, a ServeMux pattern,
 // matches, after the Script, until it is set to nil: for paths that no
-// Route serves, such as "GET /marketdata/v1/quotes". The
+// Route serves, such as "GET /marketdata/v1/AAPL/quotes". The
 // handler sees the request's Pattern and PathValue as pattern gives them.
 // Setting a pattern again replaces its handler. A pattern outside the API,
 // one for a method that the fake answers with 405 before any handler, one

@@ -294,7 +294,7 @@ func TestOwnAnswers(t *testing.T) {
 	wantFakeHeaders(t, rec.Header(), http.StatusOK)
 	first := spelled(rec.Header(), "Schwab-Client-CorrelId")
 
-	rec = serve(t, s, "/marketdata/v1/quotes?symbols=X", auth)
+	rec = serve(t, s, "/marketdata/v1/AAPL/quotes", auth)
 	if rec.Code != http.StatusNotFound || rec.Body.String() != `{"message":"Not Found (the fake has no such route)"}` {
 		t.Errorf("a path without a Route: %d %s", rec.Code, rec.Body)
 	}
@@ -411,28 +411,28 @@ func TestOverridePath(t *testing.T) {
 		_, _ = io.WriteString(w, r.Pattern+" "+r.PathValue("hash"))
 	}
 	s.OverridePath("GET /trader/v1/accounts/{hash}/previewOrder", preview)
-	s.OverridePath("/marketdata/v1/", Answer(http.StatusTeapot, "market data"))
+	s.OverridePath("/marketdata/v1/AAPL/", Answer(http.StatusTeapot, "market data"))
 	if resp, body := get(t, s, "/trader/v1/accounts/AB%2FC/previewOrder", tok); resp.StatusCode != http.StatusOK ||
 		body != "GET /trader/v1/accounts/{hash}/previewOrder AB/C" {
 		t.Errorf("previewOrder: %d %s", resp.StatusCode, body)
 	}
-	if resp, body := get(t, s, "/marketdata/v1/quotes", tok); resp.StatusCode != http.StatusTeapot || body != "market data" {
+	if resp, body := get(t, s, "/marketdata/v1/AAPL/quotes", tok); resp.StatusCode != http.StatusTeapot || body != "market data" {
 		t.Errorf("market data: %d %s", resp.StatusCode, body)
 	}
 	if rs := s.Requests(); rs[len(rs)-1].Route != "" {
 		t.Errorf("recorded the Route %q", rs[len(rs)-1].Route)
 	}
 	s.Script(Answer(http.StatusCreated, ""))
-	if resp, _ := get(t, s, "/marketdata/v1/quotes", tok); resp.StatusCode != http.StatusCreated {
+	if resp, _ := get(t, s, "/marketdata/v1/AAPL/quotes", tok); resp.StatusCode != http.StatusCreated {
 		t.Errorf("the script came after OverridePath: %d", resp.StatusCode)
 	}
-	s.OverridePath("/marketdata/v1/", Answer(http.StatusAccepted, ""))
-	if resp, _ := get(t, s, "/marketdata/v1/quotes", tok); resp.StatusCode != http.StatusAccepted {
+	s.OverridePath("/marketdata/v1/AAPL/", Answer(http.StatusAccepted, ""))
+	if resp, _ := get(t, s, "/marketdata/v1/AAPL/quotes", tok); resp.StatusCode != http.StatusAccepted {
 		t.Errorf("after a second OverridePath: %d", resp.StatusCode)
 	}
-	s.OverridePath("/marketdata/v1/", nil)
+	s.OverridePath("/marketdata/v1/AAPL/", nil)
 	s.OverridePath("/marketdata/v1/none", nil)
-	if resp, _ := get(t, s, "/marketdata/v1/quotes", tok); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := get(t, s, "/marketdata/v1/AAPL/quotes", tok); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("after OverridePath(nil): %d", resp.StatusCode)
 	}
 	if resp, _ := get(t, s, "/trader/v1/accounts/x/previewOrder", tok); resp.StatusCode != http.StatusOK {
@@ -450,6 +450,8 @@ func TestOverridePath(t *testing.T) {
 		{"/trader/v1/", "matches requests that"},
 		{"GET /trader/v1/{a}/accountNumbers", "matches requests that"},
 		{"GET /trader/v1/accounts/{hash}/{what}", "matches requests that"},
+		{"GET /marketdata/v1/quotes", "serves the requests it matches"},
+		{"/marketdata/v1/", "matches requests that"},
 		{"GET /trader/v1/{a}/abc", "conflicts"},
 		{"GET /trader/v1/accounts/abc/{what}", "conflicts"},
 		{"GET /v1/oauth/token", "not under"},
@@ -484,7 +486,7 @@ func TestOverridePathMatchesOnlyItsPatterns(t *testing.T) {
 	if rec := serve(t, s, "/trader/v1/accounts/x/previewOrder/", auth); rec.Code != http.StatusTeapot || rec.Body.String() != "previewOrder/" {
 		t.Errorf("the pattern's own path: %d %s", rec.Code, rec.Body)
 	}
-	for _, path := range []string{"/trader/v1/accounts/x/previewOrder", "/marketdata/v1/movers"} {
+	for _, path := range []string{"/trader/v1/accounts/x/previewOrder", "/marketdata/v1/AAPL/quotes"} {
 		rec := serve(t, s, path, auth)
 		if rec.Code != http.StatusNotFound || rec.Body.String() != `{"message":"Not Found (the fake has no such route)"}` {
 			t.Errorf("%s beside a pattern: %d %v %s, want the fake's own 404", path, rec.Code, rec.Header(), rec.Body)
@@ -514,7 +516,7 @@ func TestOnAPI(t *testing.T) {
 	})
 	get(t, s, "/trader/v1/test", tok)
 	get(t, s, "/trader/v1/test", "")
-	get(t, s, "/marketdata/v1/quotes", tok)
+	get(t, s, "/marketdata/v1/AAPL/quotes", tok)
 	if resp, _ := get(t, s, "/trader/v1/test?refuse", tok); resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("the Override set by OnAPI did not answer its own request: %d", resp.StatusCode)
 	}

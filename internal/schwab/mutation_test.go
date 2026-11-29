@@ -193,6 +193,7 @@ func TestEveryMemberMutated(t *testing.T) {
 		"securitiesAccount.currentBalances", "securitiesAccount.positions.instrument.assetType",
 		"aggregatedBalance.liquidationValue", "instrument.assetType", "accounts.nickName",
 		"transferItems.instrument.optionDeliverables.deliverable.symbol",
+		"quote.52WeekHigh", "fundamental.divExDate", "reference.product", "candles.datetime", "previousCloseDate",
 	} {
 		if !mutated[path] {
 			t.Errorf("no member at %s was changed", path)

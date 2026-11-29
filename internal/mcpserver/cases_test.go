@@ -123,14 +123,16 @@ func TestEveryToolCovered(t *testing.T) {
 
 // toolTitles are the tools' titles, as design 10.0's table gives them.
 var toolTitles = map[string]string{
-	"auth_status":      "Schwab login status",
-	"list_accounts":    "Schwab accounts",
-	"get_balances":     "Schwab balances",
-	"get_positions":    "Schwab positions",
-	"get_transactions": "Schwab transactions",
-	"get_transaction":  "One Schwab transaction",
-	"get_orders":       "Schwab orders",
-	"get_order":        "One Schwab order",
+	"auth_status":       "Schwab login status",
+	"list_accounts":     "Schwab accounts",
+	"get_balances":      "Schwab balances",
+	"get_positions":     "Schwab positions",
+	"get_transactions":  "Schwab transactions",
+	"get_transaction":   "One Schwab transaction",
+	"get_orders":        "Schwab orders",
+	"get_order":         "One Schwab order",
+	"get_quotes":        "Schwab quotes",
+	"get_price_history": "Schwab price history",
 }
 
 // Every tool has design 10.0's title, as its own and in its annotations,

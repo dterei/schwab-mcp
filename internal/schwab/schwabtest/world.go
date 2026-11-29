@@ -479,7 +479,9 @@ func (s *Server) SetRowByID(hash string, id int64, body string) {
 // account_numbers.json with their elements of accounts.json, the rows of
 // transactions.json under the account each names, transaction.json as what
 // its row sends by id, the orders of orders.json under the account each
-// names, order.json as what its order sends by id, and user_preference.json.
+// names, order.json as what its order sends by id, user_preference.json,
+// and the quotes of quotes.json, whose candles the fake makes up from each
+// one's last price.
 func (s *Server) LoadFixtures() {
 	s.t.Helper()
 	s.mu.Lock()
@@ -587,6 +589,19 @@ func (s *Server) loadFixtures() error {
 		return fmt.Errorf("order.json: %w", err)
 	}
 	s.preference = string(mustFixture("user_preference.json"))
+	quotes := mustFixture("quotes.json")
+	ms, err := members(quotes, space(quotes, 0))
+	if err != nil {
+		return fmt.Errorf("quotes.json: %w", err)
+	}
+	for _, m := range ms {
+		if m.key == "errors" {
+			continue
+		}
+		if err := s.setQuotes(string(quotes[m.valStart:m.valEnd])); err != nil {
+			return fmt.Errorf("quotes.json: %w", err)
+		}
+	}
 	return nil
 }
 

@@ -222,6 +222,23 @@ func TestFakeAnswersDecode(t *testing.T) {
 		t.Errorf("the orders of an unknown hash: %v, want ErrInvalidAccount", err)
 	}
 
+	quotes, err := cl.Quotes(ctx, "AAPL", "SPY", "AAPL  261218C00200000", "$SPX", "SWPPX", "/ES", "EUR/USD", "ZQZQZ")
+	if err != nil || len(quotes.Quotes) != 7 || len(quotes.Problems) > 0 || !slices.Equal(quotes.Invalid, []string{"ZQZQZ"}) {
+		t.Fatalf("Quotes: %d quotes, problems %q, invalid %q, %v", len(quotes.Quotes), quotes.Problems, quotes.Invalid, err)
+	}
+	noProblems(t, quotes.Quotes, func(q Quote) []Problem { return q.Problems })
+	if q := quotes.Quotes[5]; q.Key != "/ESZ26" || q.Symbol != "/ESZ26" || q.Reference == nil || q.Reference.Product != "/ES" {
+		t.Errorf("the future asked by its root: %+v", q)
+	}
+	for _, every := range []CandleFrequency{DailyBars, Minute5} {
+		ph, err := cl.PriceHistory(ctx, PriceHistoryQuery{
+			Symbol: "AAPL", Frequency: every, Start: testNow.AddDate(0, 0, -14), End: testNow, PreviousClose: true,
+		})
+		if err != nil || len(ph.Problems) > 0 || len(ph.Candles) == 0 || ph.PreviousClose == nil {
+			t.Fatalf("PriceHistory(%s): %d candles, problems %q, %v", every, len(ph.Candles), ph.Problems, err)
+		}
+	}
+
 	s.SetUserPreference("")
 	pref, err := cl.UserPreference(ctx)
 	if err != nil || len(pref.Problems) > 0 || len(pref.Accounts) != 3 || pref.Accounts[0].NickName != "Account 1" {

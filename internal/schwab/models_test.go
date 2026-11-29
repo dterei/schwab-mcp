@@ -349,6 +349,42 @@ var liveKeys = map[reflect.Type][]string{
 		"schwabClientFunctionId",
 	},
 	reflect.TypeFor[Offer](): {"level2Permissions", "mktDataPermission"},
+	reflect.TypeFor[Quote](): {
+		"assetMainType", "assetSubType", "quoteType", "realtime", "ssid", "symbol", "quote", "reference", "fundamental",
+		"regular", "extended",
+	},
+	reflect.TypeFor[QuoteFigures](): {
+		"52WeekHigh", "52WeekLow", "askMICId", "askPrice", "askSize", "askTime", "bidMICId", "bidPrice", "bidSize", "bidTime",
+		"closePrice", "highPrice", "lastMICId", "lastPrice", "lastSize", "lowPrice", "mark", "markChange",
+		"markPercentChange", "netChange", "netPercentChange", "openPrice", "postMarketChange", "postMarketPercentChange",
+		"quoteTime", "securityStatus", "totalVolume", "tradeTime", "delta", "gamma", "impliedYield", "indAskPrice",
+		"indBidPrice", "indQuoteTime", "moneyIntrinsicValue", "openInterest", "rho", "theoreticalOptionValue", "theta",
+		"timeValue", "underlyingPrice", "vega", "volatility", "nAV", "futurePercentChange", "quotedInSession", "settleTime",
+		"tick", "tickAmount",
+	},
+	// But a future's futureTradingHours, a code whose runs of eight digits
+	// the hygiene tests refuse in a fixture.
+	reflect.TypeFor[QuoteReference](): {
+		"cusip", "description", "exchange", "exchangeName", "isHardToBorrow", "isShortable", "htbRate", "htbQuantity",
+		"optionable", "contractType", "daysToExpiration", "deliverables", "exerciseType", "expirationDay",
+		"expirationMonth", "expirationType", "expirationYear", "isPennyPilot", "lastTradingDay", "multiplier",
+		"settlementType", "strikePrice", "underlying", "underlyingAssetType", "futureExpirationDate", "futureIsActive",
+		"futureMultiplier", "futurePriceFormat", "futureSettlementPrice", "product", "isTradable",
+	},
+	reflect.TypeFor[Fundamental](): {
+		"avg10DaysVolume", "avg1YearVolume", "declarationDate", "divAmount", "divExDate", "divFreq", "divPayAmount",
+		"divPayDate", "divYield", "eps", "fundLeverageFactor", "lastEarningsDate", "nextDivExDate", "nextDivPayDate",
+		"peRatio",
+	},
+	reflect.TypeFor[RegularMarket](): {
+		"regularMarketLastPrice", "regularMarketLastSize", "regularMarketNetChange", "regularMarketPercentChange",
+		"regularMarketTradeTime",
+	},
+	reflect.TypeFor[ExtendedMarket](): {
+		"askPrice", "askSize", "bidPrice", "bidSize", "lastPrice", "lastSize", "mark", "quoteTime", "totalVolume", "tradeTime",
+	},
+	reflect.TypeFor[PriceHistory](): {"candles", "symbol", "empty", "previousClose", "previousCloseDate"},
+	reflect.TypeFor[Candle]():       {"open", "high", "low", "close", "volume", "datetime"},
 }
 
 // field is a struct field as JSON sees it.
@@ -1338,7 +1374,7 @@ func encodedList(enc []byte, key string) string {
 	return ""
 }
 
-// baseRecords are a record of each of the six types that Schwab's answers
+// baseRecords are a record of each of the types that Schwab's answers
 // hold, without problems, for tests to change.
 var baseRecords = []struct {
 	typ  reflect.Type
@@ -1350,7 +1386,16 @@ var baseRecords = []struct {
 	{reflect.TypeFor[Transaction](), baseTransaction},
 	{reflect.TypeFor[Order](), baseOrder},
 	{reflect.TypeFor[UserPreference](), `{"accounts":[],"streamerInfo":[],"offers":[]}`},
+	{reflect.TypeFor[Quote](), baseQuote},
+	{reflect.TypeFor[PriceHistory](), basePriceHistory},
 }
+
+// baseQuote is a quote with every key that Schwab sends on every quote.
+const baseQuote = `{"assetMainType":"EQUITY","realtime":true,"symbol":"AAPL"}`
+
+// basePriceHistory is an answer of price history without candles, with
+// every key that Schwab sends on every one.
+const basePriceHistory = `{"candles":[],"symbol":"AAPL","empty":true}`
 
 // baseOrder is an order with every key that Schwab sends on every order.
 const baseOrder = `{"orderStrategyType":"SINGLE","orderId":1004517688020,"status":"FILLED",` +
@@ -1444,7 +1489,8 @@ func TestOnlyJSONWhiteSpaceAround(t *testing.T) {
 var recordTypes = []reflect.Type{
 	reflect.TypeFor[AccountNumber](), reflect.TypeFor[Account](), reflect.TypeFor[Position](),
 	reflect.TypeFor[Instrument](), reflect.TypeFor[Transaction](), reflect.TypeFor[Order](),
-	reflect.TypeFor[ExecutionLeg](), reflect.TypeFor[UserPreference](),
+	reflect.TypeFor[ExecutionLeg](), reflect.TypeFor[UserPreference](), reflect.TypeFor[Quote](),
+	reflect.TypeFor[Fundamental](), reflect.TypeFor[PriceHistory](),
 }
 
 // reachable adds t, if it is a struct, and the struct types that it holds,
@@ -1559,13 +1605,17 @@ func fieldIndex(typ reflect.Type, name string) []int {
 }
 
 // problemsField returns the problems of v, a record, whether exported or not:
-// those of an instrument or an execution's leg are unexported.
+// those of an instrument, an execution's leg or a quote's fundamental block
+// are unexported.
 func problemsField(v reflect.Value) []Problem {
 	if f := v.FieldByName("Problems"); f.IsValid() {
 		return f.Interface().([]Problem)
 	}
 	if leg, ok := reflect.TypeAssert[*ExecutionLeg](v.Addr()); ok {
 		return leg.problems
+	}
+	if f, ok := reflect.TypeAssert[*Fundamental](v.Addr()); ok {
+		return f.problems
 	}
 	return v.Addr().Interface().(*Instrument).problems
 }

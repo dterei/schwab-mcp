@@ -17,42 +17,44 @@ import (
 // act on them, while their sentences can change.
 type errorCode string
 
-// The codes of a tool error (design 6.3). market_data_not_enabled comes
-// with the market tools.
+// The codes of a tool error (design 6.3).
 const (
-	codeNotConfigured     errorCode = "not_configured"
-	codeConfigUnreadable  errorCode = "config_unreadable"
-	codeNotLoggedIn       errorCode = "not_logged_in"
-	codeLoginExpired      errorCode = "login_expired"
-	codeAppRejected       errorCode = "app_rejected"
-	codeAppNotReady       errorCode = "app_not_ready"
-	codeTokenRefused      errorCode = "token_refused"
-	codeRateLimited       errorCode = "rate_limited"
-	codeEdgeRefused       errorCode = "edge_refused"
-	codeTimedOut          errorCode = "timed_out"
-	codeBusy              errorCode = "busy"
-	codeSchwabUnavailable errorCode = "schwab_unavailable"
-	codeSchwabRefused     errorCode = "schwab_refused"
-	codeTooBig            errorCode = "too_big"
-	codeAccountNotFound   errorCode = "account_not_found"
-	codeAccountAmbiguous  errorCode = "account_ambiguous"
-	codeAccountNotShared  errorCode = "account_not_shared"
-	codeNotFound          errorCode = "not_found"
-	codeBadArgument       errorCode = "bad_argument"
-	codeBadCursor         errorCode = "bad_cursor"
-	codeNoStore           errorCode = "no_store"
-	codeStoreNewer        errorCode = "store_newer"
-	codeStoreNeedsUpdate  errorCode = "store_needs_update"
-	codeStoreBusy         errorCode = "store_busy"
-	codeStoreUnusable     errorCode = "store_unusable"
-	codeInternal          errorCode = "internal"
+	codeNotConfigured    errorCode = "not_configured"
+	codeConfigUnreadable errorCode = "config_unreadable"
+	codeNotLoggedIn      errorCode = "not_logged_in"
+	codeLoginExpired     errorCode = "login_expired"
+	codeAppRejected      errorCode = "app_rejected"
+	codeAppNotReady      errorCode = "app_not_ready"
+	// codeMarketDataNotEnabled is a market data tool's 401 from Schwab
+	// with a login that works: the app lacks the Market Data product.
+	codeMarketDataNotEnabled errorCode = "market_data_not_enabled"
+	codeTokenRefused         errorCode = "token_refused"
+	codeRateLimited          errorCode = "rate_limited"
+	codeEdgeRefused          errorCode = "edge_refused"
+	codeTimedOut             errorCode = "timed_out"
+	codeBusy                 errorCode = "busy"
+	codeSchwabUnavailable    errorCode = "schwab_unavailable"
+	codeSchwabRefused        errorCode = "schwab_refused"
+	codeTooBig               errorCode = "too_big"
+	codeAccountNotFound      errorCode = "account_not_found"
+	codeAccountAmbiguous     errorCode = "account_ambiguous"
+	codeAccountNotShared     errorCode = "account_not_shared"
+	codeNotFound             errorCode = "not_found"
+	codeBadArgument          errorCode = "bad_argument"
+	codeBadCursor            errorCode = "bad_cursor"
+	codeNoStore              errorCode = "no_store"
+	codeStoreNewer           errorCode = "store_newer"
+	codeStoreNeedsUpdate     errorCode = "store_needs_update"
+	codeStoreBusy            errorCode = "store_busy"
+	codeStoreUnusable        errorCode = "store_unusable"
+	codeInternal             errorCode = "internal"
 )
 
 // errorCodes are every code, in the order of design 6.3's table, for the
 // tests that hold docs/mcp.md to them.
 var errorCodes = []errorCode{
 	codeNotConfigured, codeConfigUnreadable, codeNotLoggedIn, codeLoginExpired, codeAppRejected,
-	codeAppNotReady, codeTokenRefused, codeRateLimited, codeEdgeRefused, codeTimedOut, codeBusy,
+	codeAppNotReady, codeMarketDataNotEnabled, codeTokenRefused, codeRateLimited, codeEdgeRefused, codeTimedOut, codeBusy,
 	codeSchwabUnavailable, codeSchwabRefused, codeTooBig, codeAccountNotFound, codeAccountAmbiguous,
 	codeAccountNotShared, codeNotFound, codeBadArgument, codeBadCursor, codeNoStore, codeStoreNewer,
 	codeStoreNeedsUpdate, codeStoreBusy, codeStoreUnusable, codeInternal,
@@ -67,6 +69,9 @@ var errorText = map[errorCode]string{
 		"and see that the app says Ready For Use on developer.schwab.com.",
 	codeAppNotReady: "Schwab answers this way until the app says Ready For Use on developer.schwab.com, " +
 		"and for an account type its API does not serve.",
+	codeMarketDataNotEnabled: "Schwab refused market data to this app. Ask the user to add the Market Data Production " +
+		"product to the app on developer.schwab.com, and to run `schwabtx login` in their own terminal once Schwab has " +
+		"approved it; the account tools work without it.",
 	codeTokenRefused: "Schwab refused a token it had just issued.",
 	codeRateLimited: "Schwab is limiting requests from this app key, which every program using it shares. " +
 		"Try again in a minute.",

@@ -640,6 +640,111 @@ func FuzzUserPreference(f *testing.F) {
 	)
 }
 
+// A quote decoded from any bytes, with its blocks, has the properties
+// fuzzRecord lists. The seeds hold each block, the fundamental block's dates
+// in both of Schwab's forms and of the wrong kinds, and the fixtures' quotes.
+func FuzzQuote(f *testing.F) {
+	fundamental := `{"avg10DaysVolume":3.01570298E8,"avg1YearVolume":0.0,"divAmount":1.0,"divFreq":4,"divPayAmount":0.25,` +
+		`"divYield":0.5,"eps":6.13,"fundLeverageFactor":0.0,"peRatio":29.5,"divExDate":"2024-05-10T04:00:00Z",` +
+		`"nextDivExDate":"2026-11-10T00:00:00Z"}`
+	fuzzRecord[Quote](f,
+		baseQuote,
+		withKeys(baseQuote, "quote", `{"closePrice":1.5,"netChange":0.0,"securityStatus":"Normal","tradeTime":0,"lastPrice":1.5,"52WeekHigh":2}`,
+			"reference", `{"description":"Apple Inc","exchange":"Q","exchangeName":"NASDAQ","cusip":"037833100"}`,
+			"fundamental", fundamental,
+			"regular", `{"regularMarketLastPrice":1,"regularMarketLastSize":2,"regularMarketNetChange":0,"regularMarketPercentChange":0,"regularMarketTradeTime":1}`,
+			"extended", `{"quoteTime":1795654798123,"mark":1.5}`),
+		withKeys(baseQuote, "fundamental", withKeys(fundamental, "divExDate", "5", "divPayDate", `"soon"`, "eps", `"x"`)),
+		withKeys(baseQuote, "fundamental", `"x"`, "quote", "5", "reference", "[]"),
+		withKeys(baseQuote, "fundamental", "null", "quote", "null"),
+		`{"fundamental":{"eps":1},"fundamental":`+fundamental+","+baseQuote[1:],
+		withKeys(baseQuote, "reference", `{"description":"AAPL 12/18/2026 200.00 C","exchange":"O","exchangeName":"OPR",`+
+			`"expirationYear":2026,"expirationMonth":12,"expirationDay":18,"daysToExpiration":"23","lastTradingDay":1797642000000}`),
+		withKeys(baseQuote, "ssid", "1.5", "realtime", `"true"`, "symbol", ""),
+		strings.Replace(baseQuote, `"symbol"`, `"\u0073ymbol"`, 1),
+		" "+baseQuote+"\n",
+		withKeys(baseQuote, "problems", "5"),
+		withKeys(baseQuote, "problems", "[{}]"),
+	)
+}
+
+// A price history decoded from any bytes has the properties fuzzRecord
+// lists.
+func FuzzPriceHistory(f *testing.F) {
+	candle := `{"open":1.5,"high":2,"low":1,"close":1.75,"volume":100,"datetime":1795154400000}`
+	fuzzRecord[PriceHistory](f,
+		basePriceHistory,
+		withKeys(basePriceHistory, "candles", "["+candle+","+candle+"]", "empty", "false",
+			"previousClose", "1.25", "previousCloseDate", "1794895200000.0"),
+		withKeys(basePriceHistory, "candles", "["+withKeys(candle, "volume", "1.5e9", "datetime", `"x"`)+",null,5]"),
+		withKeys(basePriceHistory, "previousCloseDate", `"2026-11-17"`, "symbol", `""`),
+		withKeys(basePriceHistory, "candles", "{}"),
+		" "+basePriceHistory+"\n",
+		withKeys(basePriceHistory, "problems", "[{}]"),
+	)
+}
+
+// decodeQuotes reads any object of quotes: each member but the errors
+// entry a quote, as it decodes alone, under its key, in the order sent and
+// each key once, the last copy's; or a problem of the answer, for a member
+// that is not an object; and it refuses anything that is not an object.
+func FuzzDecodeQuotes(f *testing.F) {
+	for _, s := range []string{
+		string(readTestdata(f, "quotes.json")), `{}`, " { } ", `{"errors":{"invalidSymbols":["X"],"invalidSSIDs":[1,"2"]}}`,
+		`{"A":` + baseQuote + `,"A":5,"B":null,"errors":[]}`, `{"A":{},"errors":{"invalidSymbols":[1,null,{}]},"errors":{}}`,
+		`[]`, `null`, ``, `{"A":`, `{"A":{}} {}`,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, body []byte) {
+		a, err := decodeQuotes(body)
+		trimmed := bytes.Trim(body, jsonSpace)
+		switch {
+		case len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed):
+			if err == nil {
+				t.Fatalf("decodeQuotes(%q) = %+v, want an error", body, a)
+			}
+			return
+		case err != nil:
+			t.Fatalf("decodeQuotes(%q): %v", body, err)
+		}
+		keys, values, ok := jsonMembers(trimmed)
+		if !ok {
+			t.Fatal("jsonMembers refused what decodeQuotes took")
+		}
+		last := map[string]int{}
+		for i, k := range keys {
+			last[k] = i
+		}
+		var want []string
+		for i, k := range keys {
+			if k != "errors" && last[k] == i && bytes.HasPrefix(bytes.TrimLeft(values[i], jsonSpace), []byte("{")) {
+				want = append(want, k)
+			}
+		}
+		var got []string
+		for _, q := range a.Quotes {
+			got = append(got, q.Key)
+			var alone Quote
+			if err := json.Unmarshal(values[last[q.Key]], &alone); err != nil {
+				t.Fatal(err)
+			}
+			alone.Key = q.Key
+			if !reflect.DeepEqual(alone, q) {
+				t.Fatalf("the quote under %q of %q decodes differently alone", q.Key, body)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("decodeQuotes(%q) gave the keys %q, want %q", body, got, want)
+		}
+		for _, p := range a.Problems {
+			if strings.HasPrefix(p.What, "the JSON could not be read") || p.What == "" {
+				t.Fatalf("decodeQuotes(%q) has the problem %q", body, p)
+			}
+		}
+	})
+}
+
 // decodeList gives the records of any list, each with its own bytes and as
 // it decodes alone, and refuses anything else.
 func FuzzDecodeList(f *testing.F) {

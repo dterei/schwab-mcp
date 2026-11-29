@@ -94,6 +94,9 @@ var (
 	// occInText finds an OCC option symbol within text, with its strike in
 	// the group.
 	occInText = regexp.MustCompile(occRoot + `[0-9]{6}[CP]([0-9]{8})`)
+	// occInQuery is an OCC option symbol in a query, whose spaces a form
+	// writes as +, as in symbols=AAPL++261218C00200000.
+	occInQuery = regexp.MustCompile(strings.ReplaceAll(occRoot, " ", `[ +]`) + `[0-9]{6}[CP]([0-9]{8})`)
 	// maxAge finds the seconds of a header's max-age, such as
 	// Strict-Transport-Security's max-age=31536000, a year.
 	maxAge = regexp.MustCompile(`(?i)max-age=([0-9]+)`)
@@ -263,13 +266,13 @@ func (c *valueChecker) checkJSON(file, kind string, tab *table, root *node) {
 		where := pathName(path)
 		r, ruled, problem := rule{}, false, ""
 		if tab != nil {
-			r, ruled = tab.rule(path)
+			r, ruled = answerRule(kind, tab, path)
 			switch {
 			case ruled:
 				if problem = c.valueProblem(r, raw, in); problem != "" {
 					c.complain(file, where, problem)
 				}
-			case record != nil && !isField(record, path):
+			case record != nil && !isField(record, recordPath(kind, path)):
 				// A key that no field takes, which the census fails.
 			default:
 				c.complain(file, where, "no rule of the scrub policy for "+kind+" covers it")
@@ -291,6 +294,20 @@ func (c *valueChecker) checkJSON(file, kind string, tab *table, root *node) {
 	})
 }
 
+// recordPath returns path, a key path in an answer of kind, as a path in
+// its record: path itself, or, in an answer of records by key, path
+// without the key of the record; or nil for a path in the errors entry
+// of such an answer, which no record holds.
+func recordPath(kind string, path []string) []string {
+	if k, ok := kindByName(kind); ok && k.shape == keyedRecords && len(path) > 0 {
+		if path[0] == "errors" {
+			return nil
+		}
+		return path[1:]
+	}
+	return path
+}
+
 // isField reports whether a field of the records of type t takes the value
 // at path, its keys matched as encoding/json matches them.
 func isField(t reflect.Type, path []string) bool {
@@ -310,13 +327,14 @@ func kindByName(name string) (answerKind, bool) {
 
 // admitsLong reports whether r admits s, a string of 20 or more characters
 // that has passed r's check: an enum's grammar does, as do a symbol's, a
-// time's, a security's name's and the streamer's address's, and Schwab's
+// time's, a security's name's, the streamer's address's and a code of
+// sessions', and Schwab's
 // wording, and the fakes of a hash, the streamer's IDs and an error's ID;
 // a placeholder does not.
 func admitsLong(r rule, s string) bool {
 	switch r.class {
 	case classKeep:
-		return r.gram.values != nil || slices.Contains([]*grammar{symbolGrammar, timeGrammar, nameGrammar, urlGrammar}, r.gram)
+		return r.gram.values != nil || slices.Contains([]*grammar{symbolGrammar, marketSymbolGrammar, timeGrammar, nameGrammar, urlGrammar, sessionCodeGrammar}, r.gram)
 	case classPlaceholder:
 		return r.text.isWording(s)
 	case classMap:
@@ -657,8 +675,10 @@ func (c *valueChecker) scanDigits(file, where, text string, skip [][]int) {
 		}
 	}
 	exempt = append(exempt, uuidForm.FindAllStringIndex(text, -1)...)
-	for _, m := range occInText.FindAllStringSubmatchIndex(text, -1) {
-		exempt = append(exempt, m[2:4])
+	for _, re := range []*regexp.Regexp{occInText, occInQuery} {
+		for _, m := range re.FindAllStringSubmatchIndex(text, -1) {
+			exempt = append(exempt, m[2:4])
+		}
 	}
 	for _, m := range runs {
 		if !slices.ContainsFunc(exempt, func(e []int) bool { return e[0] <= m[0] && m[1] <= e[1] }) {
@@ -810,9 +830,20 @@ func TestValueHygieneCatches(t *testing.T) {
 			addAt("source", `{"parameter":"symbol"}`, "errors"), "errors.source.parameter: no rule of the scrub policy for errors covers it",
 		},
 		{
-			"a 200 of market data", "recorded/2026-11-08/001.json",
-			newAnswer("GET", "/marketdata/v1/quotes", 200, `{"SPY":{"quote":{"lastPrice":1.5}}}`), "an answer of no kind",
+			"a 200 of a route that checkAnswer does not read", "recorded/2026-11-08/001.json",
+			newAnswer("GET", "/marketdata/v1/AAPL/quotes", 200, `{"AAPL":{"quote":{"lastPrice":1.5}}}`), "an answer of no kind",
 		},
+
+		// Quotes come by symbol, each held to the quote's table, and their
+		// errors entry to its own.
+		{"a quote's symbol that is no symbol", "quotes.json", setAt(`"12345678"`, "SPY", "symbol"), "SPY.symbol: not a symbol"},
+		{"a quote's key with eight digits", "quotes.json", renameAt("12345678", "SPY"), "12345678, its key: eight digits"},
+		{"a quote's figure that is no number", "quotes.json", setAt(`"1.5"`, "SPY", "quote", "lastPrice"), "SPY.quote.lastPrice: not a number"},
+		{"a quote's key that no field takes", "quotes.json", addAt("zzNote", `"short"`, "SPY"), ""},
+		{"an invalid symbol that is no symbol", "quotes.json", setAt(`["12345678"]`, "errors", "invalidSymbols"), "errors.invalidSymbols: not a symbol"},
+		{"an errors entry's key of no list", "quotes.json", addAt("note", `"x"`, "errors"), "errors.note: no rule of the scrub policy for quotes covers it"},
+		{"an option's quote in a query", "quotes.json", editEntry(func(e *schwabtest.Entry) { e.Request.Query += "%2CXYZ+++261218P00012345" }), ""},
+		{"candles' figure that is no number", "pricehistory.json", setAt(`true`, "candles", "volume"), "candles.volume: not a number"},
 		{"an error with a key of no error's", "errors/invalid_account_400.json", addAt("accountNumber", `"29470135"`), "an answer of no kind"},
 		{
 			"an account's answer that is a page", "accounts.json", replaceText(string(readTestdata(t, "accounts.json")), "<html><body>Hi</body></html>"),

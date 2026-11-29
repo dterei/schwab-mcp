@@ -203,6 +203,19 @@ var (
 	// apiURLGrammar is an address of Schwab's API, as Akamai's page quotes
 	// the one asked for.
 	apiURLGrammar = stringGrammar("an address of Schwab's API", apiURLForm.MatchString)
+	// marketSymbolGrammar is a symbol as Market Data names one: any that
+	// isSymbol takes, a currency pair, such as EUR/USD, among them, and a
+	// future's root or contract without its exchange, such as /ES or
+	// /ESZ26.
+	marketSymbolGrammar = stringGrammar("a symbol", func(s string) bool { return isSymbol(s) || futureForm.MatchString(s) })
+	// exchangeGrammar is Schwab's one-character code of an exchange, such
+	// as Q, 0 or @.
+	exchangeGrammar = stringGrammar("an exchange's code", exchangeForm.MatchString)
+	// priceFormatGrammar is a future's price format, such as D,D.
+	priceFormatGrammar = stringGrammar("a price format", priceFormatForm.MatchString)
+	// sessionCodeGrammar is a code of Schwab's for a market's sessions,
+	// such as GLBX(de=1640;0=-17001600;1=r-17001600d-15551640;7=d-16401555).
+	sessionCodeGrammar = stringGrammar("a code of sessions", sessionCodeForm.MatchString)
 )
 
 var (
@@ -234,6 +247,16 @@ var (
 		`[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [A-Z]{3,4} [0-9]{4}$`)
 	// threeDigits is an HTTP status.
 	threeDigits = regexp.MustCompile(`^[0-9]{3}$`)
+	// futureForm is a future's root or contract as Market Data names it,
+	// such as /ES or /ESZ26.
+	futureForm = regexp.MustCompile(`^/[A-Z][A-Z0-9]{0,3}(?:[FGHJKMNQUVXZ][0-9]{2})?$`)
+	// exchangeForm is one printable character, as Schwab codes an exchange.
+	exchangeForm = regexp.MustCompile(`^[!-~]$`)
+	// priceFormatForm is a future's price format, such as D,D.
+	priceFormatForm = regexp.MustCompile(`^[A-Z0-9,./]{1,12}$`)
+	// sessionCodeForm is a code of sessions, such as a future's trading
+	// hours.
+	sessionCodeForm = regexp.MustCompile(`^[A-Za-z0-9()=;,:.+ -]{1,128}$`)
 )
 
 // isTime reports whether s is a time as Schwab writes one, which readTime
@@ -356,6 +379,18 @@ var (
 	quantityTypes  = enumOf("ALL_SHARES", "DOLLARS", "SHARES")
 	divCapGains    = enumOf("REINVEST", "PAYOUT")
 	executionTypes = enumOf("FILL", "CANCELED")
+	// The enums of quotes: the spec's lists, and the values seen where it
+	// has none.
+	quoteAssetTypes = enumOf("BOND", "EQUITY", "FOREX", "FUTURE", "FUTURE_OPTION", "INDEX", "MUTUAL_FUND", "OPTION")
+	assetSubTypes   = enumOf("COE", "PRF", "ADR", "GDR", "CEF", "ETF", "ETN", "UIT", "WAR", "RGT", "OEF", "MMF")
+	quoteTypes      = enumOf("NBBO", "NFL")
+	// securityStatuses: the spec has none, and these have been seen.
+	securityStatuses = enumOf("Normal", "Closed", "Halted", "Unknown")
+	contractTypes    = enumOf("C", "P")
+	exerciseTypes    = enumOf("A", "E")
+	expirationTypes  = enumOf("M", "Q", "W", "S")
+	settlementTypes  = enumOf("A", "P")
+	fundStrategies   = enumOf("A", "L", "P", "Q", "S")
 	// faultCodes are the gateway's codes, those of testdata/errors.
 	faultCodes = enumOf("messaging.adaptors.http.flow.GatewayTimeout", "messaging.adaptors.http.flow.ServiceUnavailable",
 		"oauth.v2.InvalidApiKey", "protocol.http.TooBigBody")
@@ -576,6 +611,89 @@ var userPreferenceTable = &table{rules: slices.Concat(
 	keepAt(codeGrammar, "streamerInfo.schwabClientChannel", "streamerInfo.schwabClientFunctionId"),
 )}
 
+// quoteFigures are the figures and times of a quote's quote block.
+var quoteFigures = []string{
+	"closePrice", "netChange", "tradeTime", "lastPrice", "netPercentChange", "futurePercentChange", "bidPrice", "askPrice",
+	"mark", "markChange", "markPercentChange", "openPrice", "highPrice", "lowPrice", "52WeekHigh", "52WeekLow", "nAV",
+	"postMarketChange", "postMarketPercentChange", "bidSize", "askSize", "lastSize", "totalVolume", "openInterest",
+	"quoteTime", "bidTime", "askTime", "indQuoteTime", "settleTime", "delta", "gamma", "theta", "vega", "rho",
+	"volatility", "impliedYield", "theoreticalOptionValue", "moneyIntrinsicValue", "timeValue", "underlyingPrice",
+	"indBidPrice", "indAskPrice", "tick", "tickAmount",
+}
+
+// quoteTable is the policy for a quote: market data, which names no one,
+// all kept, in the forms that Market Data sends. Its numbers are figures,
+// times in Unix milliseconds and Schwab's numbers for securities, none of
+// them money of an account's.
+var quoteTable = &table{rules: slices.Concat(
+	keepAt(marketSymbolGrammar, "symbol", "reference.underlying", "reference.product", "reference.futureActiveSymbol"),
+	keepAt(quoteAssetTypes, "assetMainType", "reference.underlyingAssetType"),
+	keepAt(assetSubTypes, "assetSubType"),
+	keepAt(quoteTypes, "quoteType"),
+	keepAt(boolGrammar, "realtime", "quote.quotedInSession"),
+	keepAt(boolGrammar, under("reference", "isHardToBorrow", "isShortable", "optionable", "isPennyPilot", "futureIsActive",
+		"futureIsTradable", "isTradable")...),
+	keepAt(numberGrammar, "ssid"),
+	keepAt(numberGrammar, under("quote", quoteFigures...)...),
+	keepAt(numberGrammar, under("reference", "htbRate", "htbQuantity", "strikePrice", "multiplier", "expirationYear",
+		"expirationMonth", "expirationDay", "daysToExpiration", "lastTradingDay", "futureExpirationDate", "futureMultiplier",
+		"futureSettlementPrice")...),
+	keepAt(numberGrammar, under("fundamental", "avg10DaysVolume", "avg1YearVolume", "divAmount", "divFreq", "divPayAmount",
+		"divYield", "eps", "fundLeverageFactor", "peRatio", "sharesOutstanding")...),
+	keepAt(numberGrammar, under("regular", "regularMarketLastPrice", "regularMarketLastSize", "regularMarketNetChange",
+		"regularMarketPercentChange", "regularMarketTradeTime")...),
+	keepAt(numberGrammar, under("extended", "bidPrice", "askPrice", "lastPrice", "mark", "bidSize", "askSize", "lastSize",
+		"totalVolume", "quoteTime", "tradeTime")...),
+	keepAt(timeGrammar, under("fundamental", "declarationDate", "divExDate", "divPayDate", "nextDivExDate",
+		"nextDivPayDate", "lastEarningsDate")...),
+	keepAt(securityStatuses, "quote.securityStatus"),
+	keepAt(venueGrammar, "quote.bidMICId", "quote.askMICId", "quote.lastMICId"),
+	keepAt(nameGrammar, "reference.description", "reference.exchangeName", "reference.deliverables", "reference.fsiDesc"),
+	keepAt(exchangeGrammar, "reference.exchange"),
+	keepAt(cusipGrammar, "reference.cusip"),
+	keepAt(codeGrammar, "reference.otcMarketTier", "reference.marketMaker"),
+	keepAt(contractTypes, "reference.contractType"),
+	keepAt(exerciseTypes, "reference.exerciseType"),
+	keepAt(expirationTypes, "reference.expirationType", "reference.uvExpirationType"),
+	keepAt(settlementTypes, "reference.settlementType"),
+	keepAt(priceFormatGrammar, "reference.futurePriceFormat"),
+	keepAt(sessionCodeGrammar, "reference.futureTradingHours", "reference.tradingHours"),
+	keepAt(fundStrategies, "fundamental.fundStrategy"),
+)}
+
+// quoteErrorsTable is the policy for the errors entry of an answer of
+// quotes, beside its quotes: the symbols that Schwab did not know, which it
+// echoes as asked, so that one of any other form, such as an account
+// number asked as a symbol, is refused.
+var quoteErrorsTable = &table{rules: slices.Concat(
+	keepAt(marketSymbolGrammar, "errors.invalidSymbols"),
+	keepAt(cusipGrammar, "errors.invalidCusips"),
+	keepAt(numberGrammar, "errors.invalidSSIDs"),
+)}
+
+// priceHistoryTable is the policy for a symbol's price history: market
+// data, kept.
+var priceHistoryTable = &table{rules: slices.Concat(
+	keepAt(marketSymbolGrammar, "symbol"),
+	keepAt(boolGrammar, "empty"),
+	keepAt(numberGrammar, "previousClose", "previousCloseDate"),
+	keepAt(numberGrammar, under("candles", "open", "high", "low", "close", "volume", "datetime")...),
+)}
+
+// answerRule returns the rule for the values at path in an answer of kind,
+// whose table is tab, and whether there is one: tab's for the path, or, in
+// an answer of records by key, tab's for the path within its record, and
+// quoteErrorsTable's for its errors entry.
+func answerRule(kind string, tab *table, path []string) (rule, bool) {
+	if k, ok := kindByName(kind); ok && k.shape == keyedRecords && len(path) > 0 {
+		if path[0] == "errors" {
+			return quoteErrorsTable.rule(path)
+		}
+		return tab.rule(path[1:])
+	}
+	return tab.rule(path)
+}
+
 // errorsTable is the policy for Schwab's errors in JSON: the account API's
 // message, the Market Data API's errors, the gateway's fault and the token
 // endpoint's error. An error's ID is mapped; its status and codes are
@@ -612,6 +730,8 @@ var policyTables = map[string]*table{
 	"order":          orderTable,
 	"allOrders":      orderTable,
 	"userPreference": userPreferenceTable,
+	"quotes":         quoteTable,
+	"priceHistory":   priceHistoryTable,
 	errorsKind:       errorsTable,
 }
 
@@ -621,7 +741,8 @@ var policyTables = map[string]*table{
 // of the kind errors when it has the shape of one of Schwab's errors, as
 // errorShaped says, on any path: so is each file of testdata/errors, the
 // token endpoint's refusals among them. Any other answer, such as one of
-// market data, is of no kind the policy covers. pages are errorPages'.
+// a route that checkAnswer does not read, is of no kind the policy covers.
+// pages are errorPages'.
 func policyKindOf(pages []*errorPage, e schwabtest.Entry, body []byte) (string, bool) {
 	if e.Response.Status == http.StatusOK {
 		route, ok := e.Route()
@@ -639,11 +760,11 @@ func policyKindOf(pages []*errorPage, e schwabtest.Entry, body []byte) (string, 
 
 // unscrubbedKinds are the kinds of answer whose tables hold the hand-made
 // fixtures (hygiene_test.go) but that the scrubber does not scrub yet: the
-// orders', whose table no recording of real orders has been held to. The
-// scrubber leaves a recorded answer of one out, and says that it does not
-// scrub its kind yet, until a recording of orders has been read and the
-// kind is taken off.
-var unscrubbedKinds = []string{"orders", "order", "allOrders"}
+// orders' and market data's, whose tables no recording of real answers has
+// been held to. The scrubber leaves a recorded answer of one out, and says
+// that it does not scrub its kind yet, until a recording of the kind has
+// been read and the kind is taken off.
+var unscrubbedKinds = []string{"orders", "order", "allOrders", "quotes", "priceHistory"}
 
 // scrubbedKindOf returns the kind of the answer that e names, given its
 // body, as policyKindOf does, and whether the scrubber scrubs it: an
@@ -1043,6 +1164,7 @@ func TestScrubPolicyFitsTheRecords(t *testing.T) {
 	for name, tab := range map[string]*table{
 		"accountNumbers": accountNumbersTable, "accounts": accountTable, "transactions": transactionTable,
 		"instruments": instrumentTable, "userPreference": userPreferenceTable, "errors": errorsTable, "orders": orderTable,
+		"quotes": quoteTable, "quoteErrors": quoteErrorsTable, "priceHistory": priceHistoryTable,
 	} {
 		for i, r := range tab.rules {
 			for _, other := range tab.rules[i+1:] {

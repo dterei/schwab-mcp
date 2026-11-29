@@ -77,57 +77,78 @@ func (fs *findings) add(f finding) {
 }
 
 // An answerKind is a kind of answer that checkAnswer reads: that of one of
-// the account routes.
+// the routes of testdataKinds.
 type answerKind struct {
 	name  string           // as checkAnswer takes it, such as "accounts"
 	route schwabtest.Route // the route that answers with it
 	typ   reflect.Type     // its records' type
-	list  bool             // a list of records, rather than one
+	shape answerShape      // how the answer holds them
 	// decode decodes an answer of the kind as the Client does, and returns
-	// its records.
-	decode func(r *reply) ([]reflect.Value, error)
+	// its records, and the problems of the answer itself, beside its
+	// records', which only an answer of records by key has.
+	decode func(r *reply) ([]reflect.Value, []Problem, error)
 }
 
 // answerKindOf returns the kind of answer called name, which route answers
 // with: records of type T, a list of them or one, decoded with the Client's
 // list or one.
-func answerKindOf[T any](name string, route schwabtest.Route, isList bool) answerKind {
-	decode := func(r *reply) ([]reflect.Value, error) {
+func answerKindOf[T any](name string, route schwabtest.Route, shape answerShape) answerKind {
+	decode := func(r *reply) ([]reflect.Value, []Problem, error) {
 		var records []T
-		if isList {
+		if shape == recordList {
 			rs, err := list[T](r, name)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			records = rs
 		} else {
 			rec, err := one[T](r, name)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			records = []T{rec}
 		}
-		vs := make([]reflect.Value, len(records))
-		for i := range records {
-			vs[i] = reflect.ValueOf(&records[i]).Elem()
-		}
-		return vs, nil
+		return valuesOf(records), nil, nil
 	}
-	return answerKind{name: name, route: route, typ: reflect.TypeFor[T](), list: isList, decode: decode}
+	return answerKind{name: name, route: route, typ: reflect.TypeFor[T](), shape: shape, decode: decode}
+}
+
+// valuesOf returns each record, addressable.
+func valuesOf[T any](records []T) []reflect.Value {
+	vs := make([]reflect.Value, len(records))
+	for i := range records {
+		vs[i] = reflect.ValueOf(&records[i]).Elem()
+	}
+	return vs
+}
+
+// quotesKind is the kind of the quotes' answer, quotes by symbol, decoded
+// as Client.Quotes decodes it.
+var quotesKind = answerKind{
+	name: "quotes", route: schwabtest.QuotesRoute, typ: reflect.TypeFor[Quote](), shape: keyedRecords,
+	decode: func(r *reply) ([]reflect.Value, []Problem, error) {
+		a, err := decodeQuotes(r.body)
+		if err != nil {
+			return nil, nil, &decodeError{what: "the quotes", err: err}
+		}
+		return valuesOf(a.Quotes), a.Problems, nil
+	},
 }
 
 // answerKinds are the kinds of answer that checkAnswer reads, each named
 // after its route.
 var answerKinds = []answerKind{
-	answerKindOf[AccountNumber]("accountNumbers", schwabtest.AccountNumbersRoute, true),
-	answerKindOf[Account]("accounts", schwabtest.AccountsRoute, true),
-	answerKindOf[Account]("account", schwabtest.AccountRoute, false),
-	answerKindOf[Transaction]("transactions", schwabtest.TransactionsRoute, true),
-	answerKindOf[Transaction]("transaction", schwabtest.TransactionRoute, false),
-	answerKindOf[Order]("orders", schwabtest.OrdersRoute, true),
-	answerKindOf[Order]("order", schwabtest.OrderRoute, false),
-	answerKindOf[Order]("allOrders", schwabtest.AllOrdersRoute, true),
-	answerKindOf[UserPreference]("userPreference", schwabtest.UserPreferenceRoute, false),
+	answerKindOf[AccountNumber]("accountNumbers", schwabtest.AccountNumbersRoute, recordList),
+	answerKindOf[Account]("accounts", schwabtest.AccountsRoute, recordList),
+	answerKindOf[Account]("account", schwabtest.AccountRoute, oneRecord),
+	answerKindOf[Transaction]("transactions", schwabtest.TransactionsRoute, recordList),
+	answerKindOf[Transaction]("transaction", schwabtest.TransactionRoute, oneRecord),
+	answerKindOf[Order]("orders", schwabtest.OrdersRoute, recordList),
+	answerKindOf[Order]("order", schwabtest.OrderRoute, oneRecord),
+	answerKindOf[Order]("allOrders", schwabtest.AllOrdersRoute, recordList),
+	answerKindOf[UserPreference]("userPreference", schwabtest.UserPreferenceRoute, oneRecord),
+	quotesKind,
+	answerKindOf[PriceHistory]("priceHistory", schwabtest.PriceHistoryRoute, oneRecord),
 }
 
 // kindOfRoute returns the kind of answer that route answers with, if it is
@@ -163,7 +184,7 @@ func checkAnswer(kind string, body []byte) []finding {
 	}
 	k := answerKinds[i]
 	var fs findings
-	records, err := k.decode(&reply{header: http.Header{}, body: body})
+	records, own, err := k.decode(&reply{header: http.Header{}, body: body})
 	if err != nil {
 		// The decoders' own words name only kinds and counts, while
 		// encoding/json's, for what is not JSON, can quote it.
@@ -174,6 +195,9 @@ func checkAnswer(kind string, body []byte) []finding {
 		}
 		fs.add(finding{check: problemCheck, what: what, fails: true})
 		return fs.list
+	}
+	for _, p := range own {
+		fs.add(finding{check: problemCheck, path: p.Path, what: valueFree(p.What), fails: true})
 	}
 	for _, rec := range records {
 		recordsIn(rec, "", func(path string, ps []Problem) {
@@ -190,7 +214,7 @@ func checkAnswer(kind string, body []byte) []finding {
 	var v any
 	_ = dec.Decode(&v)
 	c := newCensus()
-	for _, rec := range recordsOf(v) {
+	for _, rec := range k.recordsOf(v) {
 		unknown, nulls := c.add(k.typ, rec)
 		for _, u := range unknown {
 			what := "no field takes it"
@@ -209,10 +233,20 @@ func checkAnswer(kind string, body []byte) []finding {
 	return fs.list
 }
 
-// recordsOf returns the records of v, an answer decoded as any that its
-// kind's decoder took: each element of a list, a list of one taken for one
-// record among them, or else v.
-func recordsOf(v any) []any {
+// recordsOf returns the records of v, an answer of k decoded as any that
+// k's decoder took: each element of a list, a list of one taken for one
+// record among them; the value of each member of an object of records by
+// key but its errors entry, in no order; or else v.
+func (k answerKind) recordsOf(v any) []any {
+	if m, ok := v.(map[string]any); ok && k.shape == keyedRecords {
+		var records []any
+		for _, key := range slices.Sorted(maps.Keys(m)) {
+			if key != "errors" {
+				records = append(records, m[key])
+			}
+		}
+		return records
+	}
 	if elems, ok := v.([]any); ok {
 		return elems
 	}
@@ -245,8 +279,8 @@ func TestAnswerKinds(t *testing.T) {
 		t.Fatalf("%d kinds of answer, and %d kinds of fixture", len(answerKinds), len(testdataKinds))
 	}
 	for i, want := range testdataKinds {
-		if k := answerKinds[i]; k.route != want.route || k.typ != want.typ || k.list != want.list {
-			t.Errorf("kind %q: %s, %s, a list %v; the fixtures': %s, %s, a list %v", k.name, k.route, k.typ, k.list, want.route, want.typ, want.list)
+		if k := answerKinds[i]; k.route != want.route || k.typ != want.typ || k.shape != want.shape {
+			t.Errorf("kind %q: %s, %s, %v; the fixtures': %s, %s, %v", k.name, k.route, k.typ, k.shape, want.route, want.typ, want.shape)
 		}
 	}
 	for _, k := range answerKinds {
@@ -292,6 +326,21 @@ func TestCheckAnswer(t *testing.T) {
 		{"no transactions", "transactions", " [] ", nil},
 		{"a transaction", "transaction", baseTransaction, nil},
 		{"preferences", "userPreference", pref, nil},
+		{"quotes", "quotes", `{"AAPL":` + baseQuote + `,"SPY":` + baseQuote + `,"errors":{"invalidSymbols":["X"]}}`, nil},
+		{"no quote", "quotes", `{"errors":{"invalidSymbols":["X"]}}`, nil},
+		{"price history", "priceHistory", basePriceHistory, nil},
+		{"quotes in a list", "quotes", "[" + baseQuote + "]", []string{"problem: the answer is an array, not an object"}},
+		{"a quote that is not an object", "quotes", `{"A":5,"B":null}`, []string{
+			"problem: A: Schwab sent a number where an object was expected",
+			"problem: B: Schwab sent null where an object was expected",
+		}},
+		{"a quote's problem", "quotes", `{"A":` + withKeys(baseQuote, "realtime", `"x"`) + `}`, []string{
+			"problem: realtime: Schwab sent a string where a boolean was expected",
+		}},
+		{"a quote's unknown key", "quotes", `{"A":` + withKeys(baseQuote, "zz", "1") + `}`, []string{"unknown key: zz: no field takes it"}},
+		{"errors that are no lists", "quotes", `{"errors":{"invalidSymbols":"X","invalidCusips":[5]}}`, []string{
+			"problem: errors.invalidSymbols: Schwab sent a string where an array was expected",
+		}},
 
 		{"an object for a list", "accounts", `{"x":1,"x":1}`, []string{"problem: the answer is an object, not a list"}},
 		{"null for a list", "transactions", "null", []string{"problem: the answer is null, not a list"}},
@@ -1131,6 +1180,25 @@ func TestCheckTheFakesAnswers(t *testing.T) {
 	check("userPreference", "/trader/v1/userPreference", nil)
 	f.SetUserPreference("")
 	check("userPreference", "/trader/v1/userPreference", nil)
+	keys, _, ok := jsonMembers(readTestdata(t, "quotes.json"))
+	if !ok {
+		t.Fatal("quotes.json is not an object")
+	}
+	symbols := slices.DeleteFunc(keys, func(k string) bool { return k == "errors" })
+	check("quotes", "/marketdata/v1/quotes", url.Values{"symbols": {strings.Join(symbols, ",") + ",/ES,ZQZQZ"}})
+	check("quotes", "/marketdata/v1/quotes", url.Values{"symbols": {"ZQZQZ"}})
+	for _, every := range CandleFrequencies() {
+		q, err := PriceHistoryQuery{Symbol: "AAPL", Frequency: every, Start: testNow.AddDate(0, -2, 0), End: testNow, PreviousClose: true}.values()
+		if err != nil {
+			t.Fatal(err)
+		}
+		check("priceHistory", "/marketdata/v1/pricehistory", q)
+	}
+	q, err := PriceHistoryQuery{Symbol: "ZQZQZ", Frequency: DailyBars, Start: testNow.AddDate(0, -1, 0), End: testNow}.values()
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("priceHistory", "/marketdata/v1/pricehistory", q)
 	for _, k := range answerKinds {
 		if kinds[k.name] == 0 {
 			t.Errorf("no answer of %s was checked", k.name)

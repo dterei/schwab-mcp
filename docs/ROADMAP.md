@@ -370,8 +370,9 @@ The data your return calculators need, kept complete and current.
 
 ### M3. MCP server, read-only
 
-The server serves accounts, balances, positions, transactions and orders
-today (see [the MCP server](mcp.md)); market data comes next.
+The server serves accounts, balances, positions, transactions, orders,
+quotes and price history today (see [the MCP server](mcp.md)); the rest of
+market data comes next.
 
 - [x] `cmd/schwab-mcp` on the official Go MCP SDK, stdio transport first:
       over stdio every MCP protocol version works, including the elicitation
@@ -380,9 +381,10 @@ today (see [the MCP server](mcp.md)); market data comes next.
       client's configuration holds no secret
 - [x] Typed models and fake-server endpoints for orders, the three read
       endpoints, with fixtures modeled on captured orders
-- [ ] Typed models and fake-server endpoints for market data: quotes, price
-      history, option chains and expirations, instruments, market hours,
-      movers
+- [x] Typed models and fake-server endpoints for quotes and price
+      history, with fixtures modeled on captured answers
+- [ ] Typed models and fake-server endpoints for the rest of market data:
+      option chains and expirations, instruments, market hours, movers
 - [x] The read-only tools for accounts, balances, positions and
       transactions: `auth_status`, `list_accounts`, `get_balances`,
       `get_positions`, `get_transactions` and `get_transaction`, each with
@@ -391,7 +393,10 @@ today (see [the MCP server](mcp.md)); market data comes next.
 - [x] The read-only tools for orders, `get_orders` and `get_order`: the
       orders an order holds, such as a bracket's, listed flat under it,
       and its tag shown only as where it came from
-- [ ] The read-only tools for market data in the
+- [x] The read-only tools for quotes and price history, `get_quotes` and
+      `get_price_history`, and the error `market_data_not_enabled` for an
+      app without the Market Data product
+- [ ] The read-only tools for the rest of market data in the
       [tool catalog](#mcp-tool-catalog), with
       input and output schemas, structured results and `readOnlyHint`. The
       SDK checks every result against its tool's output schema, and the
