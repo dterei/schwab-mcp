@@ -216,13 +216,14 @@ func labelAccounts(accounts []portableAccount) {
 	}
 }
 
-// account returns the exported account whose id is id.
-func (p *portable) account(id int64) (portableAccount, bool) {
+// account returns the exported account whose id is id: every row's
+// account is exported.
+func (p *portable) account(id int64) portableAccount {
 	i, ok := slices.BinarySearchFunc(p.accounts, id, func(a portableAccount, id int64) int { return cmp.Compare(a.id, id) })
 	if !ok {
-		return portableAccount{}, false
+		return portableAccount{id: id, label: fmt.Sprintf("A%d", id)}
 	}
-	return p.accounts[i], true
+	return p.accounts[i]
 }
 
 // An instrumentKind is what kind of thing a security is, as the portable
@@ -461,4 +462,54 @@ func (s ExportSkip) Line() string {
 		line += ": " + s.Hint
 	}
 	return line
+}
+
+// twoRowEvents pairs the two rows that a History file writes for one event
+// in which shares leave for cash, such as a cash merger or a redemption
+// (flag two_row_event): a sell of the cash without shares, and a row
+// booked other that takes the shares out on the same day, of the same
+// symbol. It returns each cash row's share row, by key, when it has
+// exactly one such row and that row no other cash row.
+func (p *portable) twoRowEvents() map[portableKey]*LedgerRow {
+	type day struct {
+		account int64
+		day     nytime.Date
+		symbol  string
+	}
+	cash, shares := map[day][]*LedgerRow{}, map[day][]*LedgerRow{}
+	for i := range p.rows {
+		x := &p.rows[i]
+		if !slices.Contains(x.Flags, "two_row_event") || x.Symbol == "" || x.AmountCents == nil {
+			continue
+		}
+		d := day{x.AccountID, x.Day, strings.ToUpper(x.Symbol)}
+		switch {
+		case x.Category == "sell" && x.QuantityMicros == nil && *x.AmountCents > 0:
+			cash[d] = append(cash[d], x)
+		case x.Category == "other" && x.QuantityMicros != nil && *x.QuantityMicros < 0 && *x.AmountCents == 0:
+			shares[d] = append(shares[d], x)
+		}
+	}
+	out := map[portableKey]*LedgerRow{}
+	for d, c := range cash {
+		if s := shares[d]; len(c) == 1 && len(s) == 1 {
+			out[portableKey{c[0].AccountID, c[0].Ref}] = s[0]
+		}
+	}
+	return out
+}
+
+// isOptionEnd reports whether x is a History file's row that ends an
+// option without cash: its expiration, or its assignment or exercise,
+// whose trade of the stock is a row of its own.
+func isOptionEnd(x *LedgerRow, in instrument) bool {
+	if x.Source != "file" || in.kind != kindOption || x.QuantityMicros == nil || *x.QuantityMicros == 0 ||
+		x.AmountCents == nil || *x.AmountCents != 0 {
+		return false
+	}
+	switch strings.ToLower(x.Kind) {
+	case "expired", "assigned", "exercised", "exchange or exercise":
+		return true
+	}
+	return false
 }

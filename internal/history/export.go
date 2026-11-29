@@ -759,7 +759,8 @@ func (e *Export) WriteDir(dir string) error {
 // write.
 func (e *Export) one() error {
 	if e.files != nil {
-		if len(e.files) > 1 {
+		// Ghostfolio's file stands alone, its list of skipped rows aside.
+		if e.Format != "ghostfolio" {
 			return fmt.Errorf("-format %s writes %d files; give -dir", e.Format, len(e.files))
 		}
 		return nil
