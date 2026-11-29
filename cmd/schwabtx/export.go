@@ -38,6 +38,7 @@ func runExport(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 	show := fl.Bool("show-accounts", false, "add each row's full account number")
 	out := fl.String("o", "", "write to this file, readable only by you, instead of stdout")
 	dir := fl.String("dir", "", "write each table to a file of its own in this folder, with manifest.json")
+	manual := fl.String("ghostfolio-manual", "", "with -format ghostfolio: symbols, comma-separated, to give custom profiles in place of Yahoo's, or all")
 	fl.Usage = func() {
 		fmt.Fprint(fl.Output(), "Usage of schwabtx export:\n\n  schwabtx export [flags]\n\nWrites what the store holds as CSV or JSON Lines. What -what names:\n\n")
 		for _, k := range kinds {
@@ -65,6 +66,16 @@ func runExport(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 		return fmt.Errorf("-format pp writes %d files; give -dir", len(portable))
 	}
 	o := history.ExportOptions{Format: *format, Account: *account, All: *all, Raw: *raw, ShowAccounts: *show}
+	if *manual != "" {
+		if *format != "ghostfolio" {
+			return errors.New("-ghostfolio-manual is for -format ghostfolio")
+		}
+		for m := range strings.SplitSeq(*manual, ",") {
+			if m = strings.TrimSpace(m); m != "" {
+				o.Manual = append(o.Manual, m)
+			}
+		}
+	}
 	for w := range strings.SplitSeq(*what, ",") {
 		if w = strings.TrimSpace(w); w != "" {
 			o.What = append(o.What, w)

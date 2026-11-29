@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/dterei/schwab-mcp/internal/history/schwabfile"
 	"github.com/dterei/schwab-mcp/internal/mask"
@@ -65,10 +66,13 @@ type portableSecurity struct {
 	underlying                                      string
 }
 
-// A portableCash is an account's cash at a market date's close.
+// A portableCash is an account's cash at a market date's close: its
+// cashBalance, which leaves out the cash that a margin account's debit or
+// short sales hold (margin).
 type portableCash struct {
-	day   nytime.Date
-	cents int64
+	day    nytime.Date
+	cents  int64
+	margin bool
 }
 
 // readPortable reads what a portable format needs, of the account given
@@ -156,7 +160,7 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 			var id int64
 			var c portableCash
 			var day string
-			if err := rows.Scan(&id, &day, &c.cents); err != nil {
+			if err := rows.Scan(&id, &day, &c.cents, &c.margin); err != nil {
 				return err
 			}
 			c.day = nytime.Date(day)
@@ -169,51 +173,74 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 			}
 			p.cash[id] = list
 			return nil
-		}, `SELECT v.account_id, v.market_date, v.cash_cents FROM snapshots v`+where+cond+
+		}, `SELECT v.account_id, v.market_date, v.cash_cents,
+			EXISTS (SELECT 1 FROM balances b WHERE b.snapshot_id = v.snapshot_id AND b.balance_set = 'current'
+				AND b.figure IN ('marginBalance', 'shortBalance') AND CAST(b.value_as_sent AS REAL) <> 0) AS margin
+			FROM snapshots v`+where+cond+
 			`v.in_session_date IS NULL AND v.cash_cents IS NOT NULL
 			ORDER BY v.account_id, v.market_date, v.fetched_at, v.snapshot_id`, args...); err != nil {
 			return nil, err
 		}
 	}
 
+	// Every account of the store is read, so that an account's label is
+	// the same in every export of the store, whatever it exports.
+	var all []portableAccount
 	if err := queryEach(w, func(rows *sql.Rows) error {
 		var a portableAccount
 		var nickname sql.NullString
 		err := rows.Scan(&a.id, &a.masked, &nickname)
-		a.nickname = strings.TrimSpace(nickname.String)
-		p.accounts = append(p.accounts, a)
+		a.nickname = cleanNickname(nickname.String)
+		all = append(all, a)
 		return err
-	}, `SELECT a.account_id, a.account, a.nickname FROM json_each(?) k JOIN accounts a ON a.account_id = k.value
-		ORDER BY a.account_id`, mustJSON(slices.Sorted(maps.Keys(ids)))); err != nil {
+	}, `SELECT account_id, account, nickname FROM accounts ORDER BY account_id`); err != nil {
 		return nil, err
 	}
-	labelAccounts(p.accounts)
+	labelAccounts(all)
+	for _, a := range all {
+		if ids[a.id] {
+			p.accounts = append(p.accounts, a)
+		}
+	}
 	return p, nil
 }
 
-// labelAccounts gives each account its label (portableAccount).
+// labelAccounts gives each account its label: Schwab and its masked
+// number, with its ref when another account's number ends the same way.
+// Nicknames, which you can change at Schwab, name no account: the files
+// would then name it otherwise from one export to the next.
 func labelAccounts(accounts []portableAccount) {
-	nicknames := map[string]int{}
-	for _, a := range accounts {
-		if a.nickname != "" {
-			nicknames[strings.ToLower(a.nickname)]++
-		}
-	}
 	labels := map[string]int{}
 	for i := range accounts {
 		a := &accounts[i]
 		a.label = "Schwab " + a.masked
-		if a.nickname != "" && nicknames[strings.ToLower(a.nickname)] == 1 {
-			a.label = a.nickname
-		}
-		labels[strings.ToLower(a.label)]++
+		labels[a.label]++
 	}
 	for i := range accounts {
 		a := &accounts[i]
-		if labels[strings.ToLower(a.label)] > 1 {
+		if labels[a.label] > 1 {
 			a.label = fmt.Sprintf("%s (A%d)", a.label, a.id)
 		}
 	}
+}
+
+// cleanNickname returns a nickname as the files show it, beside its
+// account's label: its spaces made one, without control characters; ""
+// when it holds a run of 8 digits or more once its other characters are
+// taken out, which could be an account number that masking missed, such
+// as one written 2947.0135.
+func cleanNickname(s string) string {
+	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+	digits := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, s)
+	if len(digits) >= 8 {
+		return ""
+	}
+	return s
 }
 
 // account returns the exported account whose id is id: every row's
@@ -236,7 +263,8 @@ const (
 	kindOption                      // an option on a stock or an index
 	kindFuture                      // a future
 	kindFutureOption                // an option on a future
-	kindBond                        // a bond or anything known only by a CUSIP
+	kindBond                        // a bond, known by its CUSIP, priced in percent of its face
+	kindCUSIP                       // a stock or a fund known only by its CUSIP, as a delisted one
 )
 
 // An instrument is a security as a portable format names it.
@@ -255,6 +283,18 @@ type instrument struct {
 	// assumedMultiplier says that an option's multiplier of 100 was not
 	// read but assumed.
 	assumedMultiplier bool
+}
+
+// id names the instrument, the same however a row names it: an option by
+// its OCC symbol, a bond by its CUSIP, anything else by its symbol.
+func (in instrument) id() string {
+	switch {
+	case in.kind == kindOption && in.occ != "":
+		return in.occ
+	case (in.kind == kindBond || in.kind == kindCUSIP) && in.cusip != "":
+		return in.cusip
+	}
+	return strings.ToUpper(in.symbol)
 }
 
 // instrumentOf returns the instrument that a security key, or failing that
@@ -304,12 +344,16 @@ func (p *portable) instrumentOf(key, symbol string) (instrument, bool) {
 		if s.multiplier == nil {
 			in.multiplier = 0
 		}
-	case s.assetType == "FIXED_INCOME" || schwab.IsCUSIP(in.symbol):
+	case s.assetType == "FIXED_INCOME" || s.assetType == "" && schwab.IsCUSIP(in.symbol):
+		// A History file names a bond by its CUSIP, and says nothing of its
+		// asset type.
 		in.kind = kindBond
 		if in.cusip == "" && schwab.IsCUSIP(in.symbol) {
 			in.cusip = in.symbol
 		}
-	case isTicker(in.symbol) && (s.assetType == "" || s.assetType == "EQUITY" || s.assetType == "COLLECTIVE_INVESTMENT" ||
+	case schwab.IsCUSIP(in.symbol):
+		in.kind, in.cusip = kindCUSIP, cmp.Or(in.cusip, in.symbol)
+	case ticker.MatchString(in.symbol) && (s.assetType == "" || s.assetType == "EQUITY" || s.assetType == "COLLECTIVE_INVESTMENT" ||
 		s.assetType == "MUTUAL_FUND" || s.assetType == "ETF"):
 		in.kind = kindStock
 	default:
@@ -326,23 +370,6 @@ func isOptionSymbol(s string) bool {
 	}
 	_, ok := schwabfile.ParseOption(s)
 	return ok
-}
-
-// isTicker reports whether s is a plain ticker: letters and digits that
-// start with a letter, with one share class after a slash or a dot, such
-// as AAPL, BRK/B or BRK.B.
-func isTicker(s string) bool {
-	if s == "" || s[0] < 'A' || s[0] > 'Z' {
-		return false
-	}
-	base, class, found := strings.Cut(s, "/")
-	if !found {
-		base, class, found = strings.Cut(s, ".")
-	}
-	alnum := func(t string) bool {
-		return t != "" && !strings.ContainsFunc(t, func(r rune) bool { return (r < 'A' || r > 'Z') && (r < '0' || r > '9') })
-	}
-	return alnum(base) && (!found || alnum(class)) && len(s) <= 12
 }
 
 // yahooTicker returns a plain ticker as Yahoo writes it: a share class
@@ -484,9 +511,9 @@ func (p *portable) twoRowEvents() map[portableKey]*LedgerRow {
 		}
 		d := day{x.AccountID, x.Day, strings.ToUpper(x.Symbol)}
 		switch {
-		case x.Category == "sell" && x.QuantityMicros == nil && *x.AmountCents > 0:
+		case x.Rule == "file.proceeds" && x.QuantityMicros == nil && *x.AmountCents > 0:
 			cash[d] = append(cash[d], x)
-		case x.Category == "other" && x.QuantityMicros != nil && *x.QuantityMicros < 0 && *x.AmountCents == 0:
+		case x.Rule == "file.holding" && x.QuantityMicros != nil && *x.QuantityMicros < 0 && *x.AmountCents == 0:
 			shares[d] = append(shares[d], x)
 		}
 	}

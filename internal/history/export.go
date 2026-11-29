@@ -171,6 +171,9 @@ type ExportOptions struct {
 	// ShowAccounts adds each row's full account number, as
 	// account_number.
 	ShowAccounts bool
+	// Manual names the securities, by symbol, that -format ghostfolio
+	// gives a custom profile in place of Yahoo's; "all" names every one.
+	Manual []string
 }
 
 // An Export is what Export read from the store, held in memory until it is
