@@ -15,8 +15,10 @@ import (
 var ErrNoSignChange = errors.New("the cash is all paid or all received, so no rate of return fits it")
 
 // ErrNoRoot is XIRR's error for cash that changes sign but whose value no
-// rate from -100% to about 2,200,000% makes 0, as when it touches 0
-// without crossing.
+// rate that XIRR searches makes 0, as when the value comes near 0 without
+// reaching it. XIRR searches the rates that compound, from the cash's
+// first day to its last, or over a year when that is longer, to a return
+// from about -100% to about 2,200,000%.
 var ErrNoRoot = errors.New("no rate of return fits the cash")
 
 // A MultipleRootsError is XIRR's error for cash that several rates fit, as
@@ -35,7 +37,11 @@ func (e *MultipleRootsError) Error() string {
 }
 
 // The rates that XIRR searches, as x = ln(1 + rate): from about -100%
-// (rate = e^-25 - 1) to about 2,200,000% (e^10 - 1), in xSteps steps.
+// (rate = e^-25 - 1) to about 2,200,000% (e^10 - 1), in xSteps steps. For
+// cash whose first and last days are less than a year apart, the range is
+// divided by the part of a year between them, so that it is the return
+// over those days that is in it, not the annual rate: a day's 3% is an
+// annual rate of about 4,800,000%.
 const (
 	xLow, xHigh = -25.0, 10.0
 	xSteps      = 7000
@@ -54,15 +60,29 @@ const (
 // It finds every rate it can: it looks for a change of sign of the cash's
 // value at rates close together over the whole range, and then narrows
 // each down by halving to within 1e-15 of 1 + rate; so it does not depend
-// on a first guess, as Newton's method does.
+// on a first guess, as Newton's method does. Where the value comes nearer
+// 0 at a rate than at the rates on either side, without a change of sign,
+// it looks between them for where the value turns back, and if it has
+// crossed 0 there, narrows down the two rates on each side: two rates
+// closer together than the steps are found too.
 func XIRR(cash []Flow) (float64, error) {
+	x, _, _, err := xirr(cash)
+	if err != nil {
+		return 0, err
+	}
+	return math.Expm1(x), nil
+}
+
+// xirr returns XIRR's rate as x = ln(1 + rate), and the first and the last
+// day whose cash does not add up to 0.
+func xirr(cash []Flow) (float64, nytime.Date, nytime.Date, error) {
 	byDay := map[nytime.Date]float64{}
 	for _, c := range cash {
 		if _, err := parseDay(c.Day); err != nil {
-			return 0, err
+			return 0, "", "", err
 		}
 		if math.IsNaN(c.Amount) || math.IsInf(c.Amount, 0) {
-			return 0, fmt.Errorf("the cash of %s is not a number", c.Day)
+			return 0, "", "", fmt.Errorf("the cash of %s is not a number", c.Day)
 		}
 		byDay[c.Day] += c.Amount
 	}
@@ -74,7 +94,7 @@ func XIRR(cash []Flow) (float64, error) {
 	}
 	slices.Sort(days)
 	if len(days) == 0 {
-		return 0, ErrNoSignChange
+		return 0, "", "", ErrNoSignChange
 	}
 	amounts := make([]float64, len(days))
 	years := make([]float64, len(days))
@@ -83,7 +103,7 @@ func XIRR(cash []Flow) (float64, error) {
 		amounts[i] = byDay[d]
 		n, err := daysBetween(days[0], d)
 		if err != nil {
-			return 0, err
+			return 0, "", "", err
 		}
 		years[i] = float64(n) / 365
 		if i > 0 && (amounts[i] > 0) != (amounts[i-1] > 0) {
@@ -91,33 +111,54 @@ func XIRR(cash []Flow) (float64, error) {
 		}
 	}
 	if changes == 0 {
-		return 0, ErrNoSignChange
+		return 0, "", "", ErrNoSignChange
 	}
 	f := npv(amounts, years)
+	lo, hi := xLow, xHigh
+	if span := years[len(years)-1]; span < 1 {
+		lo, hi = xLow/span, xHigh/span
+	}
+	xs := make([]float64, xSteps+1)
+	vs := make([]float64, xSteps+1)
+	for i := range xs {
+		xs[i] = lo + (hi-lo)*float64(i)/xSteps
+		vs[i] = f(xs[i])
+	}
 	var roots []float64
-	prevX, prev := xLow, f(xLow)
 	for i := 1; i <= xSteps; i++ {
-		x := xLow + (xHigh-xLow)*float64(i)/xSteps
-		v := f(x)
+		x, v, prev := xs[i], vs[i], vs[i-1]
 		switch {
 		case v == 0:
 			roots = append(roots, x)
 		case prev != 0 && (v > 0) != (prev > 0):
-			roots = append(roots, bisect(f, prevX, x))
+			roots = append(roots, bisect(f, xs[i-1], x))
 		}
-		prevX, prev = x, v
 	}
+	// Where the value is nearer 0 at a step than at the steps on either
+	// side, all of one sign, it may cross 0 and come back between them.
+	for i := 1; i < xSteps; i++ {
+		prev, v, next := vs[i-1], vs[i], vs[i+1]
+		if v == 0 || (prev > 0) != (v > 0) || (next > 0) != (v > 0) ||
+			math.Abs(v) >= math.Abs(prev) || math.Abs(v) > math.Abs(next) {
+			continue
+		}
+		s := math.Copysign(1, v)
+		if m := turn(f, xs[i-1], xs[i+1], s); s*f(m) < 0 {
+			roots = append(roots, bisect(f, xs[i-1], m), bisect(f, m, xs[i+1]))
+		}
+	}
+	slices.Sort(roots)
 	switch len(roots) {
 	case 0:
-		return 0, ErrNoRoot
+		return 0, "", "", ErrNoRoot
 	case 1:
-		return math.Expm1(roots[0]), nil
+		return roots[0], days[0], days[len(days)-1], nil
 	}
 	rates := make([]float64, len(roots))
 	for i, x := range roots {
 		rates[i] = math.Expm1(x)
 	}
-	return 0, &MultipleRootsError{Roots: rates}
+	return 0, "", "", &MultipleRootsError{Roots: rates}
 }
 
 // npv returns the value at the first day of amounts received years after
@@ -156,6 +197,24 @@ func bisect(f func(float64) float64, a, b float64) float64 {
 			a, fa = m, fm
 		} else {
 			b = m
+		}
+	}
+	return a + (b-a)/2
+}
+
+// turn returns the x in [a, b] at which s*f is least, s being 1 or -1,
+// narrowed down by thirds: where f turns back toward the sign of s, when
+// it turns once in [a, b].
+func turn(f func(float64) float64, a, b, s float64) float64 {
+	for range 200 {
+		m1, m2 := a+(b-a)/3, b-(b-a)/3
+		if m1 == a || m2 == b {
+			break
+		}
+		if s*f(m1) < s*f(m2) {
+			b = m2
+		} else {
+			a = m1
 		}
 	}
 	return a + (b-a)/2

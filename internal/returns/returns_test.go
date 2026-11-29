@@ -85,6 +85,73 @@ func TestTimeWeightedInceptionAndClose(t *testing.T) {
 	}
 }
 
+// A run of days without a value that starts from nothing starts on the day
+// before its first flow, its Inception, as though its days had been valued
+// at 0: a Monday's deposit after a Friday of nothing makes a day's step,
+// exact, not a gap that spreads the day's 1% over the weekend.
+func TestTimeWeightedFromNothingInGap(t *testing.T) {
+	flows := []Flow{{"2024-01-08", 1000}}
+	r, err := TimeWeighted([]Value{{"2024-01-05", 0}, {"2024-01-08", 1010}}, flows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Undefined != "" || !near(r.Return, 0.01, 1e-15) || r.Inception != "2024-01-07" || r.Approximate() {
+		t.Errorf("a Monday's deposit: %+v", r)
+	}
+	daily, _ := TimeWeighted([]Value{{"2024-01-05", 0}, {"2024-01-06", 0}, {"2024-01-07", 0}, {"2024-01-08", 1010}}, flows)
+	if daily.Return != r.Return || daily.Inception != r.Inception {
+		t.Errorf("valued each day: %+v, not %+v", daily, r)
+	}
+	// Twenty days of nothing, then a deposit: Modified Dietz from the day
+	// before it gives 100/1000, where over the whole run it gave 3/11.
+	r, _ = TimeWeighted([]Value{{"2024-01-01", 0}, {"2024-01-31", 1100}}, []Flow{{"2024-01-21", 1000}})
+	if r.Undefined != "" || !near(r.Return, 0.1, 1e-15) || r.Inception != "2024-01-20" ||
+		len(r.Gaps) != 1 || r.Gaps[0] != (Gap{From: "2024-01-20", To: "2024-01-31", Large: true}) {
+		t.Errorf("a deposit within a month: %+v", r)
+	}
+}
+
+// A run of days without a value that ends with nothing after a flow out
+// ends on that flow's day, the flow taken to have emptied the portfolio;
+// the run is listed in Gaps for that assumption, however short what is
+// left of it. A last flow in empties nothing.
+func TestTimeWeightedToNothingInGap(t *testing.T) {
+	r, _ := TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-10", -1100}})
+	if r.Undefined != "" || !near(r.Return, 0.1, 1e-15) || len(r.Gaps) != 1 ||
+		r.Gaps[0] != (Gap{From: "2024-05-31", To: "2024-06-30", Large: true}) {
+		t.Errorf("emptied within a month: %+v", r)
+	}
+	// Emptied the day after the last value: the return is that day's, and
+	// the run is still a gap.
+	r, _ = TimeWeighted([]Value{{"2024-06-09", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-10", -1100}})
+	if r.Undefined != "" || !near(r.Return, 0.1, 1e-15) || len(r.Gaps) != 1 ||
+		r.Gaps[0] != (Gap{From: "2024-06-09", To: "2024-06-30", Large: true}) {
+		t.Errorf("emptied the next day: %+v", r)
+	}
+	// MD-D's 2,000 out of 1,000 is then a gain of 100% in two days, not an
+	// average capital below 0.
+	r, _ = TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-02", -2000}})
+	if r.Undefined != "" || !near(r.Return, 1, 1e-15) || len(r.Gaps) != 1 || !r.Gaps[0].Large {
+		t.Errorf("MD-D: %+v", r)
+	}
+	// A last flow in: Modified Dietz over the whole run, 50/285.
+	r, _ = TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-10", -1100}, {"2024-06-20", 50}})
+	if r.Undefined != "" || !near(r.Return, 10.0/57, 1e-15) || len(r.Gaps) != 1 {
+		t.Errorf("a last flow in: %+v", r)
+	}
+}
+
+// A period in which nothing was held has no return, not a return of 0.
+func TestTimeWeightedNothingHeld(t *testing.T) {
+	r, err := TimeWeighted([]Value{{"2024-01-01", 0}, {"2024-01-15", 0}, {"2024-01-31", 0}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Undefined == "" || r.UndefinedOn != "2024-01-31" || r.Inception != "" || r.Approximate() {
+		t.Errorf("%+v", r)
+	}
+}
+
 // A value without anything held or put in, as interest on nothing, has no
 // return: PP counts it as 0 with a warning.
 func TestTimeWeightedNoBase(t *testing.T) {
@@ -131,11 +198,33 @@ func TestTimeWeightedGaps(t *testing.T) {
 }
 
 // A sub-period whose average capital is not positive has no return, and
-// neither has the period (MD-D: Modified Dietz would give -115%).
+// neither has the period (MD-D with 100 left at its end, which is then no
+// close: Modified Dietz would give -127%).
 func TestTimeWeightedNegativeCapital(t *testing.T) {
-	r, _ := TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-02", -2000}})
+	r, _ := TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 100}}, []Flow{{"2024-06-02", -2000}})
 	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" {
 		t.Errorf("%+v", r)
+	}
+}
+
+// A day or sub-period that loses more than all there was, 1 + r below 0,
+// leaves the period without a return from its end: chained, a later gain
+// would lower the return. A loss of all there was, -100%, is a return.
+func TestTimeWeightedLossOfMoreThanAll(t *testing.T) {
+	// 1,000 to -100 is -110%; the next day's 10% does not count.
+	r, _ := TimeWeighted([]Value{{"2024-01-01", 1000}, {"2024-01-02", -100}, {"2024-01-03", 1100}}, []Flow{{"2024-01-03", 1100}})
+	if r.Undefined == "" || r.UndefinedOn != "2024-01-02" {
+		t.Errorf("a day: %+v", r)
+	}
+	// A large deposit and a loss within a month: Modified Dietz gives
+	// -7000/6333.33, -110.5%, and the next day's 50% does not count.
+	r, _ = TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 4000}, {"2024-07-01", 6000}}, []Flow{{"2024-06-15", 10000}})
+	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" || len(r.Gaps) != 1 {
+		t.Errorf("a sub-period: %+v", r)
+	}
+	r, _ = TimeWeighted([]Value{{"2024-01-01", 1000}, {"2024-01-02", 0}}, nil)
+	if r.Undefined != "" || r.Return != -1 {
+		t.Errorf("a loss of all: %+v", r)
 	}
 }
 
@@ -290,6 +379,51 @@ func TestXIRRUndefined(t *testing.T) {
 	}
 }
 
+// XIRR finds rates closer together than its steps, between which the
+// value crosses 0 and comes back without a change of sign at the steps:
+// such cash fits several rates, and has no money-weighted return. Cash
+// whose value only comes near 0 still fits none.
+func TestXIRRCloseRoots(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cash  []Flow
+		roots []float64
+	}{
+		// The value times (1 + r)^2 is -1000(u - 1.1)(u - 1.102), u = 1 + r.
+		{"10% and 10.2%", []Flow{{"2021-01-01", -1000}, {"2022-01-01", 2202}, {"2023-01-01", -1212.20}}, []float64{0.1, 0.102}},
+		// The value times (1 + r)^3 is -1000(u - 1.1)(u - 1.102)(u - 1.5).
+		{"10%, 10.2% and 50%", []Flow{
+			{"2021-01-01", -1000},
+			{"2022-01-01", 3702},
+			{"2023-01-01", -4515.20},
+			{"2024-01-01", 1818.30},
+		}, []float64{0.1, 0.102, 0.5}},
+	} {
+		_, err := XIRR(tc.cash)
+		var m *MultipleRootsError
+		if !errors.As(err, &m) || len(m.Roots) != len(tc.roots) {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		for i, r := range tc.roots {
+			if !near(m.Roots[i], r, 1e-11) {
+				t.Errorf("%s: root %d is %.15f, want %.12f", tc.name, i, m.Roots[i], r)
+			}
+		}
+	}
+	// The second as an account's: 1,000 at the start, 3,702 out, 4,515.20
+	// in, 1,818.30 at the end.
+	m, err := MoneyWeighted(Value{"2021-01-01", 1000}, Value{"2024-01-01", 1818.30},
+		[]Flow{{"2022-01-01", -3702}, {"2023-01-01", 4515.20}})
+	if err != nil || m.Undefined == "" || len(m.Roots) != 3 {
+		t.Errorf("an account's: %+v, %v", m, err)
+	}
+	// The value times (1 + r)^2 is -100u^2 + 230u - 133, at most -0.75.
+	if _, err := XIRR([]Flow{{"2021-01-01", -100}, {"2022-01-01", 230}, {"2023-01-01", -133}}); !errors.Is(err, ErrNoRoot) {
+		t.Errorf("near 0: %v", err)
+	}
+}
+
 // The money-weighted return: -V_S, the flows reversed, +V_E; the period's
 // return is over the days from the first cash, so not over an empty start.
 func TestMoneyWeighted(t *testing.T) {
@@ -308,6 +442,50 @@ func TestMoneyWeighted(t *testing.T) {
 	m, _ = MoneyWeighted(Value{"2021-01-01", 0}, Value{"2023-01-01", 0}, []Flow{{"2022-01-01", 230}})
 	if m.Undefined == "" {
 		t.Errorf("all paid in: %+v", m)
+	}
+}
+
+// Over fewer days than a year, XIRR searches by the return over the days,
+// not by the annual rate, so an ordinary day or week has its money-weighted
+// return, whose annual rate is far beyond the range searched over a year.
+// The period's return comes from ln(1 + rate), so that it is the day's
+// even when the annual rate rounds to -100%.
+func TestMoneyWeightedShortPeriods(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		end            Value
+		annual, period float64
+	}{
+		{"a day's 3%", Value{"2024-01-02", 1030}, 48481.724527501361858, 0.03},
+		{"a day's -7%", Value{"2024-01-02", 930}, -0.999999999996864720793, -0.07},
+		{"a week's 25%", Value{"2024-01-08", 1250}, 113021.514196609682532, 0.25},
+		{"a day's -20%", Value{"2024-01-02", 800}, -1, -0.2},
+	} {
+		m, err := MoneyWeighted(Value{"2024-01-01", 1000}, tc.end, nil)
+		if err != nil || m.Undefined != "" || !near(m.Annual, tc.annual, 1e-12*math.Max(1, math.Abs(tc.annual))) ||
+			!near(m.Period, tc.period, 1e-12) {
+			t.Errorf("%s: %+v, %v", tc.name, m, err)
+		}
+	}
+	if x, err := XIRR([]Flow{{"2024-01-01", -1000}, {"2024-01-02", 1030}}); err != nil || !near(x, 48481.724527501361858, 1e-12*48481.7) {
+		t.Errorf("XIRR of a day's 3%%: %v, %v", x, err)
+	}
+}
+
+// The period's money-weighted return is over the days of cash, from the
+// first day whose cash does not add up to 0 to the last: not over months
+// after an account was emptied, nor from a day whose flows cancel.
+func TestMoneyWeightedDaysOfCash(t *testing.T) {
+	m, _ := MoneyWeighted(Value{"2023-01-01", 1000}, Value{"2024-01-01", 0}, []Flow{{"2023-01-31", -1100}})
+	if m.Undefined != "" || m.Base != "2023-01-01" || !near(m.Annual, 2.188680476905303383, 1e-12) ||
+		!near(m.Period, 0.1, 1e-12) {
+		t.Errorf("emptied early: %+v", m)
+	}
+	m, _ = MoneyWeighted(Value{"2024-01-01", 0}, Value{"2024-12-30", 1100},
+		[]Flow{{"2024-01-10", 1000}, {"2024-01-10", -1000}, {"2024-06-30", 1000}})
+	if m.Undefined != "" || m.Base != "2024-06-30" || !near(m.Annual, 0.209369971088127853, 1e-12) ||
+		!near(m.Period, 0.1, 1e-12) {
+		t.Errorf("a day whose flows cancel: %+v", m)
 	}
 }
 
@@ -354,6 +532,19 @@ func TestRefused(t *testing.T) {
 	}
 	if _, err := ModifiedDietz(Value{"2024-01-02", 1}, Value{"2024-01-01", 1}, nil); err == nil {
 		t.Error("a period that ends before it starts was taken")
+	}
+	if _, err := ModifiedDietz(Value{"2024-01-01", math.NaN()}, Value{"2024-01-31", 1}, nil); err == nil {
+		t.Error("a start that is not a number was taken")
+	}
+	if _, err := ModifiedDietz(Value{"2024-01-01", 1}, Value{"2024-01-31", math.Inf(1)}, nil); err == nil {
+		t.Error("an end that is not a number was taken")
+	}
+	for _, day := range []nytime.Date{"2024-01-01", "2023-12-01"} {
+		start, end := Value{"2024-01-01", 1000}, Value{day, 1100}
+		_, md := ModifiedDietz(start, end, nil)
+		if _, err := MoneyWeighted(start, end, nil); err == nil || md == nil || err.Error() != md.Error() {
+			t.Errorf("a money-weighted period to %s: %v, where Modified Dietz says %v", day, err, md)
+		}
 	}
 	_ = nytime.Date("")
 }

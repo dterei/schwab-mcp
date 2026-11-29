@@ -82,11 +82,17 @@ func (r TWR) Approximate() bool { return len(r.Gaps) > 0 }
 // two values more than a day apart, a run whose days hold a flow is one
 // Modified Dietz sub-period (ModifiedDietz), which for one day is the same
 // formula, and is listed in Gaps; a run without flows needs nothing more.
-// Before the portfolio holds anything, days count for nothing. A day whose
-// base, V_{t-1} + I_t, or a sub-period whose average capital, is 0 or less
-// while the portfolio holds something has no return, and neither has the
-// period. values are by day, at most one a day; flows outside the period
-// are left out.
+// Before the portfolio holds anything, days count for nothing: a run that
+// starts from nothing is counted from the day before its first flow, with
+// nothing. A run that ends with nothing, and whose last flow is out, is
+// counted to that flow's day, with nothing: that assumes the flow emptied
+// the portfolio, so the run is listed in Gaps even when it is then counted
+// over a single day. A day whose base, V_{t-1} + I_t, or a sub-period whose
+// average capital, is 0 or less while the portfolio holds something has no
+// return, and neither has the period; nor has a day or sub-period that
+// loses more than all there was, 1 + r below 0, nor a period in which
+// nothing was held. values are by day, at most one a day; flows outside
+// the period are left out.
 func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 	if err := checkValues(values); err != nil {
 		return TWR{}, err
@@ -104,22 +110,35 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 		if a.Amount == 0 && b.Amount == 0 && len(in) == 0 {
 			continue // nothing held, nothing moved: before the start, or after a close
 		}
-		if !started {
-			started = true
-			if a.Amount == 0 {
-				out.Inception = a.Day
+		// The sub-period is the run less its days that hold nothing: those
+		// before the first flow when a is nothing, and, when b is nothing,
+		// those after a last flow out, taken to have emptied the portfolio.
+		from, to := a, b
+		if a.Amount == 0 && len(in) > 0 {
+			if d := dayBefore(in[0].Day); d > a.Day {
+				from = Value{Day: d}
 			}
 		}
-		r, capital, err := dietz(a, b, in)
+		if n := len(in); b.Amount == 0 && n > 0 && in[n-1].Day < b.Day &&
+			slices.ContainsFunc(in, func(f Flow) bool { return f.Day == in[n-1].Day && f.Amount < 0 }) {
+			to = Value{Day: in[n-1].Day}
+		}
+		if !started {
+			started = true
+			if from.Amount == 0 {
+				out.Inception = from.Day
+			}
+		}
+		r, capital, err := dietz(from, to, in)
 		if err != nil {
 			// A sub-period without a return leaves the period without one;
 			// the result says why. The input was good.
 			out.Undefined, out.UndefinedOn = err.Error(), b.Day
 			return out, nil //nolint:nilerr // the error is the result's Undefined
 		}
-		span, _ := daysBetween(a.Day, b.Day)
+		span, _ := daysBetween(from.Day, b.Day)
 		if span > 1 && len(in) > 0 {
-			g := Gap{From: a.Day, To: b.Day}
+			g := Gap{From: from.Day, To: b.Day}
 			for _, f := range in {
 				if math.Abs(f.Amount) >= largeFlow*capital {
 					g.Large = true
@@ -127,7 +146,20 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 			}
 			out.Gaps = append(out.Gaps, g)
 		}
+		if 1+r < 0 {
+			// Growth below nothing does not chain: a later gain would lower
+			// the return.
+			out.Undefined = fmt.Sprintf("from %s to %s the portfolio lost %.2f%% of its capital, more than all of it, so the return has no meaning",
+				from.Day, to.Day, -r*100)
+			out.UndefinedOn = b.Day
+			return out, nil
+		}
 		growth *= 1 + r
+	}
+	if !started {
+		out.Undefined = fmt.Sprintf("nothing was held from %s to %s, so there is no return", out.From, out.To)
+		out.UndefinedOn = out.To
+		return out, nil
 	}
 	if out.Inception == out.From {
 		out.Inception = ""
@@ -143,7 +175,7 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 // TimeWeighted counts them. It fails when the average capital is 0 or
 // less, where the return has no meaning.
 func ModifiedDietz(start, end Value, flows []Flow) (float64, error) {
-	if _, err := daysBetween(start.Day, end.Day); err != nil {
+	if err := checkValues([]Value{start, end}); err != nil {
 		return 0, err
 	}
 	byDay, err := flowsByDay(flows, start.Day, end.Day)
@@ -184,12 +216,13 @@ func dietz(a, b Value, in []Flow) (float64, float64, error) {
 // An MWR is a money-weighted return over a period.
 type MWR struct {
 	// From and To are the period's ends, (From, To]; Base is the day it is
-	// counted from: From, or the first flow's day when the period starts
-	// from nothing.
+	// counted from, the first day whose cash does not add up to 0: From,
+	// or a later day when the period starts from nothing.
 	From, To, Base nytime.Date
-	// Annual is the XIRR, an annual rate; Period the return over the days
-	// from Base to To that it compounds to. Both are meaningless when
-	// Undefined is set.
+	// Annual is the XIRR, an annual rate; Period the return that it
+	// compounds to from Base to the last day whose cash does not add up to
+	// 0: To, or an earlier day, as when the period ends with nothing. Both
+	// are meaningless when Undefined is set.
 	Annual, Period float64
 	// Undefined says why there is no return, "" when there is one; Roots
 	// are the rates that all fit, when several do.
@@ -201,9 +234,10 @@ type MWR struct {
 // end.Day]: the XIRR of the investor's cash, -start at its day, each flow
 // of the period reversed, a deposit paid and a withdrawal received, and
 // +end at its day, as Portfolio Performance computes its IRR; and the
-// period's return that it compounds to over the days from Base.
+// period's return that it compounds to over the days of the cash, so not
+// over days that hold nothing.
 func MoneyWeighted(start, end Value, flows []Flow) (MWR, error) {
-	if _, err := daysBetween(start.Day, end.Day); err != nil {
+	if err := checkValues([]Value{start, end}); err != nil {
 		return MWR{}, err
 	}
 	byDay, err := flowsByDay(flows, start.Day, end.Day)
@@ -221,7 +255,7 @@ func MoneyWeighted(start, end Value, flows []Flow) (MWR, error) {
 	if end.Amount != 0 {
 		cash = append(cash, Flow(end))
 	}
-	rate, err := XIRR(cash)
+	x, first, last, err := xirr(cash)
 	var multiple *MultipleRootsError
 	switch {
 	case errors.As(err, &multiple):
@@ -233,12 +267,11 @@ func MoneyWeighted(start, end Value, flows []Flow) (MWR, error) {
 	case err != nil:
 		return out, err
 	}
-	out.Annual, out.Base = rate, cash[0].Day
-	for _, f := range cash {
-		out.Base = min(out.Base, f.Day)
-	}
-	days, _ := daysBetween(out.Base, end.Day)
-	out.Period = math.Pow(1+rate, float64(days)/365) - 1
+	// The period's return comes from x, not from the annual rate, which
+	// for a large loss over a few days rounds to -100%.
+	days, _ := daysBetween(first, last)
+	out.Annual, out.Base = math.Expm1(x), first
+	out.Period = math.Expm1(x * float64(days) / 365)
 	return out, nil
 }
 
@@ -269,6 +302,7 @@ func checkValues(values []Value) error {
 	if len(values) < 2 {
 		return errors.New("a return needs a value at the start and at the end")
 	}
+	var prev nytime.Date
 	for i, v := range values {
 		if _, err := parseDay(v.Day); err != nil {
 			return err
@@ -276,9 +310,10 @@ func checkValues(values []Value) error {
 		if math.IsNaN(v.Amount) || math.IsInf(v.Amount, 0) {
 			return fmt.Errorf("the value of %s is not a number", v.Day)
 		}
-		if i > 0 && v.Day <= values[i-1].Day {
-			return fmt.Errorf("the values are not by day: %s comes after %s", v.Day, values[i-1].Day)
+		if i > 0 && v.Day <= prev {
+			return fmt.Errorf("the values are not by day: %s comes after %s", v.Day, prev)
 		}
+		prev = v.Day
 	}
 	return nil
 }
@@ -328,6 +363,12 @@ func parseDay(d nytime.Date) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("%q is not a day (YYYY-MM-DD)", d)
 	}
 	return t, nil
+}
+
+// dayBefore returns the day before d, a day already read.
+func dayBefore(d nytime.Date) nytime.Date {
+	t, _ := parseDay(d)
+	return nytime.Date(t.AddDate(0, 0, -1).Format(time.DateOnly))
 }
 
 // daysBetween returns the calendar days from a to b.
