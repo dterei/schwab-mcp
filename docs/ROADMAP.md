@@ -371,8 +371,8 @@ The data your return calculators need, kept complete and current.
 ### M3. MCP server, read-only
 
 The server serves accounts, balances, positions, transactions, orders,
-quotes, price history, option chains and expirations today (see [the MCP
-server](mcp.md)); the rest of market data comes next.
+quotes, price history, option chains and expirations, and instruments
+today (see [the MCP server](mcp.md)); the rest of market data comes next.
 
 - [x] `cmd/schwab-mcp` on the official Go MCP SDK, stdio transport first:
       over stdio every MCP protocol version works, including the elicitation
@@ -386,8 +386,12 @@ server](mcp.md)); the rest of market data comes next.
 - [x] Typed models and fake-server endpoints for option chains and
       expirations, with fixtures modeled on captured answers: a chain's
       maps, keyed by expiration and strike, read in order into lists
+- [x] Typed models and fake-server endpoints for instruments, by symbol,
+      pattern, description or CUSIP, with their fundamentals, with
+      fixtures modeled on captured answers: the instruments' days read by
+      hand
 - [ ] Typed models and fake-server endpoints for the rest of market data:
-      instruments, market hours, movers
+      market hours, movers
 - [x] The read-only tools for accounts, balances, positions and
       transactions: `auth_status`, `list_accounts`, `get_balances`,
       `get_positions`, `get_transactions` and `get_transaction`, each with
@@ -403,6 +407,11 @@ server](mcp.md)); the rest of market data comes next.
       `get_option_chain`, always bounded by a strike count or one strike
       and a window of dates, and paged by expiration, and
       `get_option_expirations`
+- [x] The read-only tool for instruments, `search_instruments`: by exact
+      symbols, with fundamentals, paged as `get_quotes` is; by a regular
+      expression or a word, its matches sorted and paged; or by CUSIP; no
+      pattern or CUSIP that holds an account number the server knows is
+      sent
 - [ ] The read-only tools for the rest of market data in the
       [tool catalog](#mcp-tool-catalog), with
       input and output schemas, structured results and `readOnlyHint`. The
@@ -605,7 +614,7 @@ used where it is better than the API.
 | `get_quotes` | Quotes and fundamentals for up to 500 symbols | quotes | M3 |
 | `get_price_history` | Candles for a symbol and period | pricehistory | M3 |
 | `get_option_chain`, `get_option_expirations` | Option chains by expiration and strike, always bounded by a strike count or one strike and a window of dates, and paged; expiration dates | chains, expirationchain | M3 |
-| `search_instruments` | Symbol or description search, fundamentals, CUSIP lookup | instruments | M3 |
+| `search_instruments` | Instruments by exact symbols, with fundamentals; by a regular expression over symbols or names, or a word of a name, paged; or by CUSIP | instruments | M3 |
 | `get_market_hours`, `get_movers` | Market hours by date, top movers by index | markets, movers | M3 |
 | `auth_status` | Whether you are logged in and when the login expires | none | M3 |
 | `sync_history` | Brings the local store up to date and says what it covers | transactions, accounts | M3, after M2 |

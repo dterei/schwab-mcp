@@ -29,6 +29,7 @@ func (s *Server) registerMarket() {
 	addTool(s, getPriceHistoryDef, getPriceHistory)
 	addTool(s, getOptionChainDef, getOptionChain)
 	addTool(s, getOptionExpirationsDef, getOptionExpirations)
+	addTool(s, searchInstrumentsDef, searchInstruments)
 }
 
 // quoteSymbolMax is the longest symbol that get_quotes takes: an OCC
@@ -271,8 +272,14 @@ var quoteSymbolChars = regexp.MustCompile(`^[A-Z0-9 $/._-]+$`)
 // Schwab and the store, read first when no tool of the call has. The error
 // never quotes a symbol.
 func (c *call) quoteSymbolsOf(ctx context.Context, in []string) ([]string, error) {
-	if len(in) == 0 {
-		return nil, c.failf(codeBadArgument, "symbols takes 1 to %d symbols.", schwab.MaxQuoteSymbols)
+	return c.symbolsOf(ctx, in, "symbols", schwab.MaxQuoteSymbols)
+}
+
+// symbolsOf is quoteSymbolsOf for arg, the argument that holds in, which
+// takes at most most symbols; its errors name arg.
+func (c *call) symbolsOf(ctx context.Context, in []string, arg Ident, most int) ([]string, error) {
+	if len(in) == 0 || len(in) > most {
+		return nil, c.failf(codeBadArgument, "%s takes 1 to %d symbols.", arg, most)
 	}
 	loaded := false
 	var out []string
@@ -281,13 +288,13 @@ func (c *call) quoteSymbolsOf(ctx context.Context, in []string) ([]string, error
 		n := i + 1
 		switch {
 		case s == "" || len(s) > quoteSymbolMax:
-			return nil, c.failf(codeBadArgument, "symbols: symbol %d is empty or longer than %d characters.", n, quoteSymbolMax)
+			return nil, c.failf(codeBadArgument, "%s: symbol %d is empty or longer than %d characters.", arg, n, quoteSymbolMax)
 		case !quoteSymbolChars.MatchString(s) || !strings.ContainsAny(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
-			return nil, c.failf(codeBadArgument, "symbols: symbol %d must have a letter, and hold only letters, digits, "+
-				"spaces and $ / . _ -.", n)
+			return nil, c.failf(codeBadArgument, "%s: symbol %d must have a letter, and hold only letters, digits, "+
+				"spaces and $ / . _ -.", arg, n)
 		case mayHoldNumber(s):
-			return nil, c.failf(codeBadArgument, "symbols: symbol %d holds 8 or more digits, in a row or in groups, as "+
-				"an account number does; only an option's OCC symbol may, in its strike.", n)
+			return nil, c.failf(codeBadArgument, "%s: symbol %d holds 8 or more digits, in a row or in groups, as "+
+				"an account number does; only an option's OCC symbol may, in its strike.", arg, n)
 		}
 		if isOCC(s) && !loaded {
 			// The strike may be an account number: learn the numbers of
@@ -299,7 +306,7 @@ func (c *call) quoteSymbolsOf(ctx context.Context, in []string) ([]string, error
 			loaded = true
 		}
 		if c.mask.known.Contains(s) {
-			return nil, c.failf(codeBadArgument, "symbols: symbol %d holds an account number.", n)
+			return nil, c.failf(codeBadArgument, "%s: symbol %d holds an account number.", arg, n)
 		}
 		if !slices.Contains(out, s) {
 			out = append(out, s)

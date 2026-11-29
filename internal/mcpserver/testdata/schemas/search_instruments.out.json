@@ -1,0 +1,490 @@
+{
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string"
+    },
+    "as_of": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "next_cursor": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "by": {
+      "type": "string"
+    },
+    "fundamentals": {
+      "type": "boolean"
+    },
+    "total": {
+      "type": [
+        "null",
+        "integer"
+      ]
+    },
+    "instruments": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "asked": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "asset_type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "exchange": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cusip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fundamentals": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "high_52_weeks": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "low_52_weeks": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "pe_ratio": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "eps": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "eps_ttm": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "div_yield": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "div_amount": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "div_pay_amount": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "div_freq": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "div_ex_date": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "div_pay_date": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "next_div_ex_date": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "next_div_pay_date": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "declaration_date": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "market_cap": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "shares_outstanding": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "beta": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "avg_volume_10_days": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "avg_volume_3_months": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "detail": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "peg_ratio": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "pb_ratio": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "ps_ratio": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "pcf_ratio": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "gross_margin_ttm": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "gross_margin_mrq": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "net_margin_ttm": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "net_margin_mrq": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "operating_margin_ttm": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "operating_margin_mrq": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "return_on_equity": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "return_on_assets": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "return_on_investment": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "quick_ratio": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "current_ratio": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "total_debt_to_capital": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "lt_debt_to_equity": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "total_debt_to_equity": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "eps_change_ttm": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "revenue_change_year": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "revenue_change_ttm": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "book_value": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "avg_volume_1_year": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "fund_leverage_factor": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "peg_ratio",
+                  "pb_ratio",
+                  "ps_ratio",
+                  "pcf_ratio",
+                  "gross_margin_ttm",
+                  "gross_margin_mrq",
+                  "net_margin_ttm",
+                  "net_margin_mrq",
+                  "operating_margin_ttm",
+                  "operating_margin_mrq",
+                  "return_on_equity",
+                  "return_on_assets",
+                  "return_on_investment",
+                  "quick_ratio",
+                  "current_ratio",
+                  "total_debt_to_capital",
+                  "lt_debt_to_equity",
+                  "total_debt_to_equity",
+                  "eps_change_ttm",
+                  "revenue_change_year",
+                  "revenue_change_ttm",
+                  "book_value",
+                  "avg_volume_1_year",
+                  "fund_leverage_factor"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "high_52_weeks",
+              "low_52_weeks",
+              "pe_ratio",
+              "eps",
+              "eps_ttm",
+              "div_yield",
+              "div_amount",
+              "div_pay_amount",
+              "div_freq",
+              "div_ex_date",
+              "div_pay_date",
+              "next_div_ex_date",
+              "next_div_pay_date",
+              "declaration_date",
+              "market_cap",
+              "shares_outstanding",
+              "beta",
+              "avg_volume_10_days",
+              "avg_volume_3_months"
+            ],
+            "additionalProperties": false
+          },
+          "detail": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "problems": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "what": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "what"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "problems"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "symbol",
+          "asked",
+          "asset_type",
+          "description",
+          "exchange",
+          "cusip",
+          "fundamentals"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "invalid": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "source",
+    "as_of",
+    "warnings",
+    "next_cursor",
+    "complete",
+    "by",
+    "fundamentals",
+    "total",
+    "instruments",
+    "invalid"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,1 @@
+[bad_argument] Schwab refused the search: a pattern it cannot read, or one too short, as its words say; symbol_regex takes 4 characters or more. Detail: HTTP 400 from Schwab: a guess: Schwab's answer to a pattern that is no regular expression is not recorded (parameter symbol) (correlation ID 00000000-0000-4000-8000-000000000002)

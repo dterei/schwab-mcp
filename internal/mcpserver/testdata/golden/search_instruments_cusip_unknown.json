@@ -1,0 +1,17 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "no_instruments",
+      "message": "Schwab knows no instrument of that CUSIP; it serves no bond's."
+    }
+  ],
+  "next_cursor": null,
+  "complete": true,
+  "by": "cusip",
+  "fundamentals": false,
+  "total": 0,
+  "instruments": [],
+  "invalid": []
+}

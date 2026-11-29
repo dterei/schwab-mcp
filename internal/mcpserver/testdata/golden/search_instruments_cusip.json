@@ -1,0 +1,22 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [],
+  "next_cursor": null,
+  "complete": true,
+  "by": "cusip",
+  "fundamentals": false,
+  "total": 1,
+  "instruments": [
+    {
+      "symbol": "AAPL",
+      "asked": null,
+      "asset_type": "EQUITY",
+      "description": "Apple Inc",
+      "exchange": "NASDAQ",
+      "cusip": "037833100",
+      "fundamentals": null
+    }
+  ],
+  "invalid": []
+}
