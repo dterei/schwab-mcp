@@ -1,0 +1,176 @@
+{
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string"
+    },
+    "as_of": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "cut": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "shown": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "shown",
+          "total"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "symbol": {
+      "type": "string"
+    },
+    "from": {
+      "type": "string"
+    },
+    "to": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "roots": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "expirations": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "days": {
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "settlement": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roots": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "standard": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "detail": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "weekday": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "type": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "weekday",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "date",
+          "days",
+          "kind",
+          "settlement",
+          "roots",
+          "standard"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "source",
+    "as_of",
+    "warnings",
+    "cut",
+    "symbol",
+    "from",
+    "to",
+    "roots",
+    "expirations"
+  ],
+  "additionalProperties": false
+}

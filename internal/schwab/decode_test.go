@@ -9,7 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"unicode/utf8"
+
+	"github.com/dterei/schwab-mcp/internal/mask"
 )
 
 // scanned returns what a scanner finds in b: the keys and values of an
@@ -74,6 +75,7 @@ func FuzzScanner(f *testing.F) {
 		`{"a":1,"a":"twice","A":[2]}`,
 		`[1, "a,b", {"b": [2, "]"]}, [], {}, null, -0.0, 1E9]`,
 		`{"a":"AT&T <x>","b":"\u2028"}`,
+		"{\"a\xff\":\"\xfe\",\"\xc3\":[\"\xff\"],\"a\\ufffd\":1}",
 		"{\r\n\t\"a\"\t:\t1\t,\r\n\t\"b\" :\r\n[\t2\r\n,\"x\"\t]\r\n,\"c\":true\r\n}",
 		"[\t1\r\n,\tnull\r,\r\nfalse\t]",
 		`"x"`, `5`, `null`, `true`,
@@ -83,7 +85,7 @@ func FuzzScanner(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		got := scanned([]byte(s))
-		if !json.Valid([]byte(s)) || !utf8.ValidString(s) {
+		if !json.Valid([]byte(s)) {
 			return // only not failing
 		}
 		if want := decoded(t, []byte(s)); !slices.Equal(got, want) {
@@ -171,4 +173,48 @@ func TestWalkConcurrently(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// A problem quotes Schwab's value with each space of any kind written as a
+// plain one, so that its text, masked as free text, still joins the groups
+// of an account number written with them: %q would write a tab as \t and a
+// no-break space as an escape too, past which mask.Text and mask.Known join
+// nothing. Here are an expiration key, a strike key, a session, a time and
+// a date, each a known number in two groups.
+func TestProblemsQuoteSpacesPlainly(t *testing.T) {
+	// A tab as JSON escapes it, a no-break space and a figure space.
+	const tab, noBreak, figure = `\t`, "\xc2\xa0", "\xe2\x80\x87"
+	n := func(space string) string { return "2947" + space + "0135" }
+	var chain OptionChain
+	if err := json.Unmarshal([]byte(chainWith(`{"`+n(tab)+`":{"`+n(noBreak)+`":[]}}`, "")), &chain); err != nil {
+		t.Fatal(err)
+	}
+	var hours MarketHours
+	body := withKeys(hoursWith(`{"`+n(figure)+`":[],"regularMarket":[{"start":"2026-11-13T09:30:00-05:00","end":"`+n(tab)+`"}]}`),
+		"date", `"`+n(noBreak)+`"`)
+	if err := json.Unmarshal([]byte(body), &hours); err != nil {
+		t.Fatal(err)
+	}
+	ps := append(slices.Clone(chain.Problems), hours.Problems...)
+	got := problemStrings(ps)
+	want := []string{
+		`callExpDateMap: Schwab sent the expiration key "2947 0135", which is not a date and a count of days`,
+		`callExpDateMap: Schwab sent the strike key "2947 0135", which is not a plain decimal`,
+		`date: Schwab sent "2947 0135", which is not a date`,
+		`sessionHours.regularMarket.end: Schwab sent "2947 0135", which is not a time`,
+		`sessionHours: Schwab sent the session "2947 0135", which the record does not know; Raw has it`,
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("problems\n got %q\nwant %q", got, want)
+	}
+	var known mask.Known
+	known.Add("29470135")
+	for _, p := range ps {
+		for name, masked := range map[string]string{"mask.Text": mask.Text(p.What), "Known.Text": known.Text(p.What)} {
+			if strings.Contains(masked, "2947") || !strings.Contains(masked, `"...135"`) {
+				t.Errorf("%s(%q) = %q", name, p.What, masked)
+			}
+		}
+	}
 }

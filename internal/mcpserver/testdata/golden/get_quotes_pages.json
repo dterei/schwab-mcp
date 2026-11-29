@@ -1,0 +1,59 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "extended_hours",
+      "message": "The last price and change of AAPL are of a trade outside the regular session, at an extended-hours price; detail full's regular holds the last regular session's."
+    }
+  ],
+  "next_cursor": "eyJ2IjoxLCJ0IjoiZ2V0X3F1b3RlcyIsImYiOiI0NjcwYjZiYmViMTVmMjAzIiwiayI6eyJuIjoyfX0",
+  "complete": true,
+  "quotes": [
+    {
+      "symbol": "AAPL",
+      "asked": null,
+      "asset_type": "EQUITY",
+      "sub_type": "COE",
+      "description": "Apple Inc",
+      "delayed": false,
+      "status": "Normal",
+      "last": 234.70,
+      "change": 1.89,
+      "change_pct": 0.81182079,
+      "bid": 234.60,
+      "ask": 234.75,
+      "mark": 234.56,
+      "open": 232.00,
+      "high": 235.42,
+      "low": 231.90,
+      "prev_close": 232.81,
+      "volume": 47201345,
+      "trade_time": "2026-11-25T19:59:41.877-05:00",
+      "option": null
+    },
+    {
+      "symbol": "SPY",
+      "asked": null,
+      "asset_type": "EQUITY",
+      "sub_type": "ETF",
+      "description": "SPDR S&P 500 ETF",
+      "delayed": false,
+      "status": "Normal",
+      "last": 731.08,
+      "change": 3.16,
+      "change_pct": 0.43411364,
+      "bid": 731.06,
+      "ask": 731.11,
+      "mark": 730.95,
+      "open": 727.40,
+      "high": 732.50,
+      "low": 726.43,
+      "prev_close": 727.92,
+      "volume": 61284730,
+      "trade_time": "2026-11-25T19:59:41.877-05:00",
+      "option": null
+    }
+  ],
+  "invalid": []
+}

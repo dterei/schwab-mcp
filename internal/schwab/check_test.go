@@ -77,57 +77,101 @@ func (fs *findings) add(f finding) {
 }
 
 // An answerKind is a kind of answer that checkAnswer reads: that of one of
-// the account routes.
+// the routes of testdataKinds.
 type answerKind struct {
 	name  string           // as checkAnswer takes it, such as "accounts"
 	route schwabtest.Route // the route that answers with it
 	typ   reflect.Type     // its records' type
-	list  bool             // a list of records, rather than one
+	shape answerShape      // how the answer holds them
 	// decode decodes an answer of the kind as the Client does, and returns
-	// its records.
-	decode func(r *reply) ([]reflect.Value, error)
+	// its records, and the problems of the answer itself, beside its
+	// records', which only an answer of records by key has.
+	decode func(r *reply) ([]reflect.Value, []Problem, error)
 }
 
 // answerKindOf returns the kind of answer called name, which route answers
 // with: records of type T, a list of them or one, decoded with the Client's
 // list or one.
-func answerKindOf[T any](name string, route schwabtest.Route, isList bool) answerKind {
-	decode := func(r *reply) ([]reflect.Value, error) {
+func answerKindOf[T any](name string, route schwabtest.Route, shape answerShape) answerKind {
+	decode := func(r *reply) ([]reflect.Value, []Problem, error) {
 		var records []T
-		if isList {
+		if shape == recordList {
 			rs, err := list[T](r, name)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			records = rs
 		} else {
 			rec, err := one[T](r, name)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			records = []T{rec}
 		}
-		vs := make([]reflect.Value, len(records))
-		for i := range records {
-			vs[i] = reflect.ValueOf(&records[i]).Elem()
-		}
-		return vs, nil
+		return valuesOf(records), nil, nil
 	}
-	return answerKind{name: name, route: route, typ: reflect.TypeFor[T](), list: isList, decode: decode}
+	return answerKind{name: name, route: route, typ: reflect.TypeFor[T](), shape: shape, decode: decode}
+}
+
+// valuesOf returns each record, addressable.
+func valuesOf[T any](records []T) []reflect.Value {
+	vs := make([]reflect.Value, len(records))
+	for i := range records {
+		vs[i] = reflect.ValueOf(&records[i]).Elem()
+	}
+	return vs
+}
+
+// quotesKind is the kind of the quotes' answer, quotes by symbol, decoded
+// as Client.Quotes decodes it.
+var quotesKind = answerKind{
+	name: "quotes", route: schwabtest.QuotesRoute, typ: reflect.TypeFor[Quote](), shape: keyedRecords,
+	decode: func(r *reply) ([]reflect.Value, []Problem, error) {
+		a, err := decodeQuotes(r.body)
+		if err != nil {
+			return nil, nil, &decodeError{what: "the quotes", err: err}
+		}
+		return valuesOf(a.Quotes), a.Problems, nil
+	},
+}
+
+// marketHoursKindOf returns the kind of the hours' answer called name,
+// which route answers with: records of hours by market and product,
+// decoded as Client.MarketHours decodes them.
+func marketHoursKindOf(name string, route schwabtest.Route) answerKind {
+	return answerKind{
+		name: name, route: route, typ: reflect.TypeFor[MarketHours](), shape: twiceKeyedRecords,
+		decode: func(r *reply) ([]reflect.Value, []Problem, error) {
+			a, err := decodeMarketHours(r.body)
+			if err != nil {
+				return nil, nil, &decodeError{what: "the market hours", err: err}
+			}
+			return valuesOf(a.Hours), a.Problems, nil
+		},
+	}
 }
 
 // answerKinds are the kinds of answer that checkAnswer reads, each named
 // after its route.
 var answerKinds = []answerKind{
-	answerKindOf[AccountNumber]("accountNumbers", schwabtest.AccountNumbersRoute, true),
-	answerKindOf[Account]("accounts", schwabtest.AccountsRoute, true),
-	answerKindOf[Account]("account", schwabtest.AccountRoute, false),
-	answerKindOf[Transaction]("transactions", schwabtest.TransactionsRoute, true),
-	answerKindOf[Transaction]("transaction", schwabtest.TransactionRoute, false),
-	answerKindOf[Order]("orders", schwabtest.OrdersRoute, true),
-	answerKindOf[Order]("order", schwabtest.OrderRoute, false),
-	answerKindOf[Order]("allOrders", schwabtest.AllOrdersRoute, true),
-	answerKindOf[UserPreference]("userPreference", schwabtest.UserPreferenceRoute, false),
+	answerKindOf[AccountNumber]("accountNumbers", schwabtest.AccountNumbersRoute, recordList),
+	answerKindOf[Account]("accounts", schwabtest.AccountsRoute, recordList),
+	answerKindOf[Account]("account", schwabtest.AccountRoute, oneRecord),
+	answerKindOf[Transaction]("transactions", schwabtest.TransactionsRoute, recordList),
+	answerKindOf[Transaction]("transaction", schwabtest.TransactionRoute, oneRecord),
+	answerKindOf[Order]("orders", schwabtest.OrdersRoute, recordList),
+	answerKindOf[Order]("order", schwabtest.OrderRoute, oneRecord),
+	answerKindOf[Order]("allOrders", schwabtest.AllOrdersRoute, recordList),
+	answerKindOf[UserPreference]("userPreference", schwabtest.UserPreferenceRoute, oneRecord),
+	quotesKind,
+	answerKindOf[PriceHistory]("priceHistory", schwabtest.PriceHistoryRoute, oneRecord),
+	answerKindOf[OptionChain]("chains", schwabtest.ChainsRoute, oneRecord),
+	answerKindOf[ExpirationChain]("expirationChain", schwabtest.ExpirationChainRoute, oneRecord),
+	answerKindOf[InstrumentAnswer]("instruments", schwabtest.InstrumentsRoute, oneRecord),
+	answerKindOf[InstrumentAnswer]("instrument", schwabtest.InstrumentRoute, oneRecord),
+	marketHoursKindOf("markets", schwabtest.MarketsRoute),
+	marketHoursKindOf("market", schwabtest.MarketRoute),
+	answerKindOf[Movers]("movers", schwabtest.MoversRoute, oneRecord),
 }
 
 // kindOfRoute returns the kind of answer that route answers with, if it is
@@ -163,7 +207,7 @@ func checkAnswer(kind string, body []byte) []finding {
 	}
 	k := answerKinds[i]
 	var fs findings
-	records, err := k.decode(&reply{header: http.Header{}, body: body})
+	records, own, err := k.decode(&reply{header: http.Header{}, body: body})
 	if err != nil {
 		// The decoders' own words name only kinds and counts, while
 		// encoding/json's, for what is not JSON, can quote it.
@@ -174,6 +218,9 @@ func checkAnswer(kind string, body []byte) []finding {
 		}
 		fs.add(finding{check: problemCheck, what: what, fails: true})
 		return fs.list
+	}
+	for _, p := range own {
+		fs.add(finding{check: problemCheck, path: p.Path, what: valueFree(p.What), fails: true})
 	}
 	for _, rec := range records {
 		recordsIn(rec, "", func(path string, ps []Problem) {
@@ -190,7 +237,7 @@ func checkAnswer(kind string, body []byte) []finding {
 	var v any
 	_ = dec.Decode(&v)
 	c := newCensus()
-	for _, rec := range recordsOf(v) {
+	for _, rec := range k.recordsOf(v) {
 		unknown, nulls := c.add(k.typ, rec)
 		for _, u := range unknown {
 			what := "no field takes it"
@@ -209,10 +256,32 @@ func checkAnswer(kind string, body []byte) []finding {
 	return fs.list
 }
 
-// recordsOf returns the records of v, an answer decoded as any that its
-// kind's decoder took: each element of a list, a list of one taken for one
-// record among them, or else v.
-func recordsOf(v any) []any {
+// recordsOf returns the records of v, an answer of k decoded as any that
+// k's decoder took: each element of a list, a list of one taken for one
+// record among them; the value of each member of an object of records by
+// key but its errors entry, in no order; the value of each member of each
+// member's value, of an object of records by two keys, in no order; or
+// else v.
+func (k answerKind) recordsOf(v any) []any {
+	if m, ok := v.(map[string]any); ok && k.shape == keyedRecords {
+		var records []any
+		for _, key := range slices.Sorted(maps.Keys(m)) {
+			if key != "errors" {
+				records = append(records, m[key])
+			}
+		}
+		return records
+	}
+	if m, ok := v.(map[string]any); ok && k.shape == twiceKeyedRecords {
+		var records []any
+		for _, key := range slices.Sorted(maps.Keys(m)) {
+			inner, _ := m[key].(map[string]any)
+			for _, product := range slices.Sorted(maps.Keys(inner)) {
+				records = append(records, inner[product])
+			}
+		}
+		return records
+	}
 	if elems, ok := v.([]any); ok {
 		return elems
 	}
@@ -245,8 +314,8 @@ func TestAnswerKinds(t *testing.T) {
 		t.Fatalf("%d kinds of answer, and %d kinds of fixture", len(answerKinds), len(testdataKinds))
 	}
 	for i, want := range testdataKinds {
-		if k := answerKinds[i]; k.route != want.route || k.typ != want.typ || k.list != want.list {
-			t.Errorf("kind %q: %s, %s, a list %v; the fixtures': %s, %s, a list %v", k.name, k.route, k.typ, k.list, want.route, want.typ, want.list)
+		if k := answerKinds[i]; k.route != want.route || k.typ != want.typ || k.shape != want.shape {
+			t.Errorf("kind %q: %s, %s, %v; the fixtures': %s, %s, %v", k.name, k.route, k.typ, k.shape, want.route, want.typ, want.shape)
 		}
 	}
 	for _, k := range answerKinds {
@@ -292,6 +361,80 @@ func TestCheckAnswer(t *testing.T) {
 		{"no transactions", "transactions", " [] ", nil},
 		{"a transaction", "transaction", baseTransaction, nil},
 		{"preferences", "userPreference", pref, nil},
+		{"quotes", "quotes", `{"AAPL":` + baseQuote + `,"SPY":` + baseQuote + `,"errors":{"invalidSymbols":["X"]}}`, nil},
+		{"no quote", "quotes", `{"errors":{"invalidSymbols":["X"]}}`, nil},
+		{"price history", "priceHistory", basePriceHistory, nil},
+		{"quotes in a list", "quotes", "[" + baseQuote + "]", []string{"problem: the answer is an array, not an object"}},
+		{"a quote that is not an object", "quotes", `{"A":5,"B":null}`, []string{
+			"problem: A: Schwab sent a number where an object was expected",
+			"problem: B: Schwab sent null where an object was expected",
+		}},
+		{"a quote's problem", "quotes", `{"A":` + withKeys(baseQuote, "realtime", `"x"`) + `}`, []string{
+			"problem: realtime: Schwab sent a string where a boolean was expected",
+		}},
+		{"a quote's unknown key", "quotes", `{"A":` + withKeys(baseQuote, "zz", "1") + `}`, []string{"unknown key: zz: no field takes it"}},
+		{"errors that are no lists", "quotes", `{"errors":{"invalidSymbols":"X","invalidCusips":[5]}}`, []string{
+			"problem: errors.invalidSymbols: Schwab sent a string where an array was expected",
+		}},
+		{"a chain", "chains", chainWith(`{"2026-12-18:35":{"200.0":[`+baseContract+`]}}`, ""), nil},
+		{"an expiration chain", "expirationChain", `{"expirationList":[` + baseExpiration + `],"status":null}`, nil},
+		{"a contract's problem and unknown key", "chains", chainWith("", `{"2026-12-18:35":{"200.0":[`+
+			withKeys(baseContract, "putCall", `"PUT"`, "bid", `"x"`, "zz", "1")+`]}}`), []string{
+			"problem: putExpDateMap.bid: Schwab sent a string where a number was expected",
+			"unknown key: putExpDateMap.zz: no field takes it",
+		}},
+		{"a chain without its quote", "chains", withKeys(baseChain, "underlying", "null"), []string{
+			"null, reported only: underlying: Schwab sent null, which reads as absent",
+		}},
+		{"an expiration's problem", "expirationChain", `{"expirationList":[` + withKeys(baseExpiration, "standard", "1") + `]}`, []string{
+			"problem: expirationList.standard: Schwab sent a number where a boolean was expected",
+		}},
+		{"instruments", "instruments", instrumentAnswerOf(baseMarketInstrument, instrumentWith(baseInstrumentFundamental)), nil},
+		{"no instrument", "instruments", baseInstrumentAnswer, nil},
+		{"an instrument by CUSIP", "instrument", instrumentAnswerOf(baseMarketInstrument), nil},
+		{"an instrument's problems and unknown keys", "instruments", instrumentAnswerOf(withKeys(baseMarketInstrument, "exchange", "5",
+			"bondPrice", "1"), instrumentWith(withKeys(baseInstrumentFundamental, "dividendDate", `"soon"`, "zz", "1"))), []string{
+			"problem: instruments.exchange: Schwab sent a number where a string was expected",
+			`problem: instruments.fundamental.dividendDate: Schwab sent "…", which is not a date`,
+			"unknown key: instruments.bondPrice: no field takes it",
+			"unknown key: instruments.fundamental.zz: no field takes it",
+		}},
+		{"a null in the list", "instruments", instrumentAnswerOf("null", baseMarketInstrument), []string{
+			"problem: instruments: Schwab sent null where an object was expected",
+		}},
+		{"a bare instrument", "instrument", baseMarketInstrument, []string{
+			"problem: Schwab sent one instrument without the list of instruments around it; it is read as a list of one",
+			"unknown key: assetType: no field takes it", "unknown key: cusip: no field takes it",
+			"unknown key: description: no field takes it", "unknown key: exchange: no field takes it",
+			"unknown key: symbol: no field takes it",
+		}},
+		{"hours", "markets", string(readTestdata(t, "markets_closed.json")), nil},
+		{"one market's hours", "market", `{"equity":{"EQ":` + baseMarketHours + `}}`, nil},
+		{"no hours", "markets", `{}`, nil},
+		{"hours' problems and unknown keys", "markets", `{"equity":{"EQ":` + withKeys(hoursWith(`{"regularMarket":[`+
+			withKeys(baseInterval, "end", `"16:00"`, "zz", "1")+`],"overnight":[]}`), "isOpen", "1", "zz", "1") + `}}`, []string{
+			"problem: isOpen: Schwab sent a number where a boolean was expected",
+			`problem: sessionHours.regularMarket.end: Schwab sent "…", which is not a time`,
+			`problem: sessionHours: Schwab sent the session "…", which the record does not know; Raw has it`,
+			"unknown key: sessionHours.overnight: no field takes it",
+			"unknown key: sessionHours.regularMarket.zz: no field takes it",
+			"unknown key: zz: no field takes it",
+		}},
+		{"a market sent twice", "markets", `{"equity":{"equity":` + baseClosedHours + `},"equity":{"EQ":` + baseMarketHours + `}}`, []string{
+			"problem: equity: Schwab sent it more than once; the last copy counts",
+			"repeated key: equity: sent 2 times, an object or array among the copies",
+		}},
+		{"a product that is no record", "markets", `{"option":{"EQO":null}}`, []string{
+			"problem: option.EQO: Schwab sent null where an object was expected",
+		}},
+		{"hours as a list", "markets", `[` + baseMarketHours + `]`, []string{"problem: the answer is an array, not an object"}},
+		{"movers", "movers", string(readTestdata(t, "movers.json")), nil},
+		{"no movers", "movers", baseMoversAnswer, nil},
+		{"a mover's problems and unknown keys", "movers", moversOf(withKeys(baseMover, "trades", `"5"`, "zz", "1"), "null"), []string{
+			"problem: screeners.trades: Schwab sent a string where a number was expected",
+			"problem: screeners: Schwab sent null where an object was expected",
+			"unknown key: screeners.zz: no field takes it",
+		}},
 
 		{"an object for a list", "accounts", `{"x":1,"x":1}`, []string{"problem: the answer is an object, not a list"}},
 		{"null for a list", "transactions", "null", []string{"problem: the answer is null, not a list"}},
@@ -362,11 +505,11 @@ func TestCheckAnswer(t *testing.T) {
 		}
 	}
 	defer func() {
-		if r := recover(); fmt.Sprint(r) != `checkAnswer: no kind of answer is called "quotes"` {
+		if r := recover(); fmt.Sprint(r) != `checkAnswer: no kind of answer is called "streamer"` {
 			t.Errorf("checkAnswer of a kind it does not read: %v", r)
 		}
 	}()
-	checkAnswer("quotes", []byte("{}"))
+	checkAnswer("streamer", []byte("{}"))
 }
 
 // valueFree takes out each value that a problem quotes, a string or a
@@ -528,7 +671,15 @@ func (w *censusWalk) value(t reflect.Type, v any, path string) {
 			if x == nil && f.optional && f.composite {
 				w.nulls = append(w.nulls, joinPath(path, f.name))
 			}
-			w.value(t.Field(f.index).Type, x, joinPath(path, f.name))
+			if ft := t.Field(f.index).Type; ft == keyedType {
+				// Its keys carry data: what the census counts is the lists
+				// that they hold.
+				for _, leaf := range keyedLeaves(x) {
+					w.value(leafType(ft), leaf, joinPath(path, f.name))
+				}
+			} else {
+				w.value(ft, x, joinPath(path, f.name))
+			}
 		}
 		w.c.records[t] = append(w.c.records[t], keys)
 	}
@@ -1131,6 +1282,76 @@ func TestCheckTheFakesAnswers(t *testing.T) {
 	check("userPreference", "/trader/v1/userPreference", nil)
 	f.SetUserPreference("")
 	check("userPreference", "/trader/v1/userPreference", nil)
+	keys, _, ok := jsonMembers(readTestdata(t, "quotes.json"))
+	if !ok {
+		t.Fatal("quotes.json is not an object")
+	}
+	symbols := slices.DeleteFunc(keys, func(k string) bool { return k == "errors" })
+	// The fake keeps minute bars for as long before its clock as Schwab is
+	// reported to.
+	f.SetNow(func() time.Time { return testNow })
+	check("quotes", "/marketdata/v1/quotes", url.Values{"symbols": {strings.Join(symbols, ",") + ",/ES,ZQZQZ"}})
+	check("quotes", "/marketdata/v1/quotes", url.Values{"symbols": {"ZQZQZ"}})
+	for _, every := range CandleFrequencies() {
+		q, err := PriceHistoryQuery{Symbol: "AAPL", Frequency: every, Start: testNow.AddDate(0, -2, 0), End: testNow, PreviousClose: true}.values()
+		if err != nil {
+			t.Fatal(err)
+		}
+		check("priceHistory", "/marketdata/v1/pricehistory", q)
+	}
+	q, err := PriceHistoryQuery{Symbol: "ZQZQZ", Frequency: DailyBars, Start: testNow.AddDate(0, -1, 0), End: testNow}.values()
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("priceHistory", "/marketdata/v1/pricehistory", q)
+	// The chain of chains.json, as of its day: whole, with its quote, and
+	// by each filter; a fund without options; and the expirations.
+	f.SetNow(func() time.Time { return time.Date(2026, 11, 13, 21, 40, 0, 0, time.UTC) })
+	const noQuote = "null, reported only: underlying: Schwab sent null, which reads as absent"
+	check("chains", "/marketdata/v1/chains", url.Values{"symbol": {"AAPL"}, "includeUnderlyingQuote": {"true"}})
+	for _, query := range []ChainQuery{
+		{Symbol: "AAPL", StrikeCount: 4, From: "2026-11-13", To: "2026-12-18", ContractType: "PUT"},
+		{Symbol: "AAPL", Strike: 220, From: "2026-11-13", To: "2026-12-18", Range: "ITM", IncludeUnderlyingQuote: true},
+		{Symbol: "SWPPX", StrikeCount: 4, From: "2026-11-13", To: "2026-12-18"},
+	} {
+		q, err := query.values()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if query.IncludeUnderlyingQuote {
+			check("chains", "/marketdata/v1/chains", q)
+		} else {
+			check("chains", "/marketdata/v1/chains", q, noQuote)
+		}
+	}
+	check("expirationChain", "/marketdata/v1/expirationchain", url.Values{"symbol": {"AAPL"}})
+	check("expirationChain", "/marketdata/v1/expirationchain", url.Values{"symbol": {"ZQZQZ"}})
+	// The instruments of instruments.json, by each search, and one by its
+	// CUSIP.
+	for _, q := range []url.Values{
+		{"symbol": {strings.Join(symbols, ",") + ",/ES,ZQZQZ"}, "projection": {"symbol-search"}},
+		{"symbol": {"AAPL,SPY,$SPX"}, "projection": {"fundamental"}},
+		{"symbol": {"AAPL.*"}, "projection": {"symbol-regex"}},
+		{"symbol": {"index"}, "projection": {"desc-search"}},
+		{"symbol": {".*S&P 500.*"}, "projection": {"desc-regex"}},
+		{"symbol": {"ZQZQ.*"}, "projection": {"search"}},
+	} {
+		check("instruments", "/marketdata/v1/instruments", q)
+	}
+	check("instrument", "/marketdata/v1/instruments/037833100", nil)
+	// The hours of each market, on dates with and without a session, by
+	// either path, and the movers of the fixtures' index and of one
+	// without movers, on a date with a session, testNow's, and without.
+	f.SetNow(func() time.Time { return testNow })
+	for _, date := range []string{"2026-10-08", "2026-10-10", "2026-11-26", "2026-11-27"} {
+		check("markets", "/marketdata/v1/markets", url.Values{"markets": {"equity,option,bond,future,forex"}, "date": {date}})
+	}
+	check("market", "/marketdata/v1/markets/option", nil)
+	check("movers", "/marketdata/v1/movers/$DJI", url.Values{"sort": {"VOLUME"}})
+	check("movers", "/marketdata/v1/movers/OPTION_ALL", nil)
+	f.SetNow(func() time.Time { return testNow.AddDate(0, 0, 2) })
+	check("movers", "/marketdata/v1/movers/$DJI", nil)
+	f.SetNow(func() time.Time { return testNow })
 	for _, k := range answerKinds {
 		if kinds[k.name] == 0 {
 			t.Errorf("no answer of %s was checked", k.name)

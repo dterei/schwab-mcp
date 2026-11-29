@@ -34,7 +34,7 @@ Schwab & Co.
 | Export formats for Portfolio Performance and Ghostfolio (milestone 2) | Planned |
 | Go client for Schwab's API (milestone 1): the login, retries under a shared rate limit, and the account records | In progress, internal for now |
 | [`schwab-mcp`](docs/mcp.md) (milestone 3): a read-only MCP server over stdio for your accounts, balances, positions, transactions and orders, from Schwab and the store, account numbers masked; `schwabtx setup` saves its config | Works, not yet tried against a real account |
-| Market data in the MCP server (milestone 3) | Planned |
+| Market data in the MCP server (milestone 3): quotes, price history, option chains and expirations, instrument search and fundamentals, market hours, movers | Works, not yet tried against a real account |
 
 The [roadmap](docs/ROADMAP.md) has the plan and the full feature list,
 [docs/store.md](docs/store.md) describes the store and its commands,

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Problem is a value in a record's JSON that its typed fields could not
@@ -391,6 +393,21 @@ func sent(raw json.RawMessage, want string) string {
 	return "Schwab sent " + describeJSON(raw) + " where " + want + " was expected"
 }
 
+// quoted returns s, a value of Schwab's that a problem quotes, in double
+// quotes as %q writes it, but with each space of any kind written as a
+// plain one. A problem's text is masked as free text, and mask.Text and
+// mask.Known join the groups of an account number across spaces of any
+// kind; %q would write a tab as \t and a no-break space as \u00a0, which
+// join nothing, so that the number would pass them.
+func quoted(s string) string {
+	return strconv.Quote(strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		}
+		return r
+	}, s))
+}
+
 // scanner steps through the members of a JSON object, or the elements of an
 // array. It expects valid JSON, as encoding/json gives an UnmarshalJSON, and
 // stops at anything else.
@@ -420,7 +437,8 @@ func (s *scanner) more() bool {
 	return s.i < len(s.b) && s.b[s.i] != '}' && s.b[s.i] != ']'
 }
 
-// member returns the object's next key, unquoted, and its value.
+// member returns the object's next key, unquoted as encoding/json unquotes
+// it, invalid UTF-8 turned into U+FFFD, and its value.
 func (s *scanner) member() (key, value []byte, ok bool) {
 	if !s.more() || s.b[s.i] != '"' {
 		s.i = len(s.b)
@@ -432,7 +450,7 @@ func (s *scanner) member() (key, value []byte, ok bool) {
 		return nil, nil, false
 	}
 	key = s.b[s.i+1 : end-1]
-	if bytes.IndexByte(key, '\\') >= 0 {
+	if bytes.IndexByte(key, '\\') >= 0 || !utf8.Valid(key) {
 		var k string
 		if json.Unmarshal(s.b[s.i:end], &k) != nil {
 			s.i = len(s.b)
@@ -591,11 +609,11 @@ func readTime(raw json.RawMessage, path string, ps *[]Problem) (time.Time, bool)
 	for _, layout := range timeLayouts {
 		if t, err := time.Parse(layout, s); err == nil {
 			if badOffset(s) {
-				*ps = append(*ps, Problem{Path: path, What: fmt.Sprintf("Schwab sent %q, whose offset from UTC is out of range", s)})
+				*ps = append(*ps, Problem{Path: path, What: "Schwab sent " + quoted(s) + ", whose offset from UTC is out of range"})
 				return time.Time{}, true
 			}
 			if y := t.UTC().Year(); y < 0 || y > 9999 {
-				*ps = append(*ps, Problem{Path: path, What: fmt.Sprintf("Schwab sent %q, which is outside the years 0 to 9999 in UTC", s)})
+				*ps = append(*ps, Problem{Path: path, What: "Schwab sent " + quoted(s) + ", which is outside the years 0 to 9999 in UTC"})
 				return time.Time{}, true
 			}
 			return t.UTC(), true
@@ -606,7 +624,7 @@ func readTime(raw json.RawMessage, path string, ps *[]Problem) (time.Time, bool)
 		// is never outside the years 0 to 9999.
 		return t.UTC(), true
 	}
-	*ps = append(*ps, Problem{Path: path, What: fmt.Sprintf("Schwab sent %q, which is not a time", s)})
+	*ps = append(*ps, Problem{Path: path, What: "Schwab sent " + quoted(s) + ", which is not a time"})
 	return time.Time{}, true
 }
 

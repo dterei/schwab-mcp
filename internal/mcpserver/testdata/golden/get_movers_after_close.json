@@ -1,0 +1,57 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "sort_ignored",
+      "message": "Schwab's movers did not come in the order of TRADES, so they are sorted by it here; they are still the ones Schwab chose, by volume, and may leave out the biggest movers by TRADES."
+    },
+    {
+      "code": "figures_missing",
+      "message": "Schwab sent a change equal to the last price of INTC, AAPL, as though the previous close were 0, so change and change_pct are null."
+    },
+    {
+      "code": "figures_missing",
+      "message": "Schwab's market share of MSFT is not the volume's share of the total, so share_pct is null."
+    }
+  ],
+  "cut": [],
+  "index": "$DJI",
+  "sort": "TRADES",
+  "total_volume": 307750168,
+  "movers": [
+    {
+      "symbol": "AAPL",
+      "description": "Apple Inc",
+      "last": 189.87,
+      "change": null,
+      "change_pct": null,
+      "volume": 41282925,
+      "trades": 478211,
+      "share_pct": 13.41,
+      "option": null
+    },
+    {
+      "symbol": "MSFT",
+      "description": "Microsoft Corp",
+      "last": 420.21,
+      "change": 2.50,
+      "change_pct": 0.6,
+      "volume": 15352239,
+      "trades": 291506,
+      "share_pct": null,
+      "option": null
+    },
+    {
+      "symbol": "INTC",
+      "description": "INTEL CORP",
+      "last": 31.83,
+      "change": null,
+      "change_pct": null,
+      "volume": 41449777,
+      "trades": 179640,
+      "share_pct": 13.47,
+      "option": null
+    }
+  ]
+}

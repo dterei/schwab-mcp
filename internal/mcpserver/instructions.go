@@ -3,10 +3,10 @@ package mcpserver
 // instructions are the server's instructions, sent in initialize and
 // server/discover (design 11.4), at most 2,000 characters. They say only
 // what the registered tools do: the order tools add nothing here, and the
-// market tools add "and Schwab market data" to the first sentence.
-const instructions = `Read-only access to the user's Charles Schwab brokerage accounts and their
-local transaction history. Nothing here can place, change or cancel an
-order.
+// market tools add Schwab market data to the first sentence.
+const instructions = `Read-only access to the user's Charles Schwab brokerage accounts, their
+local transaction history, and Schwab market data. Nothing here can place,
+change or cancel an order.
 
 Accounts: numbers are always masked as ... and the last three digits.
 Name an account by its account_hash, its last digits, or its nickname;

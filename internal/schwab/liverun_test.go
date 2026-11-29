@@ -660,7 +660,7 @@ func correlationNames(h http.Header) string {
 // the keys seen.
 func (r *liveRun) records(kind string, rep *reply) string {
 	k := answerKinds[slices.IndexFunc(answerKinds, func(k answerKind) bool { return k.name == kind })]
-	records, err := k.decode(rep)
+	records, _, err := k.decode(rep)
 	if err != nil {
 		return "no records read"
 	}
@@ -668,7 +668,7 @@ func (r *liveRun) records(kind string, rep *reply) string {
 	dec.UseNumber()
 	var v any
 	if dec.Decode(&v) == nil {
-		for _, rec := range recordsOf(v) {
+		for _, rec := range k.recordsOf(v) {
 			r.census.add(k.typ, rec)
 		}
 	}

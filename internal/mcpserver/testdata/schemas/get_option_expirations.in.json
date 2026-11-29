@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "properties": {
+    "symbol": {
+      "type": "string",
+      "description": "The underlying, in any case: a stock's or fund's symbol, an index's with its $ ($SPX), a share class with a slash (BRK/B, or BRK.B, which is sent so).",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "from": {
+      "type": "string",
+      "description": "The first date to list, a New York date, YYYY-MM-DD; today when left out, which drops a date past.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "to": {
+      "type": "string",
+      "description": "The last date to list, included; every date from from on when left out.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "detail": {
+      "type": "string",
+      "description": "compact (the default) or full, which adds each date's weekday and Schwab's code of its kind.",
+      "enum": [
+        "compact",
+        "full"
+      ]
+    }
+  },
+  "required": [
+    "symbol"
+  ],
+  "additionalProperties": false
+}

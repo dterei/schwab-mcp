@@ -1,0 +1,48 @@
+{
+  "candles": [
+    {
+      "open": 228.32,
+      "high": 230.45,
+      "low": 227.9,
+      "close": 229.67,
+      "volume": 41824713,
+      "datetime": 1794981600000
+    },
+    {
+      "open": 229.8,
+      "high": 231.12,
+      "low": 228.75,
+      "close": 230.98,
+      "volume": 38102251,
+      "datetime": 1795068000000
+    },
+    {
+      "open": 231.05,
+      "high": 233.4,
+      "low": 230.5,
+      "close": 233.04,
+      "volume": 52310877,
+      "datetime": 1795154400000
+    },
+    {
+      "open": 233,
+      "high": 233.91,
+      "low": 231.17,
+      "close": 231.5,
+      "volume": 36677129,
+      "datetime": 1795413600000
+    },
+    {
+      "open": 231.62,
+      "high": 233.18,
+      "low": 230.84,
+      "close": 232.81,
+      "volume": 40115402,
+      "datetime": 1795500000000
+    }
+  ],
+  "symbol": "AAPL",
+  "empty": false,
+  "previousClose": 227.55,
+  "previousCloseDate": 1794895200000.0
+}

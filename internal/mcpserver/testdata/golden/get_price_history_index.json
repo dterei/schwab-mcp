@@ -1,0 +1,61 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [],
+  "next_cursor": null,
+  "complete": true,
+  "symbol": "$SPX",
+  "interval": "week",
+  "from": "2026-10-01",
+  "to": "2026-10-31",
+  "extended_hours": false,
+  "summary": {
+    "bars": 4,
+    "first": "2026-10-05",
+    "last": "2026-10-26",
+    "open": 7223.83,
+    "high": 7569.53,
+    "low": 7180.49,
+    "close": 7436.36,
+    "prev_close": 7179.88,
+    "prev_close_date": "2026-10-02",
+    "change": 256.48,
+    "change_from": "prev_close",
+    "change_pct": 3.5722,
+    "volume": null
+  },
+  "bars": [
+    {
+      "date": "2026-10-05",
+      "open": 7223.83,
+      "high": 7386.08,
+      "low": 7180.49,
+      "close": 7342.03,
+      "volume": null
+    },
+    {
+      "date": "2026-10-12",
+      "open": 7388.49,
+      "high": 7528.02,
+      "low": 7344.16,
+      "close": 7483.12,
+      "volume": null
+    },
+    {
+      "date": "2026-10-19",
+      "open": 7492.76,
+      "high": 7569.53,
+      "low": 7447.80,
+      "close": 7522.02,
+      "volume": null
+    },
+    {
+      "date": "2026-10-26",
+      "open": 7476.70,
+      "high": 7544.20,
+      "low": 7369.57,
+      "close": 7436.36,
+      "volume": null
+    }
+  ]
+}

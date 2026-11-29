@@ -1,0 +1,194 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "fund_figures",
+      "message": "The fundamentals of SPY are a fund's: its P/E, EPS, margins and market cap are Schwab's figures for the fund as a whole, not a company's."
+    }
+  ],
+  "next_cursor": null,
+  "complete": true,
+  "by": "symbol",
+  "fundamentals": true,
+  "total": null,
+  "instruments": [
+    {
+      "symbol": "AAPL",
+      "asked": null,
+      "asset_type": "EQUITY",
+      "description": "Apple Inc",
+      "exchange": "NASDAQ",
+      "cusip": "037833100",
+      "fundamentals": {
+        "high_52_weeks": 260.10,
+        "low_52_weeks": 169.21,
+        "pe_ratio": 31.44234,
+        "eps": 7.46,
+        "eps_ttm": 7.40435,
+        "div_yield": 0.44324,
+        "div_amount": 1.04,
+        "div_pay_amount": 0.26,
+        "div_freq": 4,
+        "div_ex_date": "2026-11-10",
+        "div_pay_date": "2026-11-13",
+        "next_div_ex_date": "2027-02-09",
+        "next_div_pay_date": "2027-02-12",
+        "declaration_date": "2026-10-30",
+        "market_cap": 3440082741930,
+        "shares_outstanding": 14776353000,
+        "beta": 1.08732,
+        "avg_volume_10_days": 46151338,
+        "avg_volume_3_months": 49872214,
+        "detail": {
+          "peg_ratio": 2.71568,
+          "pb_ratio": 52.18346,
+          "ps_ratio": 8.92417,
+          "pcf_ratio": 25.40863,
+          "gross_margin_ttm": 46.2108,
+          "gross_margin_mrq": 46.6797,
+          "net_margin_ttm": 24.2963,
+          "net_margin_mrq": 25.0071,
+          "operating_margin_ttm": 31.5133,
+          "operating_margin_mrq": 30.6631,
+          "return_on_equity": 151.9135,
+          "return_on_assets": 29.5627,
+          "return_on_investment": 63.12544,
+          "quick_ratio": 0.83311,
+          "current_ratio": 0.86795,
+          "total_debt_to_capital": 59.3236,
+          "lt_debt_to_equity": 118.2715,
+          "total_debt_to_equity": 145.8412,
+          "eps_change_ttm": 9.84162,
+          "revenue_change_year": 6.4271,
+          "revenue_change_ttm": 6.4271,
+          "book_value": 4.46133,
+          "avg_volume_1_year": 53266917
+        }
+      },
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "SPY",
+      "asked": null,
+      "asset_type": "ETF",
+      "description": "SPDR S&P 500 ETF",
+      "exchange": "NYSE Arca",
+      "cusip": "78462F103",
+      "fundamentals": {
+        "high_52_weeks": 741.12,
+        "low_52_weeks": 562.30,
+        "pe_ratio": 27.85,
+        "eps": 26.13716,
+        "eps_ttm": 26.13716,
+        "div_yield": 0.98324,
+        "div_amount": 7.1572,
+        "div_pay_amount": 1.7893,
+        "div_freq": 4,
+        "div_ex_date": "2026-09-18",
+        "div_pay_date": "2026-10-30",
+        "next_div_ex_date": "2026-12-18",
+        "next_div_pay_date": "2027-01-29",
+        "declaration_date": "2026-09-16",
+        "market_cap": 712493857306,
+        "shares_outstanding": 918732116,
+        "beta": 1,
+        "avg_volume_10_days": 68513520,
+        "avg_volume_3_months": 70217364,
+        "detail": {
+          "peg_ratio": -0.04127,
+          "pb_ratio": 5.21863,
+          "ps_ratio": 112.4307,
+          "pcf_ratio": null,
+          "gross_margin_ttm": 100,
+          "gross_margin_mrq": 100,
+          "net_margin_ttm": 1288.2134,
+          "net_margin_mrq": 1104.6821,
+          "operating_margin_ttm": 1288.2134,
+          "operating_margin_mrq": 1104.6821,
+          "return_on_equity": 19.8731,
+          "return_on_assets": 0.8462,
+          "return_on_investment": 18.52306,
+          "quick_ratio": 2.10477,
+          "current_ratio": 3.18825,
+          "total_debt_to_capital": null,
+          "lt_debt_to_equity": 0.1974,
+          "total_debt_to_equity": null,
+          "eps_change_ttm": -187.3302,
+          "revenue_change_year": 10.9183,
+          "revenue_change_ttm": 10.9183,
+          "book_value": 139.48526,
+          "avg_volume_1_year": 72104418
+        }
+      },
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "AAPL  261218C00200000",
+      "asked": null,
+      "asset_type": "OPTION",
+      "description": "AAPL 12/18/2026 200.00 C",
+      "exchange": "OPR",
+      "cusip": null,
+      "fundamentals": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "$SPX",
+      "asked": null,
+      "asset_type": "INDEX",
+      "description": "S&P 500 INDEX",
+      "exchange": "Index",
+      "cusip": null,
+      "fundamentals": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "SWPPX",
+      "asked": null,
+      "asset_type": "MUTUAL_FUND",
+      "description": "SCHWAB S&P 500 INDEX FUND",
+      "exchange": "Mutual Fund",
+      "cusip": "808509855",
+      "fundamentals": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "/ESZ26:XCME",
+      "asked": "/ES",
+      "asset_type": "FUTURE",
+      "description": "E-mini S&P 500 Index Futures,Dec-2026,ETH",
+      "exchange": "XCME",
+      "cusip": null,
+      "fundamentals": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "EUR/USD",
+      "asked": null,
+      "asset_type": "FOREX",
+      "description": "Euro/USDollar Spot",
+      "exchange": "GFT",
+      "cusip": null,
+      "fundamentals": null,
+      "detail": {
+        "problems": []
+      }
+    }
+  ],
+  "invalid": [
+    "ZQZQZ"
+  ]
+}

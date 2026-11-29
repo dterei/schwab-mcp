@@ -52,6 +52,23 @@ func TestFakeAgreesWithTheClient(t *testing.T) {
 	if !slices.Equal(schwabtest.TransactionTypes(), types) {
 		t.Errorf("the fake's transaction types %v, the client's %v", schwabtest.TransactionTypes(), types)
 	}
+	var markets []string
+	for _, m := range Markets() {
+		markets = append(markets, string(m))
+	}
+	if !slices.Equal(schwabtest.HoursMarkets(), markets) {
+		t.Errorf("the fake's markets %v, the client's %v", schwabtest.HoursMarkets(), markets)
+	}
+	var indexes []string
+	for _, i := range MoverIndexes() {
+		indexes = append(indexes, string(i))
+	}
+	if !slices.Equal(schwabtest.MoverIndexes(), indexes) {
+		t.Errorf("the fake's indexes of movers %v, the client's %v", schwabtest.MoverIndexes(), indexes)
+	}
+	if schwabtest.MarketHoursPast != MarketHoursPast {
+		t.Errorf("the fake serves hours %d days back, the client says %d", schwabtest.MarketHoursPast, MarketHoursPast)
+	}
 }
 
 // An expires_in of 0 or less is taken as 1800 seconds by the client and,
@@ -220,6 +237,101 @@ func TestFakeAnswersDecode(t *testing.T) {
 	}
 	if _, err := cl.Orders(ctx, AccountHash(schwabtest.UnknownHash), year); !errors.Is(err, ErrInvalidAccount) {
 		t.Errorf("the orders of an unknown hash: %v, want ErrInvalidAccount", err)
+	}
+
+	quotes, err := cl.Quotes(ctx, "AAPL", "SPY", "AAPL  261218C00200000", "$SPX", "SWPPX", "/ES", "EUR/USD", "ZQZQZ")
+	if err != nil || len(quotes.Quotes) != 7 || len(quotes.Problems) > 0 || !slices.Equal(quotes.Invalid, []string{"ZQZQZ"}) {
+		t.Fatalf("Quotes: %d quotes, problems %q, invalid %q, %v", len(quotes.Quotes), quotes.Problems, quotes.Invalid, err)
+	}
+	noProblems(t, quotes.Quotes, func(q Quote) []Problem { return q.Problems })
+	if q := quotes.Quotes[5]; q.Key != "/ESZ26" || q.Symbol != "/ESZ26" || q.Reference == nil || q.Reference.Product != "/ES" {
+		t.Errorf("the future asked by its root: %+v", q)
+	}
+	for _, every := range []CandleFrequency{DailyBars, Minute5} {
+		ph, err := cl.PriceHistory(ctx, PriceHistoryQuery{
+			Symbol: "AAPL", Frequency: every, Start: testNow.AddDate(0, 0, -14), End: testNow, PreviousClose: true,
+		})
+		if err != nil || len(ph.Problems) > 0 || len(ph.Candles) == 0 || ph.PreviousClose == nil {
+			t.Fatalf("PriceHistory(%s): %d candles, problems %q, %v", every, len(ph.Candles), ph.Problems, err)
+		}
+	}
+	// The chain and the expirations of AAPL, as of their fixtures' day.
+	s.SetNow(func() time.Time { return time.Date(2026, 11, 13, 21, 40, 0, 0, time.UTC) })
+	for _, q := range []ChainQuery{
+		{Symbol: "AAPL", StrikeCount: MaxChainStrikes, From: "2026-11-13", To: "2026-12-13", IncludeUnderlyingQuote: true},
+		{Symbol: "AAPL", Strike: 230, From: "2026-11-13", To: "2027-11-13", ContractType: "PUT", Range: "OTM"},
+	} {
+		chain, err := cl.OptionChain(ctx, q)
+		if err != nil || len(chain.Problems) > 0 || len(chain.Contracts()) == 0 || len(chain.Contracts()) != int(chain.NumberOfContracts) {
+			t.Fatalf("OptionChain(%+v): %d contracts, problems %q, %v", q, len(chain.Contracts()), chain.Problems, err)
+		}
+	}
+	exps, err := cl.ExpirationChain(ctx, "AAPL")
+	if err != nil || len(exps.Problems) > 0 || len(exps.Expirations) != 15 {
+		t.Fatalf("ExpirationChain: %d, problems %q, %v", len(exps.Expirations), exps.Problems, err)
+	}
+	// The instruments of quotes.json's symbols, each kind of search, and
+	// AAPL by its CUSIP, which quotes.json gives it.
+	instruments, err := cl.InstrumentsBySymbol(ctx, "AAPL", "SPY", "AAPL  261218C00200000", "$SPX", "SWPPX", "/ES", "EUR/USD", "ZQZQZ")
+	if err != nil || len(instruments.Problems) > 0 || len(instruments.Instruments) != 7 {
+		t.Fatalf("InstrumentsBySymbol: %d, problems %q, %v", len(instruments.Instruments), instruments.Problems, err)
+	}
+	noProblems(t, instruments.Instruments, func(m MarketInstrument) []Problem { return m.Problems })
+	for i, q := range quotes.Quotes {
+		m := instruments.Instruments[i]
+		if q.Reference == nil || m.Description != q.Reference.Description || m.CUSIP != q.Reference.CUSIP || m.Exchange != q.Reference.ExchangeName {
+			t.Errorf("%s's instrument %+v disagrees with its quote's reference %+v", q.Symbol, m, q.Reference)
+		}
+	}
+	funds, err := cl.InstrumentFundamentals(ctx, "AAPL", "SPY")
+	if err != nil || len(funds.Problems) > 0 || len(funds.Instruments) != 2 {
+		t.Fatalf("InstrumentFundamentals: %+v, %v", funds, err)
+	}
+	noProblems(t, funds.Instruments, func(m MarketInstrument) []Problem { return m.Problems })
+	for i, q := range quotes.Quotes[:2] {
+		f := funds.Instruments[i].Fundamental
+		if f == nil || q.Quote.Week52High == nil || f.High52 != *q.Quote.Week52High || f.Low52 != *q.Quote.Week52Low {
+			t.Errorf("%s's block %+v disagrees with its quote's 52 weeks", q.Symbol, f)
+		}
+	}
+	if f, qf := funds.Instruments[0].Fundamental, quotes.Quotes[0].Fundamental; f.DividendYield != qf.DivYield || f.EPS != qf.EPS ||
+		f.PERatio != qf.PERatio || f.DividendDate != DateOf(qf.DivExDate) || f.NextDividendPayDate != DateOf(qf.NextDivPayDate) ||
+		f.Avg1DayVolume != qf.Avg1YearVolume || f.SharesOutstanding != *qf.SharesOutstanding {
+		t.Errorf("AAPL's block %+v disagrees with its quote's %+v", f, qf)
+	}
+	for _, by := range []InstrumentSearch{SearchSymbolRegex, SearchDescription, SearchDescriptionRegex, SearchSymbolOrDescription} {
+		found, err := cl.SearchInstruments(ctx, by, ".*S&P.*")
+		if err != nil || len(found.Problems) > 0 {
+			t.Fatalf("SearchInstruments(%s): %+v, %v", by, found, err)
+		}
+		noProblems(t, found.Instruments, func(m MarketInstrument) []Problem { return m.Problems })
+	}
+	byCUSIP, err := cl.InstrumentByCUSIP(ctx, quotes.Quotes[0].Reference.CUSIP)
+	if err != nil || len(byCUSIP.Problems) > 0 || len(byCUSIP.Instruments) != 1 || byCUSIP.Instruments[0].Symbol != "AAPL" {
+		t.Fatalf("InstrumentByCUSIP: %+v, %v", byCUSIP, err)
+	}
+	// The hours of every market on the fixtures' date and on a Sunday, and
+	// the movers of the fixtures' index, which name AAPL with its quote's
+	// figures, and of one without movers, on the fixtures' date.
+	s.SetNow(func() time.Time { return time.Date(2026, 11, 13, 21, 40, 0, 0, time.UTC) })
+	for date, products := range map[Date]int{"2026-11-13": 6, "2026-11-15": 5} {
+		hours, err := cl.MarketHours(ctx, date, Markets()...)
+		if err != nil || len(hours.Problems) > 0 || len(hours.Hours) != products {
+			t.Fatalf("MarketHours(%s): %+v, %v", date, hours, err)
+		}
+		noProblems(t, hours.Hours, func(h MarketHours) []Problem { return h.Problems })
+	}
+	movers, err := cl.Movers(ctx, MoversQuery{Index: MoversDJI, Sort: MoversByVolume})
+	if err != nil || len(movers.Problems) > 0 || len(movers.Screeners) != MaxMovers {
+		t.Fatalf("Movers: %+v, %v", movers, err)
+	}
+	noProblems(t, movers.Screeners, func(m Mover) []Problem { return m.Problems })
+	if m, q := movers.Screeners[1], quotes.Quotes[0]; m.Symbol != q.Symbol || m.LastPrice != *q.Quote.LastPrice ||
+		m.NetChange != q.Quote.NetChange || m.Volume != *q.Quote.TotalVolume || m.Description != q.Reference.Description {
+		t.Errorf("%s's mover %+v disagrees with its quote", q.Symbol, m)
+	}
+	if none, err := cl.Movers(ctx, MoversQuery{Index: MoversOptionPut}); err != nil || len(none.Problems) > 0 || len(none.Screeners) != 0 {
+		t.Fatalf("Movers of an index without movers: %+v, %v", none, err)
 	}
 
 	s.SetUserPreference("")

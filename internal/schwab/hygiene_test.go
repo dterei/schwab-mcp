@@ -94,6 +94,9 @@ var (
 	// occInText finds an OCC option symbol within text, with its strike in
 	// the group.
 	occInText = regexp.MustCompile(occRoot + `[0-9]{6}[CP]([0-9]{8})`)
+	// occInQuery is an OCC option symbol in a query, whose spaces a form
+	// writes as +, as in symbols=AAPL++261218C00200000.
+	occInQuery = regexp.MustCompile(strings.ReplaceAll(occRoot, " ", `[ +]`) + `[0-9]{6}[CP]([0-9]{8})`)
 	// maxAge finds the seconds of a header's max-age, such as
 	// Strict-Transport-Security's max-age=31536000, a year.
 	maxAge = regexp.MustCompile(`(?i)max-age=([0-9]+)`)
@@ -263,13 +266,13 @@ func (c *valueChecker) checkJSON(file, kind string, tab *table, root *node) {
 		where := pathName(path)
 		r, ruled, problem := rule{}, false, ""
 		if tab != nil {
-			r, ruled = tab.rule(path)
+			r, ruled = answerRule(kind, tab, path)
 			switch {
 			case ruled:
 				if problem = c.valueProblem(r, raw, in); problem != "" {
 					c.complain(file, where, problem)
 				}
-			case record != nil && !isField(record, path):
+			case record != nil && !isField(record, recordPath(kind, path)):
 				// A key that no field takes, which the census fails.
 			default:
 				c.complain(file, where, "no rule of the scrub policy for "+kind+" covers it")
@@ -291,6 +294,30 @@ func (c *valueChecker) checkJSON(file, kind string, tab *table, root *node) {
 	})
 }
 
+// recordPath returns path, a key path in an answer of kind, as a path in
+// its record: path without a chain's expiration and strike keys, or, in an
+// answer of records by key, path without the key of the record, or by two
+// keys, without both; or nil for a path in the errors entry of such an
+// answer, or above its records, which no record holds.
+func recordPath(kind string, path []string) []string {
+	k, ok := kindByName(kind)
+	switch {
+	case ok && k.shape == keyedRecords && len(path) > 0:
+		if path[0] == "errors" {
+			return nil
+		}
+		return path[1:]
+	case ok && k.shape == twiceKeyedRecords:
+		if len(path) < 2 {
+			return nil
+		}
+		return path[2:]
+	case ok:
+		path, _ = recordKeys(k.typ, path)
+	}
+	return path
+}
+
 // isField reports whether a field of the records of type t takes the value
 // at path, its keys matched as encoding/json matches them.
 func isField(t reflect.Type, path []string) bool {
@@ -310,13 +337,17 @@ func kindByName(name string) (answerKind, bool) {
 
 // admitsLong reports whether r admits s, a string of 20 or more characters
 // that has passed r's check: an enum's grammar does, as do a symbol's, a
-// time's, a security's name's and the streamer's address's, and Schwab's
+// time's, an instrument's day's, a security's name's, the streamer's
+// address's and a code of sessions', and Schwab's
 // wording, and the fakes of a hash, the streamer's IDs and an error's ID;
 // a placeholder does not.
 func admitsLong(r rule, s string) bool {
 	switch r.class {
 	case classKeep:
-		return r.gram.values != nil || slices.Contains([]*grammar{symbolGrammar, timeGrammar, nameGrammar, urlGrammar}, r.gram)
+		return r.gram.values != nil || slices.Contains([]*grammar{
+			symbolGrammar, marketSymbolGrammar, timeGrammar, instrumentDayGrammar,
+			nameGrammar, urlGrammar, sessionCodeGrammar,
+		}, r.gram)
 	case classPlaceholder:
 		return r.text.isWording(s)
 	case classMap:
@@ -657,8 +688,10 @@ func (c *valueChecker) scanDigits(file, where, text string, skip [][]int) {
 		}
 	}
 	exempt = append(exempt, uuidForm.FindAllStringIndex(text, -1)...)
-	for _, m := range occInText.FindAllStringSubmatchIndex(text, -1) {
-		exempt = append(exempt, m[2:4])
+	for _, re := range []*regexp.Regexp{occInText, occInQuery} {
+		for _, m := range re.FindAllStringSubmatchIndex(text, -1) {
+			exempt = append(exempt, m[2:4])
+		}
 	}
 	for _, m := range runs {
 		if !slices.ContainsFunc(exempt, func(e []int) bool { return e[0] <= m[0] && m[1] <= e[1] }) {
@@ -810,9 +843,83 @@ func TestValueHygieneCatches(t *testing.T) {
 			addAt("source", `{"parameter":"symbol"}`, "errors"), "errors.source.parameter: no rule of the scrub policy for errors covers it",
 		},
 		{
-			"a 200 of market data", "recorded/2026-11-08/001.json",
-			newAnswer("GET", "/marketdata/v1/quotes", 200, `{"SPY":{"quote":{"lastPrice":1.5}}}`), "an answer of no kind",
+			"a 200 of a route that checkAnswer does not read", "recorded/2026-11-08/001.json",
+			newAnswer("GET", "/marketdata/v1/AAPL/quotes", 200, `{"AAPL":{"quote":{"lastPrice":1.5}}}`), "an answer of no kind",
 		},
+
+		// Quotes come by symbol, each held to the quote's table, and their
+		// errors entry to its own.
+		{"a quote's symbol that is no symbol", "quotes.json", setAt(`"12345678"`, "SPY", "symbol"), "SPY.symbol: not a symbol"},
+		{"a quote's key with eight digits", "quotes.json", renameAt("12345678", "SPY"), "12345678, its key: eight digits"},
+		{"a quote's figure that is no number", "quotes.json", setAt(`"1.5"`, "SPY", "quote", "lastPrice"), "SPY.quote.lastPrice: not a number"},
+		{"a quote's key that no field takes", "quotes.json", addAt("zzNote", `"short"`, "SPY"), ""},
+		{"an invalid symbol that is no symbol", "quotes.json", setAt(`["12345678"]`, "errors", "invalidSymbols"), "errors.invalidSymbols: not a symbol"},
+		{"an errors entry's key of no list", "quotes.json", addAt("note", `"x"`, "errors"), "errors.note: no rule of the scrub policy for quotes covers it"},
+		{"an option's quote in a query", "quotes.json", editEntry(func(e *schwabtest.Entry) { e.Request.Query += "%2CXYZ+++261218P00012345" }), ""},
+		{"candles' figure that is no number", "pricehistory.json", setAt(`true`, "candles", "volume"), "candles.volume: not a number"},
+
+		// A chain's contracts are held to their side's rules, whatever the
+		// keys of their expiration and strike; an OCC symbol's strike may
+		// hold eight digits, and no other text may.
+		{
+			"a contract's figure that is no number", "chains.json", setAt(`"1.5"`, "callExpDateMap", "2026-11-13:0", "225.0", "bid"),
+			`callExpDateMap."2026-11-13:0"."225.0".bid: not a number`,
+		},
+		{
+			"a contract's symbol that is no symbol", "chains.json", setAt(`"AAPL 261113C00225000"`, "putExpDateMap", "2026-11-13:0", "225.0", "symbol"),
+			`putExpDateMap."2026-11-13:0"."225.0".symbol: not a symbol`,
+		},
+		{
+			"eight digits in a contract's description", "chains.json",
+			setAt(`"AAPL 11/13/2026 12345678 C"`, "callExpDateMap", "2026-11-13:0", "225.0", "description"), "eight digits",
+		},
+		{
+			"a contract's key that no field takes", "chains.json", addAt("zzNote", `"short"`, "callExpDateMap", "2026-11-13:0", "225.0"), "",
+		},
+		{"an expiration's roots that are no roots", "expirationchain.json", setAt(`"AAPL;SPX"`, "expirationList", "optionRoots"), "not option roots"},
+
+		// An answer of instruments holds each instrument to the table's
+		// rules, its block's days to the instruments' form, and no text
+		// to eight digits.
+		{
+			"an instrument's day in another form", "instruments_fundamental.json",
+			setAt(`"2026-11-10T00:00:00"`, "instruments", "fundamental", "dividendDate"),
+			"instruments.fundamental.dividendDate: not an instrument's day",
+		},
+		{
+			"an instrument's day that is none", "instruments_fundamental.json",
+			setAt(`"2026-02-30 00:00:00.0"`, "instruments", "fundamental", "nextDividendDate"),
+			"instruments.fundamental.nextDividendDate: not an instrument's day",
+		},
+		{"eight digits in an instrument's description", "instruments.json", setAt(`"APPLE INC 12345678"`, "instruments", "description"), "eight digits"},
+		{"a CUSIP in lower case", "instruments.json", setAt(`"03783310a"`, "instruments", "cusip"), "instruments.cusip: not a CUSIP"},
+		{"an asset type off the list", "instruments.json", setAt(`"ETFS"`, "instruments", "assetType"), "instruments.assetType: not a value of its closed list"},
+		{
+			"a block's figure that is no number", "instruments_fundamental.json", setAt(`"1.0"`, "instruments", "fundamental", "beta"),
+			"instruments.fundamental.beta: not a number",
+		},
+		{"a block's key that no field takes", "instruments_fundamental.json", addAt("zzNote", `"short"`, "instruments", "fundamental"), ""},
+
+		// An answer of hours holds each record to the table's rules by its
+		// path within the record, past its market's and product's keys.
+		{"an hours' date that is a time", "markets.json", setAt(`"2026-11-13T00:00:00-05:00"`, "option", "EQO", "date"), "option.EQO.date: not a date"},
+		{
+			"a session's end that is no time", "markets.json",
+			setAt(`"16:00"`, "equity", "EQ", "sessionHours", "regularMarket", "end"), "equity.EQ.sessionHours.regularMarket.end: not a time",
+		},
+		{"a market type off the list", "markets_closed.json", setAt(`"BONDS"`, "bond", "bond", "marketType"), "bond.bond.marketType: not a value of its closed list"},
+		{"a product with a space", "markets_equity.json", setAt(`"E Q"`, "equity", "EQ", "product"), "equity.EQ.product: not a product's code"},
+		{"eight digits in a product's name", "markets.json", setAt(`"equity 12345678"`, "equity", "EQ", "productName"), "eight digits"},
+		{"a session that no field takes", "markets.json", addAt("overnight", `[]`, "option", "IND", "sessionHours"), ""},
+		{"a market's value that is no object", "markets.json", setAt(`5`, "equity"), "equity: no rule of the scrub policy for markets covers it"},
+
+		// An answer of movers holds each mover to the table's rules, and
+		// no text to eight digits; its volumes, numbers, may have eight.
+		{"a mover's symbol that is no symbol", "movers.json", setAt(`"AAPL!"`, "screeners", "symbol"), "screeners.symbol: not a symbol"},
+		{"eight digits in a mover's description", "movers.json", setAt(`"NVIDIA Corp 12345678"`, "screeners", "description"), "eight digits"},
+		{"a mover's figure that is no number", "movers.json", setAt(`"0.0081"`, "screeners", "netPercentChange"), "screeners.netPercentChange: not a number"},
+		{"a direction off the list", "movers.json", addAt("direction", `"UP"`, "screeners"), "screeners.direction: not a value of its closed list"},
+		{"a mover's key that no field takes", "movers.json", addAt("zzNote", `"short"`, "screeners"), ""},
 		{"an error with a key of no error's", "errors/invalid_account_400.json", addAt("accountNumber", `"29470135"`), "an answer of no kind"},
 		{
 			"an account's answer that is a page", "accounts.json", replaceText(string(readTestdata(t, "accounts.json")), "<html><body>Hi</body></html>"),

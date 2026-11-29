@@ -1,0 +1,125 @@
+{
+  "expirationList": [
+    {
+      "expirationDate": "2026-11-13",
+      "daysToExpiration": 0,
+      "expirationType": "W",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2026-11-20",
+      "daysToExpiration": 7,
+      "expirationType": "S",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2026-11-27",
+      "daysToExpiration": 14,
+      "expirationType": "W",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2026-12-04",
+      "daysToExpiration": 21,
+      "expirationType": "W",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2026-12-11",
+      "daysToExpiration": 28,
+      "expirationType": "W",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2026-12-18",
+      "daysToExpiration": 35,
+      "expirationType": "S",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2026-12-24",
+      "daysToExpiration": 41,
+      "expirationType": "W",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2026-12-31",
+      "daysToExpiration": 48,
+      "expirationType": "Q",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2027-01-15",
+      "daysToExpiration": 63,
+      "expirationType": "S",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2027-02-19",
+      "daysToExpiration": 98,
+      "expirationType": "S",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2027-03-19",
+      "daysToExpiration": 126,
+      "expirationType": "S",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2027-06-17",
+      "daysToExpiration": 216,
+      "expirationType": "S",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2027-09-17",
+      "daysToExpiration": 308,
+      "expirationType": "S",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2028-01-21",
+      "daysToExpiration": 434,
+      "expirationType": "S",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    },
+    {
+      "expirationDate": "2028-12-15",
+      "daysToExpiration": 763,
+      "expirationType": "S",
+      "settlementType": "P",
+      "optionRoots": "AAPL",
+      "standard": true
+    }
+  ],
+  "status": null
+}

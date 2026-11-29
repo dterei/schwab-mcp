@@ -58,26 +58,58 @@ func lastToken(f *fakeOAuth) string {
 	return rs[len(rs)-1].Token
 }
 
-// testdataKinds are the records that the account endpoints answer with, in
-// the order of their routes.
+// An answerShape is how an answer holds its records.
+type answerShape int
+
+const (
+	// oneRecord is one object, or a list of one, which Schwab's spec has
+	// some endpoints send.
+	oneRecord answerShape = iota
+	// recordList is a list of objects.
+	recordList
+	// keyedRecords is one object whose members are records, each under
+	// its key, but for an errors entry, as quotes come by symbol.
+	keyedRecords
+	// twiceKeyedRecords is one object whose members are objects whose
+	// members are records, each under its two keys, as hours come by
+	// market and product.
+	twiceKeyedRecords
+)
+
+// String names the shape, for a test's report.
+func (s answerShape) String() string {
+	return [...]string{"one record", "a list", "records by key", "records by two keys"}[s]
+}
+
+// testdataKinds are the records that the endpoints answer with, in the
+// order of their routes.
 var testdataKinds = []struct {
 	route schwabtest.Route
 	typ   reflect.Type // the record's type
-	list  bool         // a list of records, rather than one
+	shape answerShape  // how the answer holds them
 }{
-	{schwabtest.AccountNumbersRoute, reflect.TypeFor[AccountNumber](), true},
-	{schwabtest.AccountsRoute, reflect.TypeFor[Account](), true},
-	{schwabtest.AccountRoute, reflect.TypeFor[Account](), false},
-	{schwabtest.TransactionsRoute, reflect.TypeFor[Transaction](), true},
-	{schwabtest.TransactionRoute, reflect.TypeFor[Transaction](), false},
-	{schwabtest.OrdersRoute, reflect.TypeFor[Order](), true},
-	{schwabtest.OrderRoute, reflect.TypeFor[Order](), false},
-	{schwabtest.AllOrdersRoute, reflect.TypeFor[Order](), true},
-	{schwabtest.UserPreferenceRoute, reflect.TypeFor[UserPreference](), false},
+	{schwabtest.AccountNumbersRoute, reflect.TypeFor[AccountNumber](), recordList},
+	{schwabtest.AccountsRoute, reflect.TypeFor[Account](), recordList},
+	{schwabtest.AccountRoute, reflect.TypeFor[Account](), oneRecord},
+	{schwabtest.TransactionsRoute, reflect.TypeFor[Transaction](), recordList},
+	{schwabtest.TransactionRoute, reflect.TypeFor[Transaction](), oneRecord},
+	{schwabtest.OrdersRoute, reflect.TypeFor[Order](), recordList},
+	{schwabtest.OrderRoute, reflect.TypeFor[Order](), oneRecord},
+	{schwabtest.AllOrdersRoute, reflect.TypeFor[Order](), recordList},
+	{schwabtest.UserPreferenceRoute, reflect.TypeFor[UserPreference](), oneRecord},
+	{schwabtest.QuotesRoute, reflect.TypeFor[Quote](), keyedRecords},
+	{schwabtest.PriceHistoryRoute, reflect.TypeFor[PriceHistory](), oneRecord},
+	{schwabtest.ChainsRoute, reflect.TypeFor[OptionChain](), oneRecord},
+	{schwabtest.ExpirationChainRoute, reflect.TypeFor[ExpirationChain](), oneRecord},
+	{schwabtest.InstrumentsRoute, reflect.TypeFor[InstrumentAnswer](), oneRecord},
+	{schwabtest.InstrumentRoute, reflect.TypeFor[InstrumentAnswer](), oneRecord},
+	{schwabtest.MarketsRoute, reflect.TypeFor[MarketHours](), twiceKeyedRecords},
+	{schwabtest.MarketRoute, reflect.TypeFor[MarketHours](), twiceKeyedRecords},
+	{schwabtest.MoversRoute, reflect.TypeFor[Movers](), oneRecord},
 }
 
-// A testdataAnswer is a fixture that answers an account endpoint with 200,
-// and so holds that endpoint's records.
+// A testdataAnswer is a fixture that answers an endpoint of testdataKinds
+// with 200, and so holds that endpoint's records.
 type testdataAnswer struct {
 	file    string            // as readTestdata takes it
 	typ     reflect.Type      // the records' type
@@ -85,7 +117,7 @@ type testdataAnswer struct {
 }
 
 // testdataAnswers returns every fixture that the fake's index says answers
-// an account endpoint with 200, a recording as well as the hand-made ones:
+// an endpoint of testdataKinds with 200, a recording as well as the hand-made ones:
 // by route, in testdataKinds' order, and within a route in the index's. A
 // fixture whose records cannot be read as the client reads them fails the
 // test, and is left out.
@@ -98,7 +130,7 @@ func testdataAnswers(t testing.TB) []testdataAnswer {
 			if route, ok := e.Route(); !ok || route != kind.route || e.Response.Status != http.StatusOK {
 				continue
 			}
-			records, err := answerRecords(readTestdata(t, e.File), kind.list)
+			records, err := answerRecords(readTestdata(t, e.File), kind.shape)
 			if err != nil {
 				t.Errorf("%s, an answer of %s: %v", e.File, kind.route, err)
 				continue
@@ -109,13 +141,39 @@ func testdataAnswers(t testing.TB) []testdataAnswer {
 	return answers
 }
 
-// answerRecords returns the records of an answer as the client reads them:
-// each element of a list, for an endpoint that answers with a list, or one
-// object, which a list of one may hold, since Schwab's spec has some
-// endpoints answer so. Each record must be an object.
-func answerRecords(b []byte, list bool) ([]json.RawMessage, error) {
+// answerRecords returns the records of an answer of shape as the client
+// reads them: each element of a list, for an endpoint that answers with a
+// list; the value of each member of an object but its errors entry, for one
+// that answers with records by key, in the order sent; the value of each
+// member of each member's value, for one that answers with records by two
+// keys, in the order sent; or one object, which a list of one may hold,
+// since Schwab's spec has some endpoints answer so. Each record must be an
+// object.
+func answerRecords(b []byte, shape answerShape) ([]json.RawMessage, error) {
+	list := shape == recordList
 	var records []json.RawMessage
 	switch trimmed := bytes.TrimSpace(b); {
+	case shape == keyedRecords || shape == twiceKeyedRecords:
+		if len(trimmed) == 0 || trimmed[0] != '{' {
+			return nil, errors.New("not an object")
+		}
+		keys, values, ok := jsonMembers(trimmed)
+		if !ok || !json.Valid(trimmed) {
+			return nil, errors.New("not JSON")
+		}
+		records = []json.RawMessage{}
+		for i, k := range keys {
+			switch {
+			case shape == keyedRecords && k != "errors":
+				records = append(records, values[i])
+			case shape == twiceKeyedRecords:
+				_, inner, ok := jsonMembers(bytes.TrimSpace(values[i]))
+				if !ok {
+					return nil, fmt.Errorf("the value of %q is not an object", k)
+				}
+				records = append(records, inner...)
+			}
+		}
 	case len(trimmed) > 0 && trimmed[0] == '[':
 		if err := json.Unmarshal(trimmed, &records); err != nil {
 			return nil, err
@@ -143,31 +201,44 @@ func answerRecords(b []byte, list bool) ([]json.RawMessage, error) {
 // refused, so that no census meets one.
 func TestAnswerRecords(t *testing.T) {
 	for _, tc := range []struct {
-		body string
-		list bool
-		want []string // nil when the answer is refused
+		body  string
+		shape answerShape
+		want  []string // nil when the answer is refused
 	}{
-		{`[{"a":1}, {"b":2}]`, true, []string{`{"a":1}`, `{"b":2}`}},
-		{` [] `, true, []string{}},
-		{"{\"a\":1}\n", false, []string{"{\"a\":1}\n"}},
-		{"[\n  {\"a\":1}\n]\n", false, []string{`{"a":1}`}},
-		{`{"a":1}`, true, nil},
-		{`[{"a":1},{"b":2}]`, false, nil},
-		{`[]`, false, nil},
-		{`[1]`, false, nil},
-		{`[{"a":1},2]`, true, nil},
-		{`"a"`, false, nil},
-		{`{"a":`, false, nil},
-		{`[{"a":1}`, true, nil},
-		{``, false, nil},
+		{`[{"a":1}, {"b":2}]`, recordList, []string{`{"a":1}`, `{"b":2}`}},
+		{` [] `, recordList, []string{}},
+		{"{\"a\":1}\n", oneRecord, []string{"{\"a\":1}\n"}},
+		{"[\n  {\"a\":1}\n]\n", oneRecord, []string{`{"a":1}`}},
+		{`{"a":1}`, recordList, nil},
+		{`[{"a":1},{"b":2}]`, oneRecord, nil},
+		{`[]`, oneRecord, nil},
+		{`[1]`, oneRecord, nil},
+		{`[{"a":1},2]`, recordList, nil},
+		{`"a"`, oneRecord, nil},
+		{`{"a":`, oneRecord, nil},
+		{`[{"a":1}`, recordList, nil},
+		{``, oneRecord, nil},
+		{`{"B":{"b":2}, "A":{"a":1},"errors":{"invalidSymbols":["C"]}}`, keyedRecords, []string{`{"b":2}`, `{"a":1}`}},
+		{`{"errors":{"invalidSymbols":["C"]}}`, keyedRecords, []string{}},
+		{` {} `, keyedRecords, []string{}},
+		{`{"A":5}`, keyedRecords, nil},
+		{`[{"a":1}]`, keyedRecords, nil},
+		{`{"A":{"a":1}`, keyedRecords, nil},
+		{`{"B":{"b":{"b":2},"c":{"c":3}}, "A":{"a":{"a":1}}}`, twiceKeyedRecords, []string{`{"b":2}`, `{"c":3}`, `{"a":1}`}},
+		{` {} `, twiceKeyedRecords, []string{}},
+		{`{"A":{}}`, twiceKeyedRecords, []string{}},
+		{`{"A":{"a":5}}`, twiceKeyedRecords, nil},
+		{`{"A":[{"a":1}]}`, twiceKeyedRecords, nil},
+		{`{"A":{"a":1}}`, twiceKeyedRecords, nil},
+		{`[{"a":1}]`, twiceKeyedRecords, nil},
 	} {
-		records, err := answerRecords([]byte(tc.body), tc.list)
+		records, err := answerRecords([]byte(tc.body), tc.shape)
 		got := []string{}
 		for _, r := range records {
 			got = append(got, string(r))
 		}
 		if tc.want == nil && err == nil || tc.want != nil && (err != nil || !slices.Equal(got, tc.want)) {
-			t.Errorf("answerRecords(%q, %v) = %q, %v, want %q", tc.body, tc.list, got, err, tc.want)
+			t.Errorf("answerRecords(%q, %v) = %q, %v, want %q", tc.body, tc.shape, got, err, tc.want)
 		}
 	}
 }
@@ -191,6 +262,19 @@ func TestTestdataAnswers(t *testing.T) {
 		"orders.json: 8 Order",
 		"order.json: 1 Order",
 		"user_preference.json: 1 UserPreference",
+		"quotes.json: 7 Quote",
+		"pricehistory.json: 1 PriceHistory",
+		"chains.json: 1 OptionChain",
+		"expirationchain.json: 1 ExpirationChain",
+		"instruments.json: 1 InstrumentAnswer",
+		"instruments_fundamental.json: 1 InstrumentAnswer",
+		"markets.json: 3 MarketHours",
+		"markets_2027_holiday.json: 3 MarketHours",
+		"markets_closed.json: 5 MarketHours",
+		"markets_early_close.json: 3 MarketHours",
+		"markets_equity.json: 1 MarketHours",
+		"movers.json: 1 Movers",
+		"movers_closed.json: 1 Movers",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("read %q, want %q", got, want)

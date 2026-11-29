@@ -1379,7 +1379,7 @@ func shapeReport(a *scrubAnswer) string {
 	b.WriteString("Left out: it holds money, which -scrub.amounts=refuse does not write. Its shape, with no values:\n\n")
 	if k, ok := kindByName(a.kind); ok {
 		n := 1
-		if records, err := answerRecords(a.raw.body, k.list); err == nil {
+		if records, err := answerRecords(a.raw.body, k.shape); err == nil {
 			n = len(records)
 		}
 		fmt.Fprintf(&b, "%s\n\n", plural(n, "record"))

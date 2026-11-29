@@ -59,9 +59,42 @@
 // first by entry and a larger orderId first at one time, of status= only
 // when it is set, and at most maxResults, MaxOrders by default; an order is
 // found by its orderId in its own account only. GET /userPreference sends
-// what SetUserPreference set, or one built from the accounts. A path under
-// /trader/v1/ or /marketdata/v1/ that no Route serves and nothing else
-// answers gets a 404 that says it is the fake's.
+// what SetUserPreference set, or one built from the accounts. GET
+// /marketdata/v1/quotes sends the quote of each symbol asked that SetQuotes
+// or LoadFixtures set, in the order asked and each once, a future's root
+// asking for its contract, and lists the others in an errors entry, last;
+// GET /marketdata/v1/pricehistory makes up candles from a stock's, fund's
+// or index's last price on the NYSE's sessions of the window asked, up to
+// the fake's clock, as priceHistoryAnswer says, and sends none for any
+// other symbol. GET /marketdata/v1/chains filters the chain that
+// SetChains or LoadFixtures set for the symbol by the request's side,
+// dates, month, strike count about the price or strike, range, option type
+// and underlying's quote, from the fake's New York date on, its days
+// counted from that date, as chainsAnswer says; it answers a stock, fund
+// or index that the world quotes without a chain with a chain without
+// contracts, and any other symbol with Schwab's 400. GET
+// /marketdata/v1/expirationchain sends the expirations that
+// SetExpirationChain or LoadFixtures set for the symbol, or else the dates
+// of its chain, from the fake's New York date on, or else an empty list.
+// GET /marketdata/v1/instruments searches the instruments that
+// SetInstruments or LoadFixtures set, by each of Schwab's projections, as
+// instrumentsAnswer says: exact symbols in the order asked, a future's root
+// finding a contract, with each one's fundamental block for the
+// fundamental projection, or a regular expression or a word over symbols
+// or descriptions, in the world's order; {} when nothing is found. GET
+// /marketdata/v1/instruments/{cusip} sends the instrument of that CUSIP,
+// and answers any other with 400 and an error whose status is "404", as
+// Schwab is reported to. GET /marketdata/v1/markets, and
+// /marketdata/v1/markets/{market_id} for one market, send the hours of the
+// markets asked on the date asked, or the fake's New York date, from the
+// NYSE's calendar (package nyse) in Schwab's windows of 2026, as
+// MarketHoursBody says, and refuse a date more than 7 days before the
+// fake's date or more than a year after it with Schwab's 400s. GET
+// /marketdata/v1/movers/{symbol_id} sends the movers that SetMovers or
+// LoadFixtures set for the index on a date of the fake's clock with a
+// session, and none on a date without one, as moversAnswer says. A path
+// under /trader/v1/ or /marketdata/v1/ that no Route serves and nothing
+// else answers gets a 404 that says it is the fake's.
 //
 // # How it reads a row
 //
@@ -149,4 +182,48 @@
 //     days, or every account's from 60 days back only, as its spec says.
 //     The fake serves a year of either and refuses the rest with 400s and
 //     a 404 that say they are guesses.
+//   - Price history is made up, on Schwab's grid and hours: a minute bar
+//     for every step, though Schwab sends none for a minute without trades;
+//     the minute bar in progress with a finished bar's figures, though
+//     Schwab's are partial; and a candle of the day in progress, which the
+//     week's and the month's hold too, even before the session opens, when
+//     Schwab has been seen to send none. With extended hours, a window's
+//     first session has its bars from 20:00 the evening before; whether
+//     Schwab sends them for a window that starts on the session's day is
+//     not known.
+//   - Of instruments, the order of a regular expression's matches, whether
+//     a symbol is found in another case, how desc-search splits words,
+//     whether the 4-character floor holds for the projections but
+//     symbol-regex, how many symbols one request takes, what the
+//     fundamental projection sends of an index, a fund, an option, a
+//     future or a pair, and the exchanges of those kinds are not known:
+//     the fake finds matches in its world's order and symbols in their
+//     case, splits words at spaces and commas, holds no floor but
+//     symbol-regex's and no bound, and sends a block only where one was
+//     given. Schwab's refusals of an empty symbol, of a projection not its
+//     own and of a short pattern carry its words as a client's tests keep
+//     them, in a body whose title is a guess; the 400 to an unknown CUSIP
+//     and to a pattern that is no regular expression say they are guesses.
+//   - Of market hours, the options' pre-market from 07:30 to 09:25 and
+//     equity options' post-market of 15 minutes are as Schwab served them
+//     in each answer of its own date from 2026-10-20 on; the fake serves
+//     them on every date, though no answer read since then of a later
+//     date is known, and on an early close too, after its close at 13:00,
+//     which no answer shows;
+//     bond and future are closed on every date, as forex is reported to
+//     be, though no answer of either on a date with a session is known;
+//     the markets come option first, then equity, then the rest, in no
+//     order Schwab is known to keep. Schwab's calendar of 2027, read in
+//     October 2026, held none of the NYSE's holidays; the fake's follows
+//     the NYSE's (markets_2027_holiday.json keeps Schwab's answer). Its
+//     answers to a market it does not know, to one asked twice, to a date
+//     not written 2006-01-02 and to a path of a market it does not know
+//     are not recorded, and the fake's say they are guesses.
+//   - Of movers, Schwab is reported to ignore the sort and the frequency,
+//     and the fake does too; it sends an index's movers at every hour of a
+//     date with a session, though what Schwab sends before the open or
+//     after the close in 2026 is not known, and in 2024 it sent rows whose
+//     change was their last price then. Its answers to an index, a sort or
+//     a frequency that is none of the spec's are not recorded, and the
+//     fake's say they are guesses.
 package schwabtest

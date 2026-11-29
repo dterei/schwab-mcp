@@ -1,0 +1,114 @@
+{
+  "screeners": [
+    {
+      "description": "NVIDIA Corp",
+      "volume": 168420512,
+      "lastPrice": 191.24,
+      "netChange": -2.87,
+      "marketShare": 33.84,
+      "totalVolume": 497724649,
+      "trades": 1302215,
+      "netPercentChange": -0.0148,
+      "symbol": "NVDA"
+    },
+    {
+      "description": "Apple Inc",
+      "volume": 47201345,
+      "lastPrice": 234.7,
+      "netChange": 1.89,
+      "marketShare": 9.48,
+      "totalVolume": 497724649,
+      "trades": 612907,
+      "netPercentChange": 0.0081,
+      "symbol": "AAPL"
+    },
+    {
+      "description": "Amazon.com Inc",
+      "volume": 41286903,
+      "lastPrice": 236.15,
+      "netChange": 3.42,
+      "marketShare": 8.3,
+      "totalVolume": 497724649,
+      "trades": 498316,
+      "netPercentChange": 0.0147,
+      "symbol": "AMZN"
+    },
+    {
+      "description": "Cisco Systems Inc",
+      "volume": 22914077,
+      "lastPrice": 72.86,
+      "netChange": -0.41,
+      "marketShare": 4.6,
+      "totalVolume": 497724649,
+      "trades": 154802,
+      "netPercentChange": -0.0056,
+      "symbol": "CSCO"
+    },
+    {
+      "description": "Microsoft Corp",
+      "volume": 21407618,
+      "lastPrice": 512.33,
+      "netChange": 4.76,
+      "marketShare": 4.3,
+      "totalVolume": 497724649,
+      "trades": 387119,
+      "netPercentChange": 0.0094,
+      "symbol": "MSFT"
+    },
+    {
+      "description": "WALMART INC",
+      "volume": 19860245,
+      "lastPrice": 104.52,
+      "netChange": 0.88,
+      "marketShare": 3.99,
+      "totalVolume": 497724649,
+      "trades": 201554,
+      "netPercentChange": 0.0085,
+      "symbol": "WMT"
+    },
+    {
+      "description": "Verizon Communicatn",
+      "volume": 17442190,
+      "lastPrice": 40.17,
+      "netChange": -0.23,
+      "marketShare": 3.5,
+      "totalVolume": 497724649,
+      "trades": 96871,
+      "netPercentChange": -0.0057,
+      "symbol": "VZ"
+    },
+    {
+      "description": "The Coca-Cola Co",
+      "volume": 13118764,
+      "lastPrice": 70.04,
+      "netChange": 0.36,
+      "marketShare": 2.64,
+      "totalVolume": 497724649,
+      "trades": 118640,
+      "netPercentChange": 0.0052,
+      "symbol": "KO"
+    },
+    {
+      "description": "MERCK & CO INC",
+      "volume": 11906352,
+      "lastPrice": 84.61,
+      "netChange": -1.12,
+      "marketShare": 2.39,
+      "totalVolume": 497724649,
+      "trades": 109925,
+      "netPercentChange": -0.0131,
+      "symbol": "MRK"
+    },
+    {
+      "description": "JPMORGAN CHASE & CO",
+      "volume": 9735481,
+      "lastPrice": 309.88,
+      "netChange": 2.15,
+      "marketShare": 1.96,
+      "totalVolume": 497724649,
+      "trades": 143207,
+      "netPercentChange": 0.007,
+      "symbol": "JPM"
+    }
+  ]
+}

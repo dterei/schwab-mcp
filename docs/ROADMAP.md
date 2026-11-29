@@ -370,8 +370,10 @@ The data your return calculators need, kept complete and current.
 
 ### M3. MCP server, read-only
 
-The server serves accounts, balances, positions, transactions and orders
-today (see [the MCP server](mcp.md)); market data comes next.
+The server serves accounts, balances, positions, transactions, orders,
+quotes, price history, option chains and expirations, instruments, market
+hours and movers today (see [the MCP server](mcp.md)); `sync_history`
+comes once `schwabtx sync` exists.
 
 - [x] `cmd/schwab-mcp` on the official Go MCP SDK, stdio transport first:
       over stdio every MCP protocol version works, including the elicitation
@@ -380,9 +382,19 @@ today (see [the MCP server](mcp.md)); market data comes next.
       client's configuration holds no secret
 - [x] Typed models and fake-server endpoints for orders, the three read
       endpoints, with fixtures modeled on captured orders
-- [ ] Typed models and fake-server endpoints for market data: quotes, price
-      history, option chains and expirations, instruments, market hours,
-      movers
+- [x] Typed models and fake-server endpoints for quotes and price
+      history, with fixtures modeled on captured answers
+- [x] Typed models and fake-server endpoints for option chains and
+      expirations, with fixtures modeled on captured answers: a chain's
+      maps, keyed by expiration and strike, read in order into lists
+- [x] Typed models and fake-server endpoints for instruments, by symbol,
+      pattern, description or CUSIP, with their fundamentals, with
+      fixtures modeled on captured answers: the instruments' days read by
+      hand
+- [x] Typed models and fake-server endpoints for market hours and
+      movers, with fixtures modeled on captured answers: hours read two
+      objects deep, by market and product, their sessions' ends read by
+      hand, and the fake's hours made up from the NYSE's calendar
 - [x] The read-only tools for accounts, balances, positions and
       transactions: `auth_status`, `list_accounts`, `get_balances`,
       `get_positions`, `get_transactions` and `get_transaction`, each with
@@ -391,7 +403,23 @@ today (see [the MCP server](mcp.md)); market data comes next.
 - [x] The read-only tools for orders, `get_orders` and `get_order`: the
       orders an order holds, such as a bracket's, listed flat under it,
       and its tag shown only as where it came from
-- [ ] The read-only tools for market data in the
+- [x] The read-only tools for quotes and price history, `get_quotes` and
+      `get_price_history`, and the error `market_data_not_enabled` for an
+      app without the Market Data product
+- [x] The read-only tools for option chains and expirations,
+      `get_option_chain`, always bounded by a strike count or one strike
+      and a window of dates, and paged by expiration, and
+      `get_option_expirations`
+- [x] The read-only tool for instruments, `search_instruments`: by exact
+      symbols, with fundamentals, paged as `get_quotes` is; by a regular
+      expression or a word, its matches sorted and paged; or by CUSIP; no
+      pattern or CUSIP that holds an account number the server knows is
+      sent
+- [x] The read-only tools for market hours and movers,
+      `get_market_hours`, paged by date beside the NYSE calendar's
+      sessions, with a warning where Schwab's calendar differs, and
+      `get_movers`, sorted by the sort asked though Schwab ranks by volume
+- [x] The read-only tools for the rest of market data in the
       [tool catalog](#mcp-tool-catalog), with
       input and output schemas, structured results and `readOnlyHint`. The
       SDK checks every result against its tool's output schema, and the
@@ -402,9 +430,9 @@ today (see [the MCP server](mcp.md)); market data comes next.
       `Problems` carried along. Build output types around a record with a
       named field, never by embedding it, since its UnmarshalJSON would come
       along
-- [ ] Compact results by default with a `detail` option; pagination for
-      transactions; option chains always bounded. Done but for option
-      chains: answers stop at about 20,000 bytes a page and 24,000 in all
+- [x] Compact results by default with a `detail` option; pagination for
+      transactions; option chains always bounded: answers stop at about
+      20,000 bytes a page and 24,000 in all
 - [x] Account numbers masked everywhere a tool or resource returns data,
       Schwab's JSON included: inside each handler, before the result is
       returned, since the SDK checks results and quotes a failing value in
@@ -592,8 +620,8 @@ used where it is better than the API.
 | `get_orders`, `get_order` | Orders by status and date, or one order | orders | M3 |
 | `get_quotes` | Quotes and fundamentals for up to 500 symbols | quotes | M3 |
 | `get_price_history` | Candles for a symbol and period | pricehistory | M3 |
-| `get_option_chain`, `get_option_expirations` | Option chains with filters, expiration dates | chains, expirationchain | M3 |
-| `search_instruments` | Symbol or description search, fundamentals, CUSIP lookup | instruments | M3 |
+| `get_option_chain`, `get_option_expirations` | Option chains by expiration and strike, always bounded by a strike count or one strike and a window of dates, and paged; expiration dates | chains, expirationchain | M3 |
+| `search_instruments` | Instruments by exact symbols, with fundamentals; by a regular expression over symbols or names, or a word of a name, paged; or by CUSIP | instruments | M3 |
 | `get_market_hours`, `get_movers` | Market hours by date, top movers by index | markets, movers | M3 |
 | `auth_status` | Whether you are logged in and when the login expires | none | M3 |
 | `sync_history` | Brings the local store up to date and says what it covers | transactions, accounts | M3, after M2 |
@@ -622,7 +650,7 @@ Everything planned, by area.
 | Client | Accounts, balances, positions, transactions and preferences, typed, raw JSON kept | done |
 | Client | Rate limiting, retries for reads, correlation IDs in errors | done |
 | Client | Orders' read endpoints, typed, raw JSON kept | done |
-| Client | Every Market Data endpoint, typed, raw JSON kept | M3 |
+| Client | Every Market Data endpoint, typed, raw JSON kept; one symbol's quotes and one market's hours through `/quotes` and `/markets`, which answer the same | done |
 | History | Recent transactions across all accounts (`schwabtx`) | done |
 | History | Position and balance snapshots (`schwabtx snapshot`) | done |
 | History | Snapshots on a daily schedule, with sample scheduler entries | done |
@@ -635,7 +663,7 @@ Everything planned, by area.
 | Lookups | Accounts, positions and balances at a glance (`schwabtx accounts`, `positions`, `balances`) | done |
 | MCP | Read-only tools for accounts, balances, positions and transactions | done |
 | MCP | Read-only tools for orders | done |
-| MCP | Read-only tools for market data | M3 |
+| MCP | Read-only tools for market data | done |
 | MCP | Resources, a prompt, structured output, tool annotations, masked account numbers | done |
 | MCP | Streamable HTTP on `127.0.0.1`, with a token and an `Origin` check | M7 |
 | Returns | Per-account and whole-portfolio cash flows | M4 |

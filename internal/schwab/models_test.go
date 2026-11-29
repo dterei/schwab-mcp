@@ -349,6 +349,86 @@ var liveKeys = map[reflect.Type][]string{
 		"schwabClientFunctionId",
 	},
 	reflect.TypeFor[Offer](): {"level2Permissions", "mktDataPermission"},
+	reflect.TypeFor[Quote](): {
+		"assetMainType", "assetSubType", "quoteType", "realtime", "ssid", "symbol", "quote", "reference", "fundamental",
+		"regular", "extended",
+	},
+	reflect.TypeFor[QuoteFigures](): {
+		"52WeekHigh", "52WeekLow", "askMICId", "askPrice", "askSize", "askTime", "bidMICId", "bidPrice", "bidSize", "bidTime",
+		"closePrice", "highPrice", "lastMICId", "lastPrice", "lastSize", "lowPrice", "mark", "markChange",
+		"markPercentChange", "netChange", "netPercentChange", "openPrice", "postMarketChange", "postMarketPercentChange",
+		"quoteTime", "securityStatus", "totalVolume", "tradeTime", "delta", "gamma", "impliedYield", "indAskPrice",
+		"indBidPrice", "indQuoteTime", "moneyIntrinsicValue", "openInterest", "rho", "theoreticalOptionValue", "theta",
+		"timeValue", "underlyingPrice", "vega", "volatility", "nAV", "futurePercentChange", "quotedInSession", "settleTime",
+		"tick", "tickAmount",
+	},
+	// But a future's futureTradingHours, a code whose runs of eight digits
+	// the hygiene tests refuse in a fixture.
+	reflect.TypeFor[QuoteReference](): {
+		"cusip", "description", "exchange", "exchangeName", "isHardToBorrow", "isShortable", "htbRate", "htbQuantity",
+		"optionable", "contractType", "daysToExpiration", "deliverables", "exerciseType", "expirationDay",
+		"expirationMonth", "expirationType", "expirationYear", "isPennyPilot", "lastTradingDay", "multiplier",
+		"settlementType", "strikePrice", "underlying", "underlyingAssetType", "futureExpirationDate", "futureIsActive",
+		"futureMultiplier", "futurePriceFormat", "futureSettlementPrice", "product", "isTradable",
+	},
+	reflect.TypeFor[Fundamental](): {
+		"avg10DaysVolume", "avg1YearVolume", "declarationDate", "divAmount", "divExDate", "divFreq", "divPayAmount",
+		"divPayDate", "divYield", "eps", "fundLeverageFactor", "lastEarningsDate", "nextDivExDate", "nextDivPayDate",
+		"peRatio",
+	},
+	reflect.TypeFor[RegularMarket](): {
+		"regularMarketLastPrice", "regularMarketLastSize", "regularMarketNetChange", "regularMarketPercentChange",
+		"regularMarketTradeTime",
+	},
+	reflect.TypeFor[ExtendedMarket](): {
+		"askPrice", "askSize", "bidPrice", "bidSize", "lastPrice", "lastSize", "mark", "quoteTime", "totalVolume", "tradeTime",
+	},
+	reflect.TypeFor[PriceHistory](): {"candles", "symbol", "empty", "previousClose", "previousCloseDate"},
+	reflect.TypeFor[Candle]():       {"open", "high", "low", "close", "volume", "datetime"},
+	reflect.TypeFor[OptionChain](): {
+		"symbol", "status", "underlying", "strategy", "interval", "isDelayed", "isIndex", "interestRate", "underlyingPrice",
+		"volatility", "daysToExpiration", "dividendYield", "numberOfContracts", "assetMainType", "assetSubType",
+		"isChainTruncated", "ethOptionEligible", "hasBinaryOptions", "callExpDateMap", "putExpDateMap",
+	},
+	reflect.TypeFor[OptionContract](): {
+		"putCall", "symbol", "description", "exchangeName", "bid", "ask", "last", "mark", "bidSize", "askSize", "bidAskSize",
+		"lastSize", "highPrice", "lowPrice", "openPrice", "closePrice", "totalVolume", "tradeTimeInLong", "quoteTimeInLong",
+		"netChange", "volatility", "delta", "gamma", "theta", "vega", "rho", "openInterest", "timeValue",
+		"theoreticalOptionValue", "theoreticalVolatility", "optionDeliverablesList", "strikePrice", "expirationDate",
+		"daysToExpiration", "expirationType", "lastTradingDay", "multiplier", "settlementType", "deliverableNote",
+		"percentChange", "markChange", "markPercentChange", "intrinsicValue", "extrinsicValue", "optionRoot", "exerciseType",
+		"high52Week", "low52Week", "inTheMoney", "mini", "nonStandard", "pennyPilot", "breakEven", "ssid",
+	},
+	reflect.TypeFor[ChainDeliverable](): {"symbol", "assetType", "deliverableUnits", "currencyType"},
+	reflect.TypeFor[ChainUnderlying](): {
+		"symbol", "description", "change", "percentChange", "close", "quoteTime", "tradeTime", "bid", "ask", "last", "mark",
+		"markChange", "markPercentChange", "bidSize", "askSize", "highPrice", "lowPrice", "openPrice", "totalVolume",
+		"exchangeName", "fiftyTwoWeekHigh", "fiftyTwoWeekLow", "delayed",
+	},
+	reflect.TypeFor[ExpirationChain](): {"expirationList", "status"},
+	reflect.TypeFor[Expiration](): {
+		"expirationDate", "daysToExpiration", "expirationType", "settlementType", "optionRoots", "standard",
+	},
+	reflect.TypeFor[InstrumentAnswer](): {"instruments"},
+	reflect.TypeFor[MarketInstrument](): {"fundamental", "cusip", "symbol", "description", "exchange", "assetType"},
+	reflect.TypeFor[InstrumentFundamental](): {
+		"symbol", "high52", "low52", "dividendAmount", "dividendYield", "dividendDate", "peRatio", "pegRatio", "pbRatio",
+		"prRatio", "pcfRatio", "grossMarginTTM", "grossMarginMRQ", "netProfitMarginTTM", "netProfitMarginMRQ",
+		"operatingMarginTTM", "operatingMarginMRQ", "returnOnEquity", "returnOnAssets", "returnOnInvestment", "quickRatio",
+		"currentRatio", "interestCoverage", "totalDebtToCapital", "ltDebtToEquity", "totalDebtToEquity", "epsTTM",
+		"epsChangePercentTTM", "epsChangeYear", "epsChange", "revChangeYear", "revChangeTTM", "revChangeIn",
+		"sharesOutstanding", "marketCapFloat", "marketCap", "bookValuePerShare", "shortIntToFloat", "shortIntDayToCover",
+		"divGrowthRate3Year", "dividendPayAmount", "dividendPayDate", "beta", "vol1DayAvg", "vol10DayAvg", "vol3MonthAvg",
+		"avg10DaysVolume", "avg1DayVolume", "avg3MonthVolume", "declarationDate", "dividendFreq", "eps", "dtnVolume",
+		"nextDividendPayDate", "nextDividendDate", "fundLeverageFactor",
+	},
+	reflect.TypeFor[MarketHours]():  {"date", "marketType", "product", "productName", "isOpen", "sessionHours"},
+	reflect.TypeFor[SessionHours](): {"preMarket", "regularMarket", "postMarket"},
+	reflect.TypeFor[Interval]():     {"start", "end"},
+	reflect.TypeFor[Movers]():       {"screeners"},
+	reflect.TypeFor[Mover](): {
+		"description", "volume", "lastPrice", "netChange", "marketShare", "totalVolume", "trades", "netPercentChange", "symbol",
+	},
 }
 
 // field is a struct field as JSON sees it.
@@ -872,8 +952,19 @@ func alwaysPresent(t reflect.Type, v any, path []any) [][]any {
 			if !fields[name].optional {
 				paths = append(paths, p)
 			}
-			if fields[name].t != reflect.TypeFor[[]Position]() {
-				paths = append(paths, alwaysPresent(fields[name].t, x, p)...)
+			switch ft := fields[name].t; ft {
+			case reflect.TypeFor[[]Position]():
+			case keyedType:
+				// Each list at its leaves, under its keys.
+				exps, _ := x.(map[string]any)
+				for _, e := range slices.Sorted(maps.Keys(exps)) {
+					strikes, _ := exps[e].(map[string]any)
+					for _, s := range slices.Sorted(maps.Keys(strikes)) {
+						paths = append(paths, alwaysPresent(leafType(ft), strikes[s], append(slices.Clip(p), dataKey(e), dataKey(s)))...)
+					}
+				}
+			default:
+				paths = append(paths, alwaysPresent(ft, x, p)...)
 			}
 		}
 	}
@@ -886,6 +977,9 @@ var gone = new(int)
 // changed returns v, JSON decoded as any, with the value at path set to to,
 // or taken out if to is gone. v itself is left as it was.
 func changed(v any, path []any, to any) any {
+	if k, ok := path[0].(dataKey); ok {
+		path = slices.Concat([]any{string(k)}, path[1:])
+	}
 	if i, ok := path[0].(int); ok {
 		s := slices.Clone(v.([]any))
 		s[i] = changed(s[i], path[1:], to)
@@ -903,7 +997,8 @@ func changed(v any, path []any, to any) any {
 	return m
 }
 
-// keyPath returns the problem path of path: its keys, without the indexes.
+// keyPath returns the problem path of path: its keys, without the indexes
+// and the data keys.
 func keyPath(path []any) string {
 	var keys []string
 	for _, k := range path {
@@ -943,7 +1038,8 @@ func testdataRecords(t testing.TB) map[reflect.Type][]json.RawMessage {
 
 // Taking out, or making null, any one key of a testdata record that Schwab
 // sends on every record of its kind, at any depth, gives the record that
-// key's absence as its one problem. Each key path is taken out of the first
+// key's absence as its one problem, its own or that of a record it holds,
+// as an answer of instruments holds them. Each key path is taken out of the first
 // record of its type that has it, and a record of a shape seen already is
 // passed over before it is read, so that the cost follows the shapes of the
 // records rather than their number, which a recording can make large.
@@ -972,7 +1068,7 @@ func TestDropAnyAlwaysPresentKey(t *testing.T) {
 					if err := json.Unmarshal(b, v.Interface()); err != nil {
 						t.Fatal(err)
 					}
-					if got, want := problemStrings(problemsField(v.Elem())), missing(keyPath(path)); !slices.Equal(got, want) {
+					if got, want := problemStrings(gatheredProblems(v.Elem())), missing(keyPath(path)); !slices.Equal(got, want) {
 						how := "taken out"
 						if to == nil {
 							how = "null"
@@ -984,10 +1080,14 @@ func TestDropAnyAlwaysPresentKey(t *testing.T) {
 			}
 		}
 	}
-	// The cases reach through arrays, pointers and nested records.
+	// The cases reach through arrays, pointers and nested records, and a
+	// chain's maps.
 	for _, path := range []string{
 		"securitiesAccount.currentBalances", "instrument.assetType", "accounts.nickName",
-		"transferItems.instrument.optionDeliverables.deliverable.symbol",
+		"transferItems.instrument.optionDeliverables.deliverable.symbol", "callExpDateMap.optionDeliverablesList.symbol",
+		"putExpDateMap.expirationDate", "underlying.quoteTime", "expirationList.expirationDate",
+		"instruments.exchange", "instruments.fundamental.dtnVolume", "date", "sessionHours.regularMarket.start",
+		"screeners", "screeners.symbol", "screeners.totalVolume",
 	} {
 		if !seen[path] {
 			t.Errorf("no case takes out %s", path)
@@ -1249,7 +1349,7 @@ func TestEncodingKeepsToWhatSchwabSent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if extra := extraKeys(decodeAny(t, b), decodeAny(t, raw), ""); len(extra) > 0 {
+			if extra := extraKeys(schwabShaped(typ, decodeAny(t, b)), decodeAny(t, raw), ""); len(extra) > 0 {
 				t.Errorf("%s %d encodes keys that Schwab did not send: %v", typ.Name(), i, extra)
 			}
 		}
@@ -1338,7 +1438,7 @@ func encodedList(enc []byte, key string) string {
 	return ""
 }
 
-// baseRecords are a record of each of the six types that Schwab's answers
+// baseRecords are a record of each of the types that Schwab's answers
 // hold, without problems, for tests to change.
 var baseRecords = []struct {
 	typ  reflect.Type
@@ -1350,7 +1450,23 @@ var baseRecords = []struct {
 	{reflect.TypeFor[Transaction](), baseTransaction},
 	{reflect.TypeFor[Order](), baseOrder},
 	{reflect.TypeFor[UserPreference](), `{"accounts":[],"streamerInfo":[],"offers":[]}`},
+	{reflect.TypeFor[Quote](), baseQuote},
+	{reflect.TypeFor[PriceHistory](), basePriceHistory},
+	{reflect.TypeFor[OptionChain](), baseChain},
+	{reflect.TypeFor[ExpirationChain](), baseExpirationChain},
+	{reflect.TypeFor[InstrumentAnswer](), baseInstrumentAnswer},
+	{reflect.TypeFor[MarketInstrument](), baseMarketInstrument},
+	{reflect.TypeFor[MarketHours](), baseMarketHours},
+	{reflect.TypeFor[Movers](), baseMoversAnswer},
+	{reflect.TypeFor[Mover](), baseMover},
 }
+
+// baseQuote is a quote with every key that Schwab sends on every quote.
+const baseQuote = `{"assetMainType":"EQUITY","realtime":true,"symbol":"AAPL"}`
+
+// basePriceHistory is an answer of price history without candles, with
+// every key that Schwab sends on every one.
+const basePriceHistory = `{"candles":[],"symbol":"AAPL","empty":true}`
 
 // baseOrder is an order with every key that Schwab sends on every order.
 const baseOrder = `{"orderStrategyType":"SINGLE","orderId":1004517688020,"status":"FILLED",` +
@@ -1444,7 +1560,11 @@ func TestOnlyJSONWhiteSpaceAround(t *testing.T) {
 var recordTypes = []reflect.Type{
 	reflect.TypeFor[AccountNumber](), reflect.TypeFor[Account](), reflect.TypeFor[Position](),
 	reflect.TypeFor[Instrument](), reflect.TypeFor[Transaction](), reflect.TypeFor[Order](),
-	reflect.TypeFor[ExecutionLeg](), reflect.TypeFor[UserPreference](),
+	reflect.TypeFor[ExecutionLeg](), reflect.TypeFor[UserPreference](), reflect.TypeFor[Quote](),
+	reflect.TypeFor[Fundamental](), reflect.TypeFor[PriceHistory](), reflect.TypeFor[OptionChain](),
+	reflect.TypeFor[OptionContract](), reflect.TypeFor[ExpirationChain](), reflect.TypeFor[Expiration](),
+	reflect.TypeFor[InstrumentAnswer](), reflect.TypeFor[MarketInstrument](), reflect.TypeFor[InstrumentFundamental](),
+	reflect.TypeFor[MarketHours](), reflect.TypeFor[Interval](), reflect.TypeFor[Movers](), reflect.TypeFor[Mover](),
 }
 
 // reachable adds t, if it is a struct, and the struct types that it holds,
@@ -1505,14 +1625,15 @@ func TestEveryTimeFieldIsReadByHand(t *testing.T) {
 				times = append(times, name)
 			}
 		}
-		// A string field after the times, in the order JSON objects keep.
+		// A string field after the times, in the order JSON objects keep,
+		// but a day that the record reads by hand.
 		b, err := json.Marshal(obj)
 		if err != nil {
 			t.Fatal(err)
 		}
 		trailer := ""
 		for name, f := range fields {
-			if f.t.Kind() == reflect.String && name != "status" {
+			if f.t.Kind() == reflect.String && f.t != dateType && name != "status" {
 				trailer = name
 				break
 			}
@@ -1559,13 +1680,30 @@ func fieldIndex(typ reflect.Type, name string) []int {
 }
 
 // problemsField returns the problems of v, a record, whether exported or not:
-// those of an instrument or an execution's leg are unexported.
+// those of an instrument, an execution's leg, a quote's fundamental block,
+// a chain's contract, an expiration, an instrument's fundamental block and
+// a session's interval are unexported.
 func problemsField(v reflect.Value) []Problem {
 	if f := v.FieldByName("Problems"); f.IsValid() {
 		return f.Interface().([]Problem)
 	}
 	if leg, ok := reflect.TypeAssert[*ExecutionLeg](v.Addr()); ok {
 		return leg.problems
+	}
+	if f, ok := reflect.TypeAssert[*Fundamental](v.Addr()); ok {
+		return f.problems
+	}
+	if o, ok := reflect.TypeAssert[*OptionContract](v.Addr()); ok {
+		return o.problems
+	}
+	if x, ok := reflect.TypeAssert[*Expiration](v.Addr()); ok {
+		return x.problems
+	}
+	if f, ok := reflect.TypeAssert[*InstrumentFundamental](v.Addr()); ok {
+		return f.problems
+	}
+	if iv, ok := reflect.TypeAssert[*Interval](v.Addr()); ok {
+		return iv.problems
 	}
 	return v.Addr().Interface().(*Instrument).problems
 }

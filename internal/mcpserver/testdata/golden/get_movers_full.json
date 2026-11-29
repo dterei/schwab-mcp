@@ -1,0 +1,151 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [],
+  "cut": [],
+  "index": "$DJI",
+  "sort": "VOLUME",
+  "total_volume": 497724649,
+  "movers": [
+    {
+      "symbol": "NVDA",
+      "description": "NVIDIA Corp",
+      "last": 191.24,
+      "change": -2.87,
+      "change_pct": -1.48,
+      "volume": 168420512,
+      "trades": 1302215,
+      "share_pct": 33.84,
+      "option": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "AAPL",
+      "description": "Apple Inc",
+      "last": 234.70,
+      "change": 1.89,
+      "change_pct": 0.81,
+      "volume": 47201345,
+      "trades": 612907,
+      "share_pct": 9.48,
+      "option": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "AMZN",
+      "description": "Amazon.com Inc",
+      "last": 236.15,
+      "change": 3.42,
+      "change_pct": 1.47,
+      "volume": 41286903,
+      "trades": 498316,
+      "share_pct": 8.3,
+      "option": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "CSCO",
+      "description": "Cisco Systems Inc",
+      "last": 72.86,
+      "change": -0.41,
+      "change_pct": -0.56,
+      "volume": 22914077,
+      "trades": 154802,
+      "share_pct": 4.6,
+      "option": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "MSFT",
+      "description": "Microsoft Corp",
+      "last": 512.33,
+      "change": 4.76,
+      "change_pct": 0.94,
+      "volume": 21407618,
+      "trades": 387119,
+      "share_pct": 4.3,
+      "option": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "WMT",
+      "description": "WALMART INC",
+      "last": 104.52,
+      "change": 0.88,
+      "change_pct": 0.85,
+      "volume": 19860245,
+      "trades": 201554,
+      "share_pct": 3.99,
+      "option": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "VZ",
+      "description": "Verizon Communicatn",
+      "last": 40.17,
+      "change": -0.23,
+      "change_pct": -0.57,
+      "volume": 17442190,
+      "trades": 96871,
+      "share_pct": 3.5,
+      "option": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "KO",
+      "description": "The Coca-Cola Co",
+      "last": 70.04,
+      "change": 0.36,
+      "change_pct": 0.52,
+      "volume": 13118764,
+      "trades": 118640,
+      "share_pct": 2.64,
+      "option": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "MRK",
+      "description": "MERCK & CO INC",
+      "last": 84.61,
+      "change": -1.12,
+      "change_pct": -1.31,
+      "volume": 11906352,
+      "trades": 109925,
+      "share_pct": 2.39,
+      "option": null,
+      "detail": {
+        "problems": []
+      }
+    },
+    {
+      "symbol": "JPM",
+      "description": "JPMORGAN CHASE & CO",
+      "last": 309.88,
+      "change": 2.15,
+      "change_pct": 0.7,
+      "volume": 9735481,
+      "trades": 143207,
+      "share_pct": 1.96,
+      "option": null,
+      "detail": {
+        "problems": []
+      }
+    }
+  ]
+}

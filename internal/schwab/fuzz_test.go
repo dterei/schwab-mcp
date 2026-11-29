@@ -38,7 +38,8 @@ import (
 //     once is not missing, and is checked in the same way, at any depth.
 //  9. A record without problems survives its own encoding: it decodes again
 //     without problems and the same but for every Raw, and the encoding
-//     holds only keys that Schwab sent.
+//     holds only keys that Schwab sent. A chain's maps, which the record
+//     holds in its own shape, are written back in Schwab's first.
 func fuzzRecord[T any, PT interface {
 	*T
 	json.Unmarshaler
@@ -135,6 +136,9 @@ func checkRecord[T any, PT interface {
 	if err != nil {
 		t.Fatalf("%q, without problems, does not encode: %v", b, err)
 	}
+	if holdsKeyed(reflect.TypeFor[T]()) {
+		enc = inSchwabsShape(t, reflect.TypeFor[T](), enc)
+	}
 	var back T
 	if err := json.Unmarshal(enc, PT(&back)); err != nil {
 		t.Fatal(err)
@@ -155,6 +159,38 @@ func checkRecord[T any, PT interface {
 	if key := keyNotSent(encoded, sent, ""); key != "" {
 		t.Fatalf("the encoding of %q, %s, has %s, which Schwab did not send", b, enc, key)
 	}
+}
+
+// holdsKeyed reports whether a record of type t holds a field of
+// keyedType, at any depth.
+func holdsKeyed(t reflect.Type) bool {
+	seen := map[reflect.Type]bool{}
+	reachable(t, seen)
+	for typ := range seen {
+		for f := range typ.Fields() {
+			if f.Type == keyedType {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// inSchwabsShape returns enc, the encoding of a record of type t, with its
+// fields of keyedType written back in Schwab's shape, numbers as written.
+func inSchwabsShape(t *testing.T, typ reflect.Type, enc []byte) []byte {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(enc))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(schwabShaped(typ, v))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // recordPaths returns whether a path is one that a problem of a record of
@@ -306,6 +342,17 @@ func agreesWithJSON(t *testing.T, raw []byte, v reflect.Value, path string, ps [
 				len(tps) == 0 && once && !inList && string(value) != "null" && hasProblemAt(ps, at) {
 				t.Fatalf("%s = %v, with problems %q; readTime reads %s as %v, %q", at, got, ps, value, want, tps)
 			}
+		case f.Type == dateType:
+			// A day read by hand, as readDay reads it; sent once, it has no
+			// problem, but that it is missing where it reads as none.
+			var dps []Problem
+			want, _ := readDay(value, at, &dps)
+			got := fv.Interface().(Date)
+			if got != want || len(dps) > 0 && !slices.Contains(ps, dps[0]) ||
+				len(dps) == 0 && once && !inList && string(value) != "null" &&
+					slices.ContainsFunc(ps, func(p Problem) bool { return p.Path == at && (p != missing || want != "") }) {
+				t.Fatalf("%s = %q, with problems %q; readDay reads %s as %q, %q", at, got, ps, value, want, dps)
+			}
 		case ft.Kind() == reflect.Struct:
 			if !once || value[0] != '{' {
 				continue
@@ -320,6 +367,15 @@ func agreesWithJSON(t *testing.T, raw []byte, v reflect.Value, path string, ps [
 				fv = fv.Elem()
 			}
 			agreesWithJSON(t, value, fv, at, ps, inList)
+		case f.Type == keyedType:
+			// The record's problem covers a map that is not an object.
+			if !once || value[0] != '{' {
+				continue
+			}
+			if !inList && slices.Contains(ps, missing) {
+				t.Fatalf("%s is missing, with problems %q, though Schwab sent %s", at, ps, value)
+			}
+			agreesWithKeyed(t, value, fv.Interface().([]OptionExpiration), at, ps)
 		case ft.Kind() == reflect.Slice:
 			if !once || value[0] != '[' {
 				continue
@@ -355,6 +411,74 @@ func agreesWithJSON(t *testing.T, raw []byte, v reflect.Value, path string, ps [
 			}
 		}
 	}
+}
+
+// agreesWithKeyed checks property 8 of fuzzRecord on raw, a chain's map of
+// contracts as Schwab sent it, an object, and exps, the field read from it,
+// at path: each expiration and strike key that holds an object or an
+// array, in the order sent, the last copy of a key in its place; and each
+// contract, an object in a strike's array, against its JSON, as an
+// element of a list.
+func agreesWithKeyed(t *testing.T, raw []byte, exps []OptionExpiration, path string, ps []Problem) {
+	t.Helper()
+	ekeys, evalues := lastMembers(t, raw, '{')
+	if got := keysOf(exps, func(e OptionExpiration) string { return e.Key }); !slices.Equal(got, ekeys) {
+		t.Fatalf("%s holds the expirations %q, where Schwab sent %s", path, got, raw)
+	}
+	for i, e := range exps {
+		skeys, svalues := lastMembers(t, evalues[i], '[')
+		if got := keysOf(e.Strikes, func(s OptionStrike) string { return s.Key }); !slices.Equal(got, skeys) {
+			t.Fatalf("%s's expiration %q holds the strikes %q, where Schwab sent %s", path, e.Key, got, evalues[i])
+		}
+		for j, st := range e.Strikes {
+			var elems []json.RawMessage
+			if err := json.Unmarshal(svalues[j], &elems); err != nil {
+				t.Fatalf("%s's strike %q of %q is not an array: %s", path, st.Key, e.Key, svalues[j])
+			}
+			var contracts []json.RawMessage
+			for _, c := range elems {
+				if c = bytes.TrimSpace(c); c[0] == '{' {
+					contracts = append(contracts, c)
+				}
+			}
+			if len(st.Contracts) != len(contracts) {
+				t.Fatalf("%s's strike %q of %q holds %d contracts, where Schwab sent %s", path, st.Key, e.Key, len(st.Contracts), svalues[j])
+			}
+			for k, c := range contracts {
+				agreesWithJSON(t, c, reflect.ValueOf(&st.Contracts[k]).Elem(), path, ps, true)
+			}
+		}
+	}
+}
+
+// lastMembers returns the keys and values of the members of raw, a JSON
+// object, whose values open with kind, in the order sent, where a key sent
+// again replaces its earlier copy, at its own place, or drops it, when its
+// value does not open with kind.
+func lastMembers(t *testing.T, raw []byte, kind byte) (keys []string, values []json.RawMessage) {
+	t.Helper()
+	ks, vs, ok := jsonMembers(raw)
+	if !ok {
+		t.Fatalf("%s is not an object", raw)
+	}
+	for i, k := range ks {
+		if j := slices.Index(keys, k); j >= 0 {
+			keys, values = slices.Delete(keys, j, j+1), slices.Delete(values, j, j+1)
+		}
+		if v := bytes.TrimSpace(vs[i]); v[0] == kind {
+			keys, values = append(keys, k), append(values, v)
+		}
+	}
+	return keys, values
+}
+
+// keysOf returns key of each of list, never nil.
+func keysOf[E any](list []E, key func(E) string) []string {
+	out := []string{}
+	for _, e := range list {
+		out = append(out, key(e))
+	}
+	return out
 }
 
 // hasProblemAt reports whether ps holds a problem at path.
@@ -638,6 +762,304 @@ func FuzzUserPreference(f *testing.F) {
 		`{"accounts":[],"streamerInfo":[],"offers":[],"problems":5}`,
 		`{"accounts":[],"streamerInfo":[],"offers":[],"problems":[{}]}`,
 	)
+}
+
+// A quote decoded from any bytes, with its blocks, has the properties
+// fuzzRecord lists. The seeds hold each block, the fundamental block's dates
+// in both of Schwab's forms and of the wrong kinds, and the fixtures' quotes.
+func FuzzQuote(f *testing.F) {
+	fundamental := `{"avg10DaysVolume":3.01570298E8,"avg1YearVolume":0.0,"divAmount":1.0,"divFreq":4,"divPayAmount":0.25,` +
+		`"divYield":0.5,"eps":6.13,"fundLeverageFactor":0.0,"peRatio":29.5,"divExDate":"2024-05-10T04:00:00Z",` +
+		`"nextDivExDate":"2026-11-10T00:00:00Z"}`
+	fuzzRecord[Quote](f,
+		baseQuote,
+		withKeys(baseQuote, "quote", `{"closePrice":1.5,"netChange":0.0,"securityStatus":"Normal","tradeTime":0,"lastPrice":1.5,"52WeekHigh":2}`,
+			"reference", `{"description":"Apple Inc","exchange":"Q","exchangeName":"NASDAQ","cusip":"037833100"}`,
+			"fundamental", fundamental,
+			"regular", `{"regularMarketLastPrice":1,"regularMarketLastSize":2,"regularMarketNetChange":0,"regularMarketPercentChange":0,"regularMarketTradeTime":1}`,
+			"extended", `{"quoteTime":1795654798123,"mark":1.5}`),
+		withKeys(baseQuote, "fundamental", withKeys(fundamental, "divExDate", "5", "divPayDate", `"soon"`, "eps", `"x"`)),
+		withKeys(baseQuote, "fundamental", `"x"`, "quote", "5", "reference", "[]"),
+		withKeys(baseQuote, "fundamental", "null", "quote", "null"),
+		`{"fundamental":{"eps":1},"fundamental":`+fundamental+","+baseQuote[1:],
+		withKeys(baseQuote, "reference", `{"description":"AAPL 12/18/2026 200.00 C","exchange":"O","exchangeName":"OPR",`+
+			`"expirationYear":2026,"expirationMonth":12,"expirationDay":18,"daysToExpiration":"23","lastTradingDay":1797642000000}`),
+		withKeys(baseQuote, "ssid", "1.5", "realtime", `"true"`, "symbol", ""),
+		strings.Replace(baseQuote, `"symbol"`, `"\u0073ymbol"`, 1),
+		" "+baseQuote+"\n",
+		withKeys(baseQuote, "problems", "5"),
+		withKeys(baseQuote, "problems", "[{}]"),
+	)
+}
+
+// A price history decoded from any bytes has the properties fuzzRecord
+// lists.
+func FuzzPriceHistory(f *testing.F) {
+	candle := `{"open":1.5,"high":2,"low":1,"close":1.75,"volume":100,"datetime":1795154400000}`
+	fuzzRecord[PriceHistory](f,
+		basePriceHistory,
+		withKeys(basePriceHistory, "candles", "["+candle+","+candle+"]", "empty", "false",
+			"previousClose", "1.25", "previousCloseDate", "1794895200000.0"),
+		withKeys(basePriceHistory, "candles", "["+withKeys(candle, "volume", "1.5e9", "datetime", `"x"`)+",null,5]"),
+		withKeys(basePriceHistory, "previousCloseDate", `"2026-11-17"`, "symbol", `""`),
+		withKeys(basePriceHistory, "candles", "{}"),
+		" "+basePriceHistory+"\n",
+		withKeys(basePriceHistory, "problems", "[{}]"),
+	)
+}
+
+// An option chain decoded from any bytes, with its maps of contracts, has
+// the properties fuzzRecord lists. The seeds hold maps in order and out of
+// it, keys of every wrong form and sent twice, values and contracts of the
+// wrong kinds, contracts that disagree with their keys, and the
+// underlying's quote.
+func FuzzOptionChain(f *testing.F) {
+	put := withKeys(baseContract, "putCall", `"PUT"`, "symbol", `"AAPL  261218P00200000"`, "inTheMoney", "false")
+	underlying := `{"symbol":"AAPL","description":"Apple Inc","change":1.89,"percentChange":0.81,"close":232.81,` +
+		`"quoteTime":1794604799917,"tradeTime":1794604794834,"bid":234.6,"ask":234.75,"last":234.7,"mark":234.7,` +
+		`"markChange":1.89,"markPercentChange":0.81,"bidSize":120,"askSize":200,"highPrice":235.42,"lowPrice":231.9,` +
+		`"openPrice":232.95,"totalVolume":41876226,"exchangeName":"NASDAQ","fiftyTwoWeekHigh":260.1,"fiftyTwoWeekLow":169.21,` +
+		`"delayed":false}`
+	fuzzRecord[OptionChain](f,
+		baseChain,
+		withKeys(chainWith(`{"2026-12-18:35":{"200.0":[`+baseContract+`]}}`, `{"2026-12-18:35":{"200.0":[`+put+`]}}`), "underlying", underlying),
+		chainWith(`{"2026-12-18:35":{"200.0":[`+baseContract+`,`+baseContract+`],"95.0":[]},"2026-11-20:7":{}}`, ""),
+		chainWith(`{"x":5,"2026-12-18:35":{"y":[null,1,{}],"200.0":{}},"2026-12-18:35":{}}`, `[]`),
+		chainWith(`{"2026-12-19:3":{"1e2":[`+withKeys(baseContract, "expirationDate", "5", "strikePrice", `"x"`, "breakEven", "null")+`]}}`, ""),
+		withKeys(baseChain, "callExpDateMap", "", "putExpDateMap", "null", "underlying", `{"symbol":"AAPL","bid":"x"}`),
+		`{"callExpDateMap":{},"CallExpDateMap":{"2026-12-18:35":{}},`+baseChain[1:],
+		withKeys(baseChain, "dividendYield", "-1", "ethOptionEligible", "true", "hasBinaryOptions", `"no"`, "underlying", "null"),
+		" "+baseChain+"\n",
+		withKeys(baseChain, "problems", "[{}]"),
+		chainWith(`[{}]`, `[5]`),
+		chainWith(`{"2026-12-18:35":{"NaN":[],"200.0":[`+baseContract+`]}}`, ""),
+		chainWith(`{"2026-12-18:35":{"6000.0":[`+withKeys(baseContract, "symbol", `"SPX   261218C06000000"`, "mark", "101.5",
+			"delta", "0.52", "openInterest", "8817")+`,`+withKeys(baseContract, "symbol", `"SPXW  261218C06000000"`, "mark", "99.25",
+			"delta", "0.5", "openInterest", "120")+`]}}`, ""),
+	)
+}
+
+// dateType is the type of a day that a record reads by hand, as an
+// instrument's fundamentals read their dates (readDay).
+var dateType = reflect.TypeFor[Date]()
+
+// An answer of instruments decoded from any bytes, with its instruments
+// and their fundamental blocks, has the properties fuzzRecord lists. The
+// seeds hold an empty answer and a bare instrument, elements and blocks of
+// the wrong kinds, a block of another symbol, and dates in every form.
+func FuzzInstrumentAnswer(f *testing.F) {
+	fuzzRecord[InstrumentAnswer](f,
+		baseInstrumentAnswer,
+		instrumentAnswerOf(baseMarketInstrument, instrumentWith(baseInstrumentFundamental)),
+		instrumentAnswerOf("null", "5", `"x"`, `[]`, `{}`),
+		instrumentAnswerOf(instrumentWith(`[]`), instrumentWith("null"), instrumentWith(withKeys(baseInstrumentFundamental, "symbol", `"MSFT"`))),
+		instrumentAnswerOf(instrumentWith(withKeys(baseInstrumentFundamental, "dividendDate", `"2024-08-12"`, "dividendPayDate",
+			`"2024-08-15T04:00:00Z"`, "declarationDate", `""`, "nextDividendDate", `"soon"`, "nextDividendPayDate", "5",
+			"corpactionDate", `"2024-08-12 24:00:00.0"`, "fundStrategy", `"A"`))),
+		instrumentAnswerOf(withKeys(baseMarketInstrument, "exchange", "", "cusip", "5", "assetType", "null")),
+		`{"instruments":{}}`, `{"instruments":null}`, `{"Instruments":[],"instruments":[`+baseMarketInstrument+`]}`,
+		instrumentWith(baseInstrumentFundamental), `{"instruments":[],"symbol":"AAPL"}`,
+		instrumentAnswerOf(instrumentWith(withKeys(baseInstrumentFundamental, "dividendDate", `"2024-08-12 00:00:00.0"`,
+			"DividendDate", `"2024-08-13 00:00:00.0"`, "beta", `"x"`, "BETA", "1.5"))),
+		" "+baseInstrumentAnswer+"\n",
+		withKeys(baseInstrumentAnswer, "problems", "[{}]"),
+	)
+}
+
+// A record of hours decoded from any bytes, with its sessions and their
+// intervals, has the properties fuzzRecord lists. The seeds hold a date
+// without a session, sessions and intervals of the wrong kinds, ends in
+// every form and in the wrong order, and sessions it does not know.
+func FuzzMarketHours(f *testing.F) {
+	fuzzRecord[MarketHours](f,
+		baseMarketHours, baseClosedHours,
+		withKeys(baseMarketHours, "date", `""`, "isOpen", `"true"`, "productName", "5"),
+		withKeys(baseMarketHours, "date", `"2026-11-13 00:00:00.0"`, "sessionHours", "null"),
+		withKeys(baseMarketHours, "date", `"soon"`, "sessionHours", "[]"),
+		hoursWith(`{"preMarket":null,"regularMarket":[null,5,"x",[],{}],"postMarket":{}}`),
+		hoursWith(`{"regularMarket":[{"start":"2026-11-13T16:00:00-05:00","end":"2026-11-13T09:30:00-05:00"},`+
+			`{"start":"2026-11-13T09:30:00Z","end":"2026-11-13T09:30:00+0000"},{"start":5,"end":null,"zz":1}]}`),
+		hoursWith(`{"overnight":[`+baseInterval+`],"Overnight":{},"PREMARKET":[],"regularMarket":[`+baseInterval+`]}`),
+		`{"sessionHours":{"overnight":[]},`+baseMarketHours[1:],
+		`{"sessionHours":{"regularMarket":[]},"SessionHours":null,`+baseClosedHours[1:],
+		withKeys(baseClosedHours, "exchange", `"NULL"`, "category", "5"),
+		hoursWith(`{"regularMarket":[{"start":"2026-11-13T09:30:00-05:00","start":"x","end":"2026-11-13T16:00:00-05:00"}]}`),
+		" "+baseMarketHours+"\n",
+		withKeys(baseMarketHours, "problems", "[{}]"),
+	)
+}
+
+// An answer of movers decoded from any bytes, with its movers, has the
+// properties fuzzRecord lists. The seeds hold none, the spec's keys, whole
+// numbers written both ways, and lists and elements of the wrong kinds.
+func FuzzMovers(f *testing.F) {
+	fuzzRecord[Movers](f,
+		baseMoversAnswer, moversOf(baseMover),
+		moversOf(withKeys(baseMover, "netPercentChange", "1", "netChange", "234.7"), withKeys(baseMover, "netPercentChange", "1.0")),
+		moversOf("null", "5", `"x"`, `[]`, `{}`),
+		moversOf(withKeys(baseMover, "direction", `"up"`, "last", "100", "change", "10")),
+		moversOf(withKeys(baseMover, "symbol", `""`, "volume", `"1"`, "trades", "1e999", "direction", "5")),
+		`{"screeners":{}}`, `{"screeners":null}`, `{"Screeners":[],"screeners":[`+baseMover+`]}`,
+		" "+baseMoversAnswer+"\n",
+		moversOf(withKeys(baseMover, "lastPrice", `"x"`, "zz", "1"), `{"symbol":"A","symbol":5}`),
+		withKeys(baseMoversAnswer, "problems", "[{}]"),
+	)
+}
+
+// decodeMarketHours reads any object of objects of hours: each record
+// under its market and product, the last copy of each key in its place,
+// as it decodes alone; and refuses anything that is not a JSON object.
+func FuzzDecodeMarketHours(f *testing.F) {
+	bs := "\x5c" // a backslash, spelled so that no editor unescapes the keys below
+	for _, s := range []string{
+		string(readTestdata(f, "markets.json")), string(readTestdata(f, "markets_closed.json")), `{}`, " { } ",
+		`{"equity":{"EQ":` + baseMarketHours + `,"EQ":5,"X":null},"equity":{"equity":` + baseClosedHours + `},"option":[]}`,
+		`{"equity":{"EQ":` + baseClosedHours + `,"X":` + baseClosedHours + `,"EQ":` + baseMarketHours + `}}`,
+		`{"option":{"EQ":` + baseMarketHours + `},"forex":null,"bond":5}`,
+		`{"` + bs + `u0065quity":{"E` + bs + `u0051":` + baseMarketHours + `},"equity":{}}`,
+		"{\"A\xff\":{\"B\xff\":{}}}", `{"A":{"B":{}}} {}`,
+		`[]`, `null`, ``, `{"A":`, `{"A":{"B":`,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, body []byte) {
+		a, err := decodeMarketHours(body)
+		trimmed := bytes.Trim(body, jsonSpace)
+		switch {
+		case len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed):
+			if err == nil {
+				t.Fatalf("decodeMarketHours(%q) = %+v, want an error", body, a)
+			}
+			return
+		case err != nil:
+			t.Fatalf("decodeMarketHours(%q): %v", body, err)
+		}
+		type at struct{ market, key string }
+		var want []at
+		values := map[at]json.RawMessage{}
+		keys, mvalues, ok := jsonMembers(trimmed)
+		if !ok {
+			t.Fatal("jsonMembers refused what decodeMarketHours took")
+		}
+		for i, m := range keys {
+			if slices.Contains(keys[i+1:], m) {
+				continue
+			}
+			v := bytes.Trim(mvalues[i], jsonSpace)
+			if v[0] != '{' {
+				continue
+			}
+			pkeys, pvalues, ok := jsonMembers(v)
+			if !ok {
+				t.Fatal("jsonMembers refused a market's value")
+			}
+			for j, k := range pkeys {
+				if pv := bytes.Trim(pvalues[j], jsonSpace); !slices.Contains(pkeys[j+1:], k) && pv[0] == '{' {
+					want = append(want, at{m, k})
+					values[at{m, k}] = pv
+				}
+			}
+		}
+		var got []at
+		for _, h := range a.Hours {
+			got = append(got, at{string(h.Market), h.Key})
+			var alone MarketHours
+			if err := json.Unmarshal(values[at{string(h.Market), h.Key}], &alone); err != nil {
+				t.Fatal(err)
+			}
+			alone.Market, alone.Key = h.Market, h.Key
+			if !reflect.DeepEqual(alone, h) {
+				t.Fatalf("the record under %q and %q of %q decodes differently alone", h.Market, h.Key, body)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("decodeMarketHours(%q) gave the records %q, want %q", body, got, want)
+		}
+		for _, p := range a.Problems {
+			if strings.HasPrefix(p.What, "the JSON could not be read") || p.What == "" {
+				t.Fatalf("decodeMarketHours(%q) has the problem %q", body, p)
+			}
+		}
+	})
+}
+
+// An expiration chain decoded from any bytes, with its expirations, has
+// the properties fuzzRecord lists.
+func FuzzExpirationChain(f *testing.F) {
+	fuzzRecord[ExpirationChain](f,
+		baseExpirationChain,
+		`{"expirationList":[`+baseExpiration+`,`+withKeys(baseExpiration, "expirationDate", `"2027-06-17"`)+`],"status":null}`,
+		`{"expirationList":[null,5,{"expiration":"2026-12-18"},`+withKeys(baseExpiration, "daysToExpiration", "1.0")+`],"status":"SUCCESS"}`,
+		`{"expirationList":{}}`,
+		`{"expirationList":[`+withKeys(baseExpiration, "expirationDate", `"2026-12-18T21:00:00.000+00:00"`, "standard", `"true"`)+`]}`,
+		" "+baseExpirationChain+"\n",
+		withKeys(baseExpirationChain, "problems", "[{}]"),
+	)
+}
+
+// decodeQuotes reads any object of quotes: each member but the errors
+// entry a quote, as it decodes alone, under its key, in the order sent and
+// each key once, the last copy's; or a problem of the answer, for a member
+// that is not an object; and it refuses anything that is not an object.
+func FuzzDecodeQuotes(f *testing.F) {
+	bs := "\x5c" // a backslash, spelled so that no editor unescapes the keys below
+	for _, s := range []string{
+		string(readTestdata(f, "quotes.json")), `{}`, " { } ", `{"errors":{"invalidSymbols":["X"],"invalidSSIDs":[1,"2"]}}`,
+		`{"A":` + baseQuote + `,"A":5,"B":null,"errors":[]}`, `{"A":{},"errors":{"invalidSymbols":[1,null,{}]},"errors":{}}`,
+		`{"` + bs + `u0041":` + baseQuote + `,"B` + bs + `u0026C":{},"A":5}`, `{"A":{},"` + bs + `u0041":` + baseQuote + `}`,
+		`{"` + bs + `u0065rrors":{"invalidSymbols":["X"]},"errors":[]}`,
+		"{\"A\xff\":{}}", "{\"A\xff\":{},\"A" + bs + "ufffd\":{}}",
+		`[]`, `null`, ``, `{"A":`, `{"A":{}} {}`,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, body []byte) {
+		a, err := decodeQuotes(body)
+		trimmed := bytes.Trim(body, jsonSpace)
+		switch {
+		case len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed):
+			if err == nil {
+				t.Fatalf("decodeQuotes(%q) = %+v, want an error", body, a)
+			}
+			return
+		case err != nil:
+			t.Fatalf("decodeQuotes(%q): %v", body, err)
+		}
+		keys, values, ok := jsonMembers(trimmed)
+		if !ok {
+			t.Fatal("jsonMembers refused what decodeQuotes took")
+		}
+		last := map[string]int{}
+		for i, k := range keys {
+			last[k] = i
+		}
+		var want []string
+		for i, k := range keys {
+			if k != "errors" && last[k] == i && bytes.HasPrefix(bytes.TrimLeft(values[i], jsonSpace), []byte("{")) {
+				want = append(want, k)
+			}
+		}
+		var got []string
+		for _, q := range a.Quotes {
+			got = append(got, q.Key)
+			var alone Quote
+			if err := json.Unmarshal(values[last[q.Key]], &alone); err != nil {
+				t.Fatal(err)
+			}
+			alone.Key = q.Key
+			if !reflect.DeepEqual(alone, q) {
+				t.Fatalf("the quote under %q of %q decodes differently alone", q.Key, body)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("decodeQuotes(%q) gave the keys %q, want %q", body, got, want)
+		}
+		for _, p := range a.Problems {
+			if strings.HasPrefix(p.What, "the JSON could not be read") || p.What == "" {
+				t.Fatalf("decodeQuotes(%q) has the problem %q", body, p)
+			}
+		}
+	})
 }
 
 // decodeList gives the records of any list, each with its own bytes and as

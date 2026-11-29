@@ -1,0 +1,33 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "no_bars",
+      "message": "2026-11-07 to 2026-11-08 hold no NYSE session, so there are no bars; ask for days with a session."
+    }
+  ],
+  "next_cursor": null,
+  "complete": true,
+  "symbol": "SPY",
+  "interval": "day",
+  "from": "2026-11-07",
+  "to": "2026-11-08",
+  "extended_hours": false,
+  "summary": {
+    "bars": 0,
+    "first": null,
+    "last": null,
+    "open": null,
+    "high": null,
+    "low": null,
+    "close": null,
+    "prev_close": null,
+    "prev_close_date": null,
+    "change": null,
+    "change_from": null,
+    "change_pct": null,
+    "volume": null
+  },
+  "bars": []
+}

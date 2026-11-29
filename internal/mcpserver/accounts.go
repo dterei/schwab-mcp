@@ -106,9 +106,13 @@ func (v *dirView) shared() []dirAccount {
 // dirTTL is how long a read of Schwab's part of the directory serves.
 const dirTTL = 5 * time.Minute
 
+// dirRetry is how long a read of Schwab's part that failed serves learn.
+const dirRetry = time.Minute
+
 // directory is the server's account directory. Schwab's part, its account
 // numbers and the preferences, is read again every 5 minutes, and at once
-// when Schwab refuses a hash; the store's part at every load, since the
+// when Schwab refuses a hash; while it cannot be read, at every load, but at
+// most once a minute for learn; the store's part at every load, since the
 // store can be made, or gain an account or a kind, while the server runs,
 // and a store made later is to be found by the next call (design 12.4). It
 // is safe for concurrent use.
@@ -122,6 +126,11 @@ type directory struct {
 	// joins a copy of them with the store's.
 	schwab *dirView
 	readAt time.Time
+	// failed is the last read of Schwab's part when one of its reads
+	// failed, and failedAt when it was read; nil when the last read worked.
+	// Only learn serves it.
+	failed   *dirView
+	failedAt time.Time
 }
 
 func newDirectory() *directory { return &directory{lock: make(chan struct{}, 1)} }
@@ -131,7 +140,23 @@ func newDirectory() *directory { return &directory{lock: make(chan struct{}, 1)}
 // store holds them now. It fails only when ctx ends; what could not be read
 // is in the view.
 func (d *directory) load(ctx context.Context, c *call) (*dirView, error) {
-	sv, err := d.schwabPart(ctx, c)
+	return d.loadFor(ctx, c, false)
+}
+
+// learn is load for a call that reads the directory only so that the
+// masker knows the account numbers before it is asked, as the market data
+// tools do: while a read of Schwab's part that failed is younger than a
+// minute, it serves that read rather than read again. So a call that needs
+// no account does not spend Schwab's requests, and their retries, on the
+// account numbers at every call, or twice in one, while Schwab fails to
+// send them; a tool that reads accounts reads them again at once.
+func (d *directory) learn(ctx context.Context, c *call) (*dirView, error) {
+	return d.loadFor(ctx, c, true)
+}
+
+// loadFor is load, or learn when learning.
+func (d *directory) loadFor(ctx context.Context, c *call, learning bool) (*dirView, error) {
+	sv, err := d.schwabPart(ctx, c, learning)
 	if err != nil {
 		return nil, err
 	}
@@ -144,9 +169,10 @@ func (d *directory) load(ctx context.Context, c *call) (*dirView, error) {
 }
 
 // schwabPart returns Schwab's part of the directory: the kept read when it
-// is younger than 5 minutes, or a new one, which is kept when both its
-// reads worked.
-func (d *directory) schwabPart(ctx context.Context, c *call) (*dirView, error) {
+// is younger than 5 minutes; when learning, the read that failed when it is
+// younger than a minute; or a new one, which is kept when both its reads
+// worked.
+func (d *directory) schwabPart(ctx context.Context, c *call, learning bool) (*dirView, error) {
 	select {
 	case d.lock <- struct{}{}:
 	case <-ctx.Done():
@@ -156,13 +182,18 @@ func (d *directory) schwabPart(ctx context.Context, c *call) (*dirView, error) {
 	if d.schwab != nil && time.Since(d.readAt) < dirTTL {
 		return d.schwab, nil
 	}
+	if learning && d.failed != nil && time.Since(d.failedAt) < dirRetry {
+		return d.failed, nil
+	}
 	v := readSchwab(ctx, c)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	d.schwab = nil
+	d.schwab, d.failed = nil, nil
 	if v.schwabErr == nil && v.prefsErr == nil {
 		d.schwab, d.readAt = v, time.Now()
+	} else {
+		d.failed, d.failedAt = v, time.Now()
 	}
 	return v, nil
 }

@@ -1,0 +1,55 @@
+{
+  "type": "object",
+  "properties": {
+    "symbol": {
+      "type": "string",
+      "description": "One symbol, in any case, such as SPY, or an index with its $, such as $SPX.",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "interval": {
+      "type": "string",
+      "description": "The bar: 1m, 5m, 10m, 15m or 30m minutes, or day (the default), week (stamped on its Monday) or month (on its first day).",
+      "enum": [
+        "1m",
+        "5m",
+        "10m",
+        "15m",
+        "30m",
+        "day",
+        "week",
+        "month"
+      ]
+    },
+    "from": {
+      "type": "string",
+      "description": "The first New York date, YYYY-MM-DD; when left out, to's day for 1m, 4 days before to for the other minute bars, 91 days for day, 365 for week and 1826 for month. One call asks for at most 5 days of 1m bars, 30 of 5m, 60 of 10m, 90 of 15m and 180 of 30m (with extended_hours 1, 7, 14, 21 and 42), 3660 of day, 7320 of week and 18300 of month.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "to": {
+      "type": "string",
+      "description": "The last New York date, YYYY-MM-DD, included; today when left out, or when later than today.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "extended_hours": {
+      "type": "boolean",
+      "description": "Minute bars outside 09:30 to 16:00 New York time too: Schwab sends them round the clock from Sunday 20:00 to Friday 20:00, and the day in progress only from 07:00. Day, week and month bars are the regular session either way."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "The most bars of a page, 1 to 500; 200 when left out. A page also stops at about 20,000 bytes.",
+      "minimum": 1,
+      "maximum": 500
+    },
+    "cursor": {
+      "type": "string",
+      "description": "next_cursor from the previous page, with the same other arguments.",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "required": [
+    "symbol"
+  ],
+  "additionalProperties": false
+}

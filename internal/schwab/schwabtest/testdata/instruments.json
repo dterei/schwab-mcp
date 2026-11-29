@@ -1,0 +1,49 @@
+{
+  "instruments": [
+    {
+      "cusip": "037833100",
+      "symbol": "AAPL",
+      "description": "Apple Inc",
+      "exchange": "NASDAQ",
+      "assetType": "EQUITY"
+    },
+    {
+      "cusip": "78462F103",
+      "symbol": "SPY",
+      "description": "SPDR S&P 500 ETF",
+      "exchange": "NYSE Arca",
+      "assetType": "ETF"
+    },
+    {
+      "symbol": "AAPL  261218C00200000",
+      "description": "AAPL 12/18/2026 200.00 C",
+      "exchange": "OPR",
+      "assetType": "OPTION"
+    },
+    {
+      "symbol": "$SPX",
+      "description": "S&P 500 INDEX",
+      "exchange": "Index",
+      "assetType": "INDEX"
+    },
+    {
+      "cusip": "808509855",
+      "symbol": "SWPPX",
+      "description": "SCHWAB S&P 500 INDEX FUND",
+      "exchange": "Mutual Fund",
+      "assetType": "MUTUAL_FUND"
+    },
+    {
+      "symbol": "/ESZ26:XCME",
+      "description": "E-mini S&P 500 Index Futures,Dec-2026,ETH",
+      "exchange": "XCME",
+      "assetType": "FUTURE"
+    },
+    {
+      "symbol": "EUR/USD",
+      "description": "Euro/USDollar Spot",
+      "exchange": "GFT",
+      "assetType": "FOREX"
+    }
+  ]
+}

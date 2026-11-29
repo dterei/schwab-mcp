@@ -34,6 +34,69 @@ Every file here today is made by hand; none is a recording.
   orders, which follows Schwab's spec, since no capture holds one.
   `order.json` is one of them with the keys of an execution's leg in
   another order, as captures of both orders are known.
+- `quotes.json` and `pricehistory.json` are answers of Market Data, modeled
+  on the captures of z-Wind/schwab_api, jwplatta/schwab_rb,
+  2020dataanalysis/2024schwab, dshipe/maximum-pain-public and
+  evargas963/Ed-s-Console-App. `quotes.json` holds a quote of each asset
+  type, keyed by symbol, with every block that its type has, and the errors
+  entry last; a future's `futureTradingHours` is left out, since its codes
+  hold runs of eight digits. `pricehistory.json` holds five daily candles,
+  stamped at midnight in Chicago, with the previous close, whose date comes
+  as a float. `LoadFixtures` serves the quotes, and makes up the candles of
+  any window from each quote's last price.
+- `chains.json` and `expirationchain.json` are AAPL's option chain and
+  expiration chain as of the close of 2026-11-13, modeled on the captures
+  of z-Wind/schwab_api, dshipe/maximum-pain-public, jwplatta/schwab_rb,
+  camfruss/noopt and evargas963/Ed-s-Console-App. `chains.json` holds the
+  calls and puts of the six expirations to 2026-12-18 that
+  `expirationchain.json` lists, and none later, so a window past that day
+  finds no contracts in the fake; keyed by expiration and strike with
+  a list of one contract under each strike, as Schwab sends them, and the
+  underlying's quote; one contract on its last day has no volatility, one
+  new strike never traded, and one listed contract was never quoted, with
+  Schwab's zeros, -999 and -1 for what it has none of. `LoadFixtures`
+  serves the chain, filtered by each request, and the expirations, each
+  from the fake's day on, with their days counted from it.
+- `instruments.json` and `instruments_fundamental.json` are answers of
+  `GET /marketdata/v1/instruments`, modeled on the captures of
+  z-Wind/schwab_api, owen-gordon/schwab-api-wrapper, Schwabdev and
+  major/schwab-go, and on what schwab-py's live tests of 2026 report.
+  `instruments.json` holds one instrument of each of `quotes.json`'s
+  symbols, by symbol, each with the name, exchange and CUSIP of its
+  quote's reference, an ETF as `ETF`, and a future's root answered by its
+  contract, `/ESZ26:XCME`; the option's, the index's, the future's and the
+  pair's have no CUSIP, which no capture shows them with.
+  `instruments_fundamental.json` holds AAPL's and SPY's with their
+  fundamental blocks, as of the close of 2026-11-13, figures that agree
+  with `quotes.json`'s: dates as midnight with a tenth of a second, the
+  twelve figures that Schwab sends as 0, whole doubles written without
+  `.0` in one block and with it in the other, AAPL's market cap with an
+  exponent, and SPY's company figures a fund's, as VTI's are.
+  `LoadFixtures` serves both, each search finding its instruments in the
+  world, and each one's CUSIP finding it.
+- `markets.json`, `markets_early_close.json`, `markets_closed.json`,
+  `markets_equity.json` and `markets_2027_holiday.json` are answers of
+  `GET /marketdata/v1/markets` and `/markets/{market_id}`, modeled on the
+  383 answers that evargas963/Ed-s-Console-App kept from 2026-10-07 to
+  2026-11-19, and on those of jwplatta/schwab_rb and z-Wind/schwab_api: an
+  object keyed by market, each keyed by product, option before equity.
+  The first four are what the fake makes up from the NYSE's calendar for
+  their requests: equity's and option's hours of 2026-11-13 in the windows
+  Schwab has served since 2026-10-20, the early close of 2026-11-27, the
+  five markets closed on a Sunday, one record each named by its market,
+  and equity's alone by its path. `markets_2027_holiday.json` keeps what
+  Schwab answered on 2026-10-07 for New Year's Day of 2027, open, with the
+  options' regular session alone, which the fake, by the NYSE's calendar,
+  answers closed. The fake refuses a date more than 7 days before its date
+  or more than a year after it with Schwab's 400s, in the words that
+  evargas963/Ed-s-Console-App's capture of 2026-10-07 keeps.
+- `movers.json` and `movers_closed.json` are answers of
+  `GET /marketdata/v1/movers/{symbol_id}`, modeled on the captures of
+  z-Wind/schwab_api, 2020dataanalysis/2024schwab and jwplatta/schwab_rb,
+  and on schwab-py's live tests of 2026: ten of the Dow's members by
+  volume as of the close of 2026-11-13, AAPL's figures its quote's, and no
+  movers, as Schwab sends on a date without a session. `LoadFixtures`
+  serves `movers.json` as `$DJI`'s on a date with a session.
 - `errors/` holds Schwab's error bodies and pages, rebuilt from community
   logs and from the gateway's documented faults. Each entry's `source` says
   which, and whether Schwab has been seen sending it. The refusals of the

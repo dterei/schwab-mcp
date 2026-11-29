@@ -53,16 +53,16 @@ func answerOf(t *testing.T, file string) testAnswer {
 }
 
 // apiFixtures returns F: the indexed files made by hand whose request is a
-// GET of an API path, as answers, in the index's order, but those of a kind
-// that the scrubber does not scrub yet, the orders', which it would only
-// leave out. The token endpoint's bodies are never recorded, so they are
+// GET of an API path, as answers, in the index's order, but the 200s of a
+// kind that the scrubber does not scrub yet, the orders' and market data's,
+// which it would only leave out. The token endpoint's bodies are never recorded, so they are
 // not among them, and a recording, once committed, holds the fakes that a
 // planting is to stand apart from.
 func apiFixtures(t *testing.T) []testAnswer {
 	t.Helper()
 	var f []testAnswer
 	for _, e := range schwabtest.Index() {
-		if route, ok := e.Route(); ok {
+		if route, ok := e.Route(); ok && e.Response.Status == http.StatusOK {
 			if k, ok := kindOfRoute(route); ok && slices.Contains(unscrubbedKinds, k.name) {
 				continue
 			}

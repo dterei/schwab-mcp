@@ -17,8 +17,9 @@ import (
 // a ServeMux: a method and a path. A request's Pattern is its Route.
 type Route string
 
-// The Routes: Schwab's account endpoints, and one of the fake's own for
-// tests of the client that need a path that answers.
+// The Routes: Schwab's account, order and market data endpoints, and one
+// of the fake's own for tests of the client that need a path that
+// answers.
 const (
 	AccountNumbersRoute Route = "GET /trader/v1/accounts/accountNumbers"
 	AccountsRoute       Route = "GET /trader/v1/accounts"
@@ -29,6 +30,22 @@ const (
 	OrderRoute          Route = "GET /trader/v1/accounts/{hash}/orders/{id}"
 	AllOrdersRoute      Route = "GET /trader/v1/orders"
 	UserPreferenceRoute Route = "GET /trader/v1/userPreference"
+	QuotesRoute         Route = "GET /marketdata/v1/quotes"
+	PriceHistoryRoute   Route = "GET /marketdata/v1/pricehistory"
+	ChainsRoute         Route = "GET /marketdata/v1/chains"
+	// ExpirationChainRoute answers the expiration dates of an
+	// underlying's options, beside ChainsRoute's contracts.
+	ExpirationChainRoute Route = "GET /marketdata/v1/expirationchain"
+	// InstrumentsRoute searches instruments by symbol, pattern or
+	// description, and InstrumentRoute finds one by its CUSIP.
+	InstrumentsRoute Route = "GET /marketdata/v1/instruments"
+	InstrumentRoute  Route = "GET /marketdata/v1/instruments/{cusip}"
+	// MarketsRoute answers the hours of markets on a date, and MarketRoute
+	// those of one market, the same.
+	MarketsRoute Route = "GET /marketdata/v1/markets"
+	MarketRoute  Route = "GET /marketdata/v1/markets/{market_id}"
+	// MoversRoute answers the movers of an index.
+	MoversRoute Route = "GET /marketdata/v1/movers/{symbol_id}"
 	// TestRoute answers {"ok":true}. It is not Schwab's.
 	TestRoute Route = "GET /trader/v1/test"
 )
@@ -36,7 +53,8 @@ const (
 // allRoutes are the Routes, in the order above.
 var allRoutes = []Route{
 	AccountNumbersRoute, AccountsRoute, AccountRoute, TransactionsRoute, TransactionRoute,
-	OrdersRoute, OrderRoute, AllOrdersRoute, UserPreferenceRoute, TestRoute,
+	OrdersRoute, OrderRoute, AllOrdersRoute, UserPreferenceRoute, QuotesRoute, PriceHistoryRoute, ChainsRoute,
+	ExpirationChainRoute, InstrumentsRoute, InstrumentRoute, MarketsRoute, MarketRoute, MoversRoute, TestRoute,
 }
 
 // apiPrefixes are the paths of the API, which need an access token.
@@ -106,6 +124,15 @@ type Server struct {
 	serials    int    // the counter of accounts' and rows' serials
 	preference string // SetUserPreference's body
 	rules      TransactionRules
+	quotes     []*quote // the quote book (marketdata.go), in the order set
+	// chains are the option chains (chains.go) by symbol, and
+	// expirations the bodies of the expiration chains by symbol.
+	chains      map[string]*chain
+	expirations map[string]string
+	// instruments are the instruments (instruments.go), in the order set.
+	instruments []*instrument
+	// movers are the answers of movers (markets.go) by index.
+	movers map[string]string
 }
 
 // New starts a fake over HTTP, which the end of the test closes.
@@ -178,7 +205,9 @@ func (s *Server) Client() *http.Client { return s.srv.Client() }
 func (s *Server) Addr() string { return s.srv.Listener.Addr().String() }
 
 // SetNow sets the fake's clock, time.Now unless set, by which tokens and
-// codes lapse, and up to which TransactionRules.UpToNow serves a window.
+// codes lapse, up to which TransactionRules.UpToNow serves a window, and
+// up to which price history has candles, minute bars only of the days
+// that Schwab keeps.
 // The fake calls now under its lock, so now must not call the Server.
 func (s *Server) SetNow(now func() time.Time) {
 	s.t.Helper()
@@ -337,6 +366,24 @@ func (s *Server) own(route Route, r *http.Request) answer {
 		return s.allOrders(q)
 	case UserPreferenceRoute:
 		return s.userPreference()
+	case QuotesRoute:
+		return s.quotesAnswer(q)
+	case PriceHistoryRoute:
+		return s.priceHistoryAnswer(q)
+	case ChainsRoute:
+		return s.chainsAnswer(q)
+	case ExpirationChainRoute:
+		return s.expirationChainAnswer(q)
+	case InstrumentsRoute:
+		return s.instrumentsAnswer(q)
+	case InstrumentRoute:
+		return s.instrumentByCUSIP(r.PathValue("cusip"))
+	case MarketsRoute:
+		return s.marketHoursAnswer(q)
+	case MarketRoute:
+		return s.marketHourAnswer(r.PathValue("market_id"), q)
+	case MoversRoute:
+		return s.moversAnswer(r.PathValue("symbol_id"), q)
 	case TestRoute:
 		return s.built(http.StatusOK, []byte(`{"ok":true}`))
 	default:
@@ -435,7 +482,7 @@ func (s *Server) Override(route Route, h http.HandlerFunc) {
 
 // OverridePath answers the API requests that pattern, a ServeMux pattern,
 // matches, after the Script, until it is set to nil: for paths that no
-// Route serves, such as "GET /marketdata/v1/quotes". The
+// Route serves, such as "GET /marketdata/v1/AAPL/quotes". The
 // handler sees the request's Pattern and PathValue as pattern gives them.
 // Setting a pattern again replaces its handler. A pattern outside the API,
 // one for a method that the fake answers with 405 before any handler, one

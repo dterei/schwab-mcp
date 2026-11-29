@@ -1,0 +1,31 @@
+{
+  "source": "schwab",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [],
+  "next_cursor": null,
+  "complete": true,
+  "by": "description",
+  "fundamentals": false,
+  "total": 2,
+  "instruments": [
+    {
+      "symbol": "$SPX",
+      "asked": null,
+      "asset_type": "INDEX",
+      "description": "S&P 500 INDEX",
+      "exchange": "Index",
+      "cusip": null,
+      "fundamentals": null
+    },
+    {
+      "symbol": "SWPPX",
+      "asked": null,
+      "asset_type": "MUTUAL_FUND",
+      "description": "SCHWAB S&P 500 INDEX FUND",
+      "exchange": "Mutual Fund",
+      "cusip": "808509855",
+      "fundamentals": null
+    }
+  ],
+  "invalid": []
+}

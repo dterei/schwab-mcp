@@ -1,0 +1,41 @@
+{
+  "type": "object",
+  "properties": {
+    "symbols": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "description": "The symbols, 1 to 500, in any case; each is asked once, in the order given. A symbol has a letter, and is letters, digits, spaces and $ / . _ - only; a future's, as search_instruments shows it with its exchange (/ESZ26:XCME), is asked without it.",
+      "maxItems": 500
+    },
+    "detail": {
+      "type": "string",
+      "description": "compact (the default) or full, which adds sizes, times, the 52-week range, the regular and extended sessions, fundamentals, reference data, an option's other figures and a future's contract.",
+      "enum": [
+        "compact",
+        "full"
+      ]
+    },
+    "limit": {
+      "type": "integer",
+      "description": "The most symbols of a page, 1 to 50; 50 when left out, 12 with detail full. A page also stops at about 20,000 bytes.",
+      "minimum": 1,
+      "maximum": 50
+    },
+    "cursor": {
+      "type": "string",
+      "description": "next_cursor from the previous page, with the same other arguments.",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "required": [
+    "symbols"
+  ],
+  "additionalProperties": false
+}

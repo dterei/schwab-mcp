@@ -1,0 +1,1 @@
+[bad_argument] Schwab refused the request: it does not know the symbol, or takes no such date. An index takes a $, as $SPX, and a share class a slash, as BRK/B. Detail: HTTP 400 from Schwab: a guess: Bad Request: Schwab does not know the symbol (parameter symbol) (correlation ID 00000000-0000-4000-8000-000000000002)

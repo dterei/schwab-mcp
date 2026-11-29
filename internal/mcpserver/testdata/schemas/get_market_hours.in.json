@@ -1,0 +1,54 @@
+{
+  "type": "object",
+  "properties": {
+    "markets": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "string",
+        "enum": [
+          "equity",
+          "option",
+          "bond",
+          "future",
+          "forex"
+        ]
+      },
+      "description": "equity, option, bond, future or forex, each once; equity and option when left out. Forex has been reported closed on every date, and no answer of bond or future on a weekday is known.",
+      "maxItems": 5
+    },
+    "from": {
+      "type": "string",
+      "description": "The first New York date, YYYY-MM-DD, at most 7 days before today; today when left out.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "to": {
+      "type": "string",
+      "description": "The last New York date, YYYY-MM-DD, included, at most a year after today and 30 dates after from; from when left out.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "detail": {
+      "type": "string",
+      "description": "compact (the default) or full, which adds each product's name and market type as Schwab sends them, and its problems.",
+      "enum": [
+        "compact",
+        "full"
+      ]
+    },
+    "limit": {
+      "type": "integer",
+      "description": "The most dates of a page, 1 to 14; 7 when left out. Each date is a request of Schwab's. A page also stops at about 20,000 bytes.",
+      "minimum": 1,
+      "maximum": 14
+    },
+    "cursor": {
+      "type": "string",
+      "description": "next_cursor from the previous page, with the same other arguments.",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "additionalProperties": false
+}
