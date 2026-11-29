@@ -335,13 +335,15 @@ var instrumentPlantings = []func(t *testing.T, w *leakWorld){func(_ *testing.T, 
 var instrumentLeakCalls = []leakCall{
 	{tool: "search_instruments", args: `{"query":"LEAK.*","by":"symbol_or_description","detail":"full"}`},
 	{tool: "search_instruments", args: `{"query":"LEAK,LEAK  261218C` + options + `"}`},
+	{tool: "search_instruments", args: `{"query":"LEAK","fundamentals":true,"detail":"full"}`},
 	{tool: "search_instruments", args: `{"query":"294701354","by":"cusip"}`},
 	{tool: "search_instruments", args: `{"query":"` + individual + `","by":"description"}`},
 }
 
 // The planted instruments show no account number: the symbols and the
 // CUSIP that could hold one are null, the name and the exchange masked,
-// as a session's first call, before the server has read the numbers.
+// as a session's first call, before the server has read the numbers: a
+// search by a pattern, and one by a symbol, with fundamentals and without.
 func TestInstrumentsHoldNoAccountNumber(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, withFake(func(f *schwabtest.Server) { f.SetInstruments(leakInstruments()...) }))
@@ -352,6 +354,17 @@ func TestInstrumentsHoldNoAccountNumber(t *testing.T) {
 	rows, order := rowsOf(r)
 	if !slices.Equal(order, []string{"-", "-", "LEAK"}) || rows["LEAK"]["cusip"] != nil || rows["LEAK"]["description"] != "LEAK HOLDINGS ...398" {
 		t.Errorf("rows %q: %s", order, r.text)
+	}
+	for _, args := range []string{`{"query":"LEAK"}`, `{"query":"LEAK","fundamentals":true,"detail":"full"}`} {
+		e := newEnv(t, withFake(func(f *schwabtest.Server) { f.SetInstruments(leakInstruments()...) }))
+		r := e.call("search_instruments", args)
+		if r.isError || strings.Contains(r.text, individual) || strings.Contains(r.text, options) {
+			t.Fatalf("%s: an account number in %s", args, r.text)
+		}
+		rows, order := rowsOf(r)
+		if !slices.Equal(order, []string{"LEAK"}) || rows["LEAK"]["cusip"] != nil || rows["LEAK"]["description"] != "LEAK HOLDINGS ...398" {
+			t.Errorf("%s: rows %q: %s", args, order, r.text)
+		}
 	}
 }
 
