@@ -30,15 +30,7 @@ import (
 func readerCopy(t *testing.T) string {
 	t.Helper()
 	needReaderStore(t)
-	b, err := os.ReadFile(readerStore)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "history.db")
-	if err := os.WriteFile(path, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return copyFile(t, readerStore)
 }
 
 // openReader opens a Reader of the store at path, and closes it when the
@@ -876,6 +868,9 @@ func runEveryRead(t *testing.T, r *Reader) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := r.ValuationInput(ctx, ValuationQuery{}); err != nil {
+		t.Fatal(err)
+	}
 	_, _ = r.NewerRules(), r.Path()
 }
 
@@ -923,7 +918,7 @@ func readerHoldsNoNumber(t *testing.T, s *Store, numbers []string) {
 
 // readEverything returns what each read of r returns of the whole store,
 // by the read's name: every account's ledger, every entry with each of its
-// refs, and the rest.
+// refs, the valuation's input of every account, and the rest.
 func readEverything(t *testing.T, r *Reader) map[string]any {
 	t.Helper()
 	ctx := t.Context()
@@ -973,15 +968,31 @@ func readEverything(t *testing.T, r *Reader) map[string]any {
 	if len(entries) != len(ledger.Rows) {
 		t.Errorf("EntryByRef finds %d entries of the %d rows of the ledger", len(entries), len(ledger.Rows))
 	}
+	input, err := r.ValuationInput(ctx, ValuationQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(input.Accounts) != len(accounts) || len(input.Rows) < 20 || len(input.Snapshots) == 0 || len(input.Prices) == 0 {
+		t.Fatalf("ValuationInput holds %d accounts, %d rows, %d snapshots and the prices of %d tickers", len(input.Accounts),
+			len(input.Rows), len(input.Snapshots), len(input.Prices))
+	}
 	return map[string]any{
 		"AccountNumbers": numbers, "Accounts": accounts, "Waiting": waiting, "Ledger": ledger, "EntryByRef": entries,
+		"ValuationInput": input,
 	}
 }
 
-// valuesOf returns each string and number that v holds, at any depth,
-// written as text.
+// valuesOf returns each string and number that v holds, at any depth, a
+// map's keys among them, written as text.
 func valuesOf(v reflect.Value) []string {
 	switch v.Kind() {
+	case reflect.Map:
+		var out []string
+		for it := v.MapRange(); it.Next(); {
+			out = append(out, valuesOf(it.Key())...)
+			out = append(out, valuesOf(it.Value())...)
+		}
+		return out
 	case reflect.String:
 		return []string{v.String()}
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:

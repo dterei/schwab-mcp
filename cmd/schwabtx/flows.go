@@ -145,12 +145,15 @@ func quantityText(m int64) string {
 }
 
 // writeFlowsJSON prints a report as JSON: money as dollars with two
-// places, from cents, as numbers; each flow's shares as a list, empty for
-// cash, of quantities null when the store could not read them exactly.
+// places, from cents, as numbers; each flow's cash besides its shares,
+// null when its amount is not known; and its shares as a list, empty for
+// cash, each with its instrument's id and a quantity null when the store
+// could not read it exactly.
 func writeFlowsJSON(w io.Writer, r *history.FlowReport) error {
 	type shares struct {
 		Symbol      string       `json:"symbol"`
 		SecurityKey string       `json:"security_key"`
+		Instrument  string       `json:"instrument"`
 		Quantity    *json.Number `json:"quantity"`
 		Price       *float64     `json:"price"`
 	}
@@ -163,6 +166,7 @@ func writeFlowsJSON(w io.Writer, r *history.FlowReport) error {
 		Kind        string       `json:"kind"`
 		Description string       `json:"description"`
 		Amount      *json.Number `json:"amount"`
+		Cash        *json.Number `json:"cash"`
 		Shares      []shares     `json:"shares"`
 		PairRef     string       `json:"pair_ref,omitempty"`
 		PairAccount int64        `json:"pair_account_id,omitempty"`
@@ -216,7 +220,7 @@ func writeFlowsJSON(w io.Writer, r *history.FlowReport) error {
 	for _, f := range r.Flows {
 		j := flowJSON{
 			Account: f.Account, AccountID: f.AccountID, Ref: f.Ref, Day: string(f.Day), Category: f.Category,
-			Kind: f.Kind, Description: f.Description, Amount: cents(f.Cents), PairRef: f.PairRef,
+			Kind: f.Kind, Description: f.Description, Amount: cents(f.Cents), Cash: cents(f.CashCents), PairRef: f.PairRef,
 			PairAccount: f.PairAccountID, InTotal: !f.Internal, Shares: []shares{},
 		}
 		for _, s := range f.Shares {
@@ -225,7 +229,9 @@ func writeFlowsJSON(w io.Writer, r *history.FlowReport) error {
 				n := json.Number(quantityText(*s.QuantityMicros))
 				quantity = &n
 			}
-			j.Shares = append(j.Shares, shares{Symbol: s.Symbol, SecurityKey: s.SecurityKey, Quantity: quantity, Price: s.Price})
+			j.Shares = append(j.Shares, shares{
+				Symbol: s.Symbol, SecurityKey: s.SecurityKey, Instrument: s.Instrument, Quantity: quantity, Price: s.Price,
+			})
 		}
 		out.Flows = append(out.Flows, j)
 	}

@@ -276,7 +276,12 @@ Such a file only adds: a transaction the store holds stays as it is. Its
 rows give their account weaker coverage than the sync will, `api_file`: the
 days strictly inside the span of the rows of each account. Its first and
 last days are left out, since `-n` may have cut the oldest day and the
-newest may have gained rows since.
+newest may have gained rows since. A file made with `-types` that leaves
+out a type holds some types only, and nothing in it says so, so
+`schwabtx transactions` says it on stderr: after importing such a file,
+mark it filtered with `schwabtx edit F… -completeness filtered`, which
+withdraws its `api_file` coverage, or a valuation would take its days as
+whole.
 
 ### History exports
 
@@ -1642,6 +1647,14 @@ milestone 4: what came into an account from outside it, or left it.
   to its last, or `-to`, that neither the API nor a complete History file
   covers. File transactions waiting for you are counted, and hold no flow.
 
+Each flow also says the cash it moved besides its shares, before its own
+fees: all of a cash row's flow, and the cash that came or went with shares,
+so that a flow of shares can be valued at another price of them; `-json`
+writes it as `cash`, null when the row's amount is not known. Each of its
+shares says the id of its instrument, as the exports name it: a ticker, an
+option's OCC symbol or a CUSIP, the same however a row or a position names
+the security; `-json` writes it as `instrument`. The table does not change.
+
 The return math itself is `internal/returns`: the time-weighted return,
 daily as Portfolio Performance's TTWROR, `(V_t + O_t) / (V_{t−1} + I_t)` with
 flows in from the day's start and out from its end, bridged by Modified
@@ -2491,15 +2504,16 @@ your scheduled task runs included.
 ## Tests and their time
 
 The store's tests run on copies of a store made once per test binary, each
-in its own folder, in parallel: an empty one, and for the `Reader`'s tests
-one of 28 entries, which the first of them makes; most of the derivation is
-a pure function and is tested without SQLite. SQLite is about 20 to 40
-times slower under the race detector, so the tests are held to a budget on
-CI's 4-CPU runners, under `-race`:
+in its own folder, in parallel: an empty one; for the `Reader`'s tests one
+of 28 entries, which the first of them makes; and the demo store of the
+exports' review, which the first test that reads it makes. Most of the
+derivation is a pure function and is tested without SQLite. SQLite is about
+20 to 40 times slower under the race detector, so the tests are held to a
+budget on CI's 4-CPU runners, under `-race`:
 
 | Package | Budget | Measured (4 vCPU, `-race`, go1.26.0 and go1.27.3) |
 | --- | --- | --- |
-| `internal/history` | 45 s of wall time | 35 to 43 s |
+| `internal/history` | 45 s of wall time | 35 to 43 s; 45 to 48 s on a busy 4-vCPU machine both before and after `ValuationInput`'s tests, run in turn, since the demo store, made once and copied, no longer costs each of its tests 3.5 s |
 | `internal/history`'s `Reader` tests (`reader_test.go`, and the `Reader`'s reads in `TestViewsHoldNoAccountNumber`) | within the package's 45 s | about 4.5 s more CPU time, 62 s against 58 s, a second of it making their store; the package took 26 to 31 s with them and 22 to 27 s without, back to back on a busy 4-vCPU machine |
 | `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices` so far) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine; its two runs of an empty answer and a 404, and of a 403 and a cut connection, took it from 1.9 to 2.1 s to 2.4 to 2.7 s on a quiet one |
 | `internal/nytime`, `internal/nyse`, `internal/mask`, `internal/history/schwabfile` | 5 s together | 1.0 to 2.8 s each, 6.7 to 7.0 s together, run side by side |
@@ -2511,7 +2525,11 @@ rebuild does, which runs in CI with 4 seeds of 8 operations under `-race`
 (30 without). `make volume` runs it with 50 seeds of 30 operations, by
 hand, and `TestVolume` (behind `-history.volume`): a year of History exports
 of 3,000 rows a quarter and five years of snapshots, imported, rebuilt,
-checked and exported (about 50 s, without `-race`). The same flag runs
-`TestPricesViewOneBasis` at the scale of 30 symbols of every weekday from
-2000, 210,600 candles, read twice and then in the `prices` view (about
-10 s, without `-race`); in CI it reads a few candles of three symbols.
+checked and exported, and a year of daily candles of the 100 tickers that
+its rows trade, read twice, and then the valuation's input of every account
+read, with its 12,000 rows, 5,478 snapshots of 10,956 positions and 26,100
+candles (about 55 s, without `-race`, 1.2 s of it the input's read). The
+same flag runs `TestPricesViewOneBasis` at the scale of 30 symbols of every
+weekday from 2000, 210,600 candles, read twice and then in the `prices` view
+(about 10 s, without `-race`); in CI it reads a few candles of three
+symbols.

@@ -283,6 +283,12 @@ func runTransactions(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 
 	if *asJSON {
+		if len(slices.Compact(slices.Sorted(slices.Values(typeList)))) < len(schwab.AllTransactionTypes()) {
+			// Nothing in the file says so, and the store would take it for
+			// one of every type.
+			fmt.Fprintln(stderr, "note: -types: the file holds some types only; after importing it, mark it filtered with "+
+				"schwabtx edit F… -completeness filtered, or a valuation would take its days as whole")
+		}
 		return printJSON(stdout, txs)
 	}
 	fmt.Fprintf(stderr, "%d transactions from %d accounts (searched the last %d days)\n", len(txs), len(accounts), *lookback)

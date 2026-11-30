@@ -558,25 +558,32 @@ func insertPriceRead(w *wtx, r PriceHistoryRead, in priceAnswer) (int64, error) 
 func servedBars(w *wtx, symbol string, first, last nytime.Date, readID int64) ([]PriceBar, error) {
 	var out []PriceBar
 	err := queryEach(w, func(rows *sql.Rows) error {
-		var b PriceBar
-		var open, high, low, closing sql.NullFloat64
-		var volume sql.NullInt64
-		if err := rows.Scan(&b.Day, &open, &high, &low, &closing, &volume, &b.Stamp); err != nil {
-			return err
-		}
-		b.Open, b.High, b.Low, b.Close = readPrice(open), readPrice(high), readPrice(low), readPrice(closing)
-		b.Volume = math.NaN()
-		if volume.Valid {
-			b.Volume = float64(volume.Int64)
-		}
+		b, err := scanPriceBar(rows)
 		out = append(out, b)
-		return nil
+		return err
 	}, `SELECT v.day, v.open, v.high, v.low, v.close, v.volume, v.stamp_ms FROM price_bar v
 		WHERE v.symbol = ?1 AND v.day BETWEEN ?2 AND ?3
 		  AND v.read_id = (SELECT max(x.read_id) FROM price_bar x WHERE x.symbol = v.symbol AND x.day = v.day AND x.read_id <= ?4)
 		  AND NOT EXISTS (SELECT 1 FROM price_absent a WHERE a.symbol = v.symbol AND a.day = v.day AND a.read_id = ?4)
 		ORDER BY v.day`, symbol, string(first), string(last), readID)
 	return out, err
+}
+
+// scanPriceBar reads a candle of a row whose columns are lead's, then a
+// candle's day, open, high, low, close, volume and stamp.
+func scanPriceBar(rows *sql.Rows, lead ...any) (PriceBar, error) {
+	var b PriceBar
+	var open, high, low, closing sql.NullFloat64
+	var volume sql.NullInt64
+	if err := rows.Scan(append(lead, &b.Day, &open, &high, &low, &closing, &volume, &b.Stamp)...); err != nil {
+		return b, err
+	}
+	b.Open, b.High, b.Low, b.Close = readPrice(open), readPrice(high), readPrice(low), readPrice(closing)
+	b.Volume = math.NaN()
+	if volume.Valid {
+		b.Volume = float64(volume.Int64)
+	}
+	return b, nil
 }
 
 // readPrice returns a price as the store reads it: NaN for NULL.
@@ -883,7 +890,7 @@ func readPriceFacts(r *rtx) (priceFacts, error) {
 		SELECT e.account_id, e.day, k.canonical_key, e.symbol, NULL, e.counted, e.kind, 1, 0
 		FROM entry e LEFT JOIN security k ON k.security_id = e.security_id
 		WHERE e.csv_txn_id IS NOT NULL AND e.quantity_micros IS NULL AND (e.counted = 1 OR e.counted_why IN ('held_out', 'uncertain'))
-		  AND EXISTS (SELECT 1 FROM flag f WHERE f.entry_id = e.entry_id AND f.code = 'inexact' AND instr(f.detail, 'Quantity ') > 0)`); err != nil {
+		  AND `+inexactQuantity); err != nil {
 		return f, err
 	}
 	// The reads of price history, each symbol's in order.

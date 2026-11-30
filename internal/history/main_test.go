@@ -288,15 +288,22 @@ func newStore(t *testing.T, o Options) *Store {
 // readable only by you, and returns its path.
 func copyTemplate(t *testing.T) string {
 	t.Helper()
-	b, err := os.ReadFile(template)
+	return copyFile(t, template)
+}
+
+// copyFile copies the file at path to history.db in a new directory,
+// readable only by you, and returns the copy's path.
+func copyFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "history.db")
-	if err := os.WriteFile(path, b, 0o600); err != nil {
+	out := filepath.Join(t.TempDir(), "history.db")
+	if err := os.WriteFile(out, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return path
+	return out
 }
 
 // rawDB opens path as another program would, with a connection that writes
