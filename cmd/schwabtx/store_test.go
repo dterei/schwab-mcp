@@ -233,7 +233,7 @@ func TestImportWhatSnapshotWrites(t *testing.T) {
 	// snapshot by the Tuesday morning after.
 	timeNow = func() time.Time { return testNow.Add(5 * 24 * time.Hour) }
 	out, _ = mustRun(t, "status")
-	for _, want := range []string{"...135", "...398", "...783", "2026-10-07 to 2026-10-08  0, and 2 sessions since\n", "schema 1, rules "} {
+	for _, want := range []string{"...135", "...398", "...783", "2026-10-07 to 2026-10-08  0, and 2 sessions since\n", "schema 2, rules "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status has no %q:\n%s", want, out)
 		}

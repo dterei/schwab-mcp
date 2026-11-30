@@ -26,8 +26,10 @@ type migration struct {
 
 // migrations are the store's schemas in order: a store's user_version is
 // how many of them it has had. Tests in a child process may add one.
+// Schema 2 adds the evidence of price history, and derives nothing.
 var migrations = []migration{
 	{sql: schemaFile("schema/001.sql")},
+	{sql: schemaFile("schema/002.sql")},
 }
 
 // schemaFile returns the SQL of an embedded schema file, with its macros

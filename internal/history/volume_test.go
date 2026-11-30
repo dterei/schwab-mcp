@@ -10,8 +10,10 @@ import (
 	"time"
 )
 
-// volume runs TestVolume, which takes minutes: by hand, and in make volume.
-var volume = flag.Bool("history.volume", false, "TestVolume: run it (a year of History exports and five years of snapshots)")
+// volume runs TestVolume, which takes minutes, and TestPricesViewOneBasis
+// at the scale of a real store: by hand, and in make volume.
+var volume = flag.Bool("history.volume", false, "TestVolume: run it (a year of History exports and five years of snapshots); "+
+	"TestPricesViewOneBasis: read 30 symbols of 27 years")
 
 // The store holds a real history's volume (23 of the design): a year of
 // History exports of 3,000 rows a quarter (one export of 1,000 rows a

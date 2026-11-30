@@ -10,10 +10,10 @@ whether it counts, and why.
 This page is the reference: what the store holds and where, how it is
 opened and written, the commands with what they print, importing
 schwab.com's files and the snapshot file, counting each transaction once and
-settling what the store flags, exports, backups, privacy, the views that
-later milestones read, and the tests' time. The commands' flags are in the
-[CLI's README](../cmd/schwabtx/README.md#the-store), and what schwab.com's
-exports hold is in [Schwab's exports](schwab-exports.md).
+settling what the store flags, exports, Schwab's daily prices, backups,
+privacy, the views that later milestones read, and the tests' time. The
+commands' flags are in the [CLI's README](../cmd/schwabtx/README.md#the-store),
+and what schwab.com's exports hold is in [Schwab's exports](schwab-exports.md).
 
 None of the store's commands logs in or reaches the network; none reads
 `SCHWAB_APP_KEY` or the token file.
@@ -344,7 +344,7 @@ error: notes.txt is not a file schwabtx knows how to import; nothing was importe
 
 ```
 $ schwabtx status
-store     /home/you/.config/schwabtx/history.db (618.5 kB), schema 1, rules 1, calendar 1 (checked to 2028)
+store     /home/you/.config/schwabtx/history.db (639.0 kB), schema 2, rules 1, calendar 1 (checked to 2028)
 ACCOUNT    API DATES                 FILE DATES                SNAPSHOTS                 GAPS
 A1 ...135  2023-06-13 to 2025-06-01  2023-02-01 to 2024-05-31  2026-11-02 to 2026-11-10  1, and 1 session since
 A2 ...398  2025-01-15 to 2026-08-03  -                         2026-11-02 to 2026-11-10  1, and 1 session since
@@ -552,7 +552,7 @@ wrote 4 rows ledger
 
 ```
 $ schwabtx export -what all -dir export
-wrote 17 rows ledger, 25 rows entries, 14 rows transactions, 41 rows legs, 11 rows file-transactions, 4 rows imports, 18 rows snapshots, 36 rows positions, 1050 rows balances, 1 row lots, 3 rows gaps, 3 rows flags, 7 rows coverage, 14 rows securities to export
+wrote 17 rows ledger, 25 rows entries, 14 rows transactions, 41 rows legs, 11 rows file-transactions, 4 rows imports, 18 rows snapshots, 36 rows positions, 1050 rows balances, 1 row lots, 3 rows gaps, 3 rows flags, 7 rows coverage, 14 rows securities, 0 rows prices, 0 rows price-reads to export
   A1 ...135: api_file 2023-06-13 to 2025-06-01; file 2023-02-01 to 2024-05-31; realized 2024-01-01 to 2024-05-31; snapshot 2026-11-02 to 2026-11-10
   A2 ...398: api_file 2025-01-15 to 2026-08-03; snapshot 2026-11-02 to 2026-11-10
   A3 ...783: snapshot 2026-11-02 to 2026-11-10
@@ -651,8 +651,10 @@ Everything the store holds is one of two things:
   asked, when, and what came back), each transaction's first and latest raw
   JSON and the first raw JSON of each revision, what a complete read did not
   return, each snapshot element as the file held it, each imported file's
-  bytes, and each of your decisions. Evidence is never deleted, and SQLite
-  triggers refuse to change it, but for what only moves forward, such as a
+  bytes, each of your decisions, and each read of price history with each
+  set of figures a candle has had and the days a read left out
+  ([Prices](#prices)). Evidence is never deleted, and SQLite triggers
+  refuse to change it, but for what only moves forward, such as a
   transaction's latest raw JSON.
 - **Derived data**: what versioned rules make of the evidence, in tables of
   its own: each transaction's columns and legs, revisions' changed paths,
@@ -1063,6 +1065,8 @@ Ghostfolio](#portfolio-performance-and-ghostfolio)).
 | `flags` | `flags` | what the store flagged, with why |  |
 | `coverage` | `coverages` | the days each source covers, per account |  |
 | `securities` | `securities` | the securities, with their latest symbol, CUSIP and name |  |
+| `prices` | `prices` | each symbol's daily candles, as its latest answered read that kept candles served them |  |
+| `price-reads` | `price_reads` | the reads of daily price history, and what came of each |  |
 
 With `-all`, `ledger` is `entries`, and `legs` holds the legs of every
 entry, counted or not.
@@ -1084,12 +1088,15 @@ entry, counted or not.
   transactions by time and activity ID; legs by day, ref and leg; file
   transactions by posted date and ref; imports by when they were imported;
   snapshots, positions and balances by when they were taken, account and
-  snapshot; lots by closed date and ref. An export of a store that has not
-  changed is the same bytes.
+  snapshot; lots by closed date and ref; prices by symbol and day; price
+  reads by when they were answered and ref. An export of a store that has
+  not changed is the same bytes.
 - **Filters.** `-account` keeps one account's rows; `-from` and `-to` keep
   rows whose day (a transaction's trade day, a file transaction's day, a
-  snapshot's market date, a lot's closed date) falls inside, and coverage
-  that meets them. Imports, flags and securities have no day.
+  snapshot's market date, a lot's closed date, a candle's day) falls
+  inside, and coverage and price reads whose days meet them. Imports, flags
+  and securities have no day, and securities, prices and price reads no
+  account.
 - **`-raw`** adds a column `raw`, and for API rows `first_raw`: Schwab's
   JSON as it sent it, a History JSON element or a CSV row as the file had
   it, a snapshot element as the snapshot file held it; inserted as it is in
@@ -1637,6 +1644,75 @@ flows in from the day's start and out from its end, bridged by Modified
 Dietz over days without a value; the money-weighted return, the XIRR of the
 investor's cash; and annualized rates only over a year or more, as GIPS
 asks. Valuing each day is the next part of milestone 4.
+
+## Prices
+
+The store keeps Schwab's daily price history, for valuing each day: each
+read of a symbol's daily candles (`GET /marketdata/v1/pricehistory`), and
+each set of figures a candle has had. Prices are public, and they are
+evidence like the rest: nothing about them is derived, and SQLite triggers
+refuse to change or delete any of it. `Store.RecordPriceHistory` records a
+read, and what came of it, in one write.
+
+- **What is asked.** A ticker as Schwab writes a stock's, a fund's or an
+  index's (the exports' ticker rule: `AAPL`, `BRK.B`, `BRK/B`), with a `$`
+  before an index's (`$SPX`). Never a CUSIP, an option's or a future's
+  symbol, or anything that masking reads as an account number: the store
+  refuses to record a read of any other, and records nothing.
+- **What a read keeps.** The read itself, whatever came of it: `answered`;
+  `refused`, a 4xx from Schwab; or `failed`; with when it was sent and
+  answered, the New York days it asked for, its window as sent, Schwab's
+  status and correlation ID, and its error masked, as an API read's. Of an
+  answer, the SHA-256 of its JSON, whether Schwab said it was `empty`, its
+  symbol when it is not the one asked for, and its problems; its JSON
+  itself only when it has problems or a key that the records do not read,
+  since a long history is about a megabyte. A refused or failed read keeps
+  nothing more.
+- **Candles by session.** A candle is keyed by the day of its session, the
+  New York date of its stamp six hours on, never by its stamp: Schwab
+  stamps a settled daily candle at midnight in Chicago, and the newest one
+  read on its own evening at midnight in New York. Only candles of the days
+  asked for are kept, since Schwab serves a neighbouring day's too
+  (`outside`), and never one of a session that had not closed when Schwab
+  answered (`unclosed`); a second candle of a day in one answer is a
+  problem, and not kept.
+- **Each set of figures once.** A candle whose open, high, low, close,
+  volume and stamp are, exactly, the latest that the store holds of its day
+  writes nothing; one whose figures differ is kept beside them, with the
+  read that first served it. So a refetch that changes nothing adds one
+  row, its read. A figure that Schwab sent as null, or not as a number, is
+  kept as none, and so is a volume that is no whole number, a problem of
+  its read.
+- **Left out.** A day that the store holds figures of, inside the days a
+  read asked for, whose session had closed when Schwab answered, and of
+  which the answer held no candle, is recorded as left out by that read.
+  An empty answer leaves out every such day.
+- **Provisional candles.** A candle stamped at midnight in New York, or
+  read before 06:00 in New York on the day after its session, may yet
+  change: by then Schwab has stamped it again at midnight in Chicago, with
+  more volume. The store keeps it as it came, and what reads it takes it as
+  provisional (`PriceBar.Provisional`) until a later read serves the day
+  again.
+- **The basis read.** Daily candles are adjusted for splits, not for
+  dividends, as of the day they are read: a split divides every earlier
+  price, and multiplies every earlier volume, by its ratio. So a symbol's
+  candles are read from one read, its basis: its latest answered read that
+  kept candles, by when Schwab answered it and then by its number. The
+  `prices` view gives each day that read asked for and did not leave out,
+  at the latest figures recorded up to it; older figures stay as evidence.
+  A read answered before the basis but recorded after it, a refused read
+  and an empty answer leave the basis where it was.
+- **What changed.** `RecordPriceHistory` says how a read's closes differ
+  from those of the symbol's previous answered read that kept candles, on
+  the days both served (`CompareCloses`). When every common day before a
+  day changed by one factor, to within 1e-5, that is a `split` when the
+  factor is q/p of whole p and q up to 50, a `dividend` when it is no such
+  ratio and lies between 0.9 and 1, and else a `revision` of that factor;
+  any other change is a `revision`. None of it is stored: the evidence
+  gives it again.
+
+The views [`prices`](#prices-1) and [`price_reads`](#price_reads) show them,
+and `export` writes them as `prices` and `price-reads`.
 
 ## Backup and restore
 
@@ -2209,6 +2285,48 @@ text.
 | `capped` | id | 1 when it came back with 3000 rows |
 | `complete` | id | 1 when it can show a row gone |
 
+### `prices`
+
+One row per candle of each symbol as its basis read served it (see
+[Prices](#prices)): each day that read asked for and did not leave out, at
+the latest figures recorded up to it.
+
+| Column | Kind | What it holds |
+| --- | --- | --- |
+| `symbol` | id | the symbol asked for |
+| `day` | id | the day of the candle's session |
+| `open` | id | its open, as Schwab sent it; none where it sent none |
+| `high` | id | its high |
+| `low` | id | its low |
+| `close` | id | its close, adjusted for every split Schwab had applied when it answered the basis read |
+| `volume` | id | its volume |
+| `stamp_ms` | id | its datetime as Schwab sent it, in Unix milliseconds |
+| `basis_read` | id | `P…`, the symbol's basis read |
+| `basis_at` | id | when Schwab answered the basis read |
+| `first_served_by` | id | `P…`, the first read that served these figures |
+
+### `price_reads`
+
+One row per read of a symbol's daily price history, without its error
+text.
+
+| Column | Kind | What it holds |
+| --- | --- | --- |
+| `ref` | id | `P…` |
+| `symbol` | id | the symbol asked for |
+| `first_day` | id | the first day asked for |
+| `last_day` | id | the last day asked for |
+| `sent_at` | id | when the request was sent |
+| `answered_at` | id | when the answer came |
+| `outcome` | id | `answered`, `refused` or `failed` |
+| `http_status` | id | the HTTP status |
+| `answered_symbol` | id | the answer's symbol, when it is not the one asked for |
+| `empty` | id | 1 when Schwab said the answer is empty |
+| `candles` | id | how many candles it kept |
+| `unclosed` | id | how many of its candles were of sessions not closed when Schwab answered |
+| `outside` | id | how many were of days it did not ask for |
+| `problems` | id | how many problems its answer had |
+
 ## How the open questions stay open
 
 The [open questions](ROADMAP.md#open-questions) do not block the store:
@@ -2232,8 +2350,19 @@ new version of the rules and a rebuild.
 | filtered exports | counts unaffected; completeness established, never assumed |
 | TD Ameritrade-era rows in the API | they link if there; else they count from the file, flagged `tda_history` |
 | quantities restated after splits | linked on amount and day, flagged `differs_from_api` |
+| whether, and when, price history is adjusted for splits and dividends | each set of figures a candle has had is kept, with the read that first served it; how two reads' closes differ is worked out, never stored |
 
 ## Rules for future migrations
+
+The store has had two schemas. Schema 2 adds the evidence of
+[prices](#prices), three tables and two views, and changes nothing else,
+so nothing is derived again. A `schwabtx` of schema 2 backs a store of
+schema 1 up and brings it to schema 2 the first time it opens it (see
+[Opening and writing](#opening-and-writing)); until then the MCP server,
+which reads with `history.OpenReader`, refuses the store as one that an
+older `schwabtx` last brought up to date, and an older `schwabtx` refuses a
+store of schema 2. Update every `schwabtx` that uses the store, the one
+your scheduled task runs included.
 
 - The schema's version is SQLite's `user_version`; migrations are numbered
   SQL files, each with an optional Go step, applied in one write after a
@@ -2271,4 +2400,7 @@ rebuild does, which runs in CI with 4 seeds of 8 operations under `-race`
 (30 without). `make volume` runs it with 50 seeds of 30 operations, by
 hand, and `TestVolume` (behind `-history.volume`): a year of History exports
 of 3,000 rows a quarter and five years of snapshots, imported, rebuilt,
-checked and exported (about 50 s, without `-race`).
+checked and exported (about 50 s, without `-race`). The same flag runs
+`TestPricesViewOneBasis` at the scale of 30 symbols of every weekday from
+2000, 210,600 candles, read twice and then in the `prices` view (about
+10 s, without `-race`); in CI it reads a few candles of three symbols.

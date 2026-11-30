@@ -371,7 +371,7 @@ func TestExport(t *testing.T) {
 		if err := json.Unmarshal([]byte(readOutput(t, filepath.Join(out, "manifest.json"))), &manifest); err != nil {
 			t.Fatal(err)
 		}
-		if manifest.ExportedAt != "2026-11-12T15:04:05.678Z" || manifest.Schema != 1 || manifest.Rules != DeriveVersion || manifest.Calendar < 1 ||
+		if manifest.ExportedAt != "2026-11-12T15:04:05.678Z" || manifest.Schema != len(migrations) || manifest.Rules != DeriveVersion || manifest.Calendar < 1 ||
 			manifest.Format != "csv" || *manifest.Filters.Account != "A1 ...398" || *manifest.Filters.From != "2026-01-01" ||
 			manifest.Filters.To != nil || len(manifest.Units) == 0 || len(manifest.Coverage) != 5 || manifest.Coverage[0]["source"] != "api" {
 			t.Errorf("the manifest is %+v", manifest)
@@ -474,8 +474,8 @@ func TestExport(t *testing.T) {
 			t.Fatal(err)
 		}
 		var m struct{ Schema, Rules, Calendar int }
-		if err := json.Unmarshal(b, &m); err != nil || m.Schema != 1 || m.Rules != 7 || m.Calendar != 9 {
-			t.Errorf("the manifest gives the versions %+v, %v; want schema 1, rules 7, calendar 9", m, err)
+		if err := json.Unmarshal(b, &m); err != nil || m.Schema != 2 || m.Rules != 7 || m.Calendar != 9 {
+			t.Errorf("the manifest gives the versions %+v, %v; want schema 2, rules 7, calendar 9", m, err)
 		}
 	})
 }
@@ -507,8 +507,8 @@ func TestExportNamesUnique(t *testing.T) {
 			seen[exportedColumn(c)] = c
 		}
 	}
-	if len(columns) != 21 {
-		t.Errorf("the store has %d views, want 21", len(columns))
+	if len(columns) != 23 {
+		t.Errorf("the store has %d views, want 23", len(columns))
 	}
 	for _, tb := range exportTables {
 		for _, view := range []string{tb.view, tb.allView} {
@@ -556,9 +556,9 @@ func TestExportOptions(t *testing.T) {
 	}{
 		{ExportOptions{}, "ledger"},
 		{ExportOptions{What: []string{"lots", " legs", "lots"}}, "lots,legs"},
-		{ExportOptions{What: []string{"gaps", "all"}}, "gaps,ledger,entries,transactions,legs,file-transactions,imports,snapshots,positions,balances,lots,flags,coverage,securities"},
-		{ExportOptions{What: []string{"all"}, Raw: true}, "ledger,entries,transactions,legs,file-transactions,imports,snapshots,positions,balances,lots,gaps,flags,coverage,securities"},
-		{ExportOptions{What: []string{"trades"}}, `error: unknown -what "trades"; one of ledger, entries, transactions, legs, file-transactions, imports, snapshots, positions, balances, lots, gaps, flags, coverage, securities, or all`},
+		{ExportOptions{What: []string{"gaps", "all"}}, "gaps,ledger,entries,transactions,legs,file-transactions,imports,snapshots,positions,balances,lots,flags,coverage,securities,prices,price-reads"},
+		{ExportOptions{What: []string{"all"}, Raw: true}, "ledger,entries,transactions,legs,file-transactions,imports,snapshots,positions,balances,lots,gaps,flags,coverage,securities,prices,price-reads"},
+		{ExportOptions{What: []string{"trades"}}, `error: unknown -what "trades"; one of ledger, entries, transactions, legs, file-transactions, imports, snapshots, positions, balances, lots, gaps, flags, coverage, securities, prices, price-reads, or all`},
 		{ExportOptions{What: []string{"ledger", "legs"}, Raw: true}, "error: -raw is kept for ledger, entries, transactions, file-transactions, snapshots and lots"},
 		{ExportOptions{Format: "xlsx"}, `error: -format is csv, jsonl, pp or ghostfolio, not "xlsx"`},
 		{ExportOptions{Format: "jsonl", From: "2026-02-30"}, `error: "...230" is not a date (YYYY-MM-DD)`}, // masked, as free text is

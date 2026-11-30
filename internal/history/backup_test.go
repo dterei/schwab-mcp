@@ -154,7 +154,7 @@ func TestRestore(t *testing.T) {
 	}
 	for query, want := range map[string]int{
 		"SELECT count(*) FROM pragma_integrity_check WHERE integrity_check <> 'ok'": 0,
-		"PRAGMA user_version": 2,
+		"PRAGMA user_version": len(migrations) + 1,
 		"SELECT count(*) FROM sqlite_schema WHERE name = 'later'":                1,
 		"SELECT derived_with FROM store":                                         DeriveVersion + 1,
 		"SELECT count(*) FROM account WHERE number IN ('20000003', 'committed')": 0,
@@ -290,7 +290,7 @@ func TestRestoreRefuses(t *testing.T) {
 		{index, index + " is damaged (integrity_check: "},
 		{unversioned, unversioned + " is not a schwabtx store, so it cannot be restored"},
 		{newerSchema, newerSchema + " was written by a newer schwabtx (schema 99, rules"},
-		{newerRules, newerRules + " was written by a newer schwabtx (schema 1, rules 99"},
+		{newerRules, newerRules + " was written by a newer schwabtx (schema " + strconv.Itoa(len(migrations)) + ", rules 99"},
 	} {
 		if _, err := Restore(ctx, o, c.backup, false); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("restoring %s: %v, want %q", filepath.Base(c.backup), err, c.want)

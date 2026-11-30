@@ -219,7 +219,7 @@ func coreSides() []leakSide {
 				t.Fatal(err)
 			}
 			rs = append(rs, storeCall(e))
-			for _, version := range []string{"2", "0"} { // newer, then older
+			for _, version := range []string{"99", "0"} { // newer, then older
 				copyFile(t, sharedStore(t), broken)
 				db := rawStore(t, broken)
 				exec(t, db, "PRAGMA user_version = "+version)
@@ -359,7 +359,7 @@ func TestStoreStates(t *testing.T) {
 	}{
 		{"missing", nil, "no_store", false, "", ""},
 		{
-			"newer", func(t *testing.T, path string) { exec(t, rawStore(t, path), "PRAGMA user_version = 2") },
+			"newer", func(t *testing.T, path string) { exec(t, rawStore(t, path), "PRAGMA user_version = 99") },
 			"store_newer", false, "", "update schwab-mcp",
 		},
 		{
@@ -423,7 +423,7 @@ func TestStoreStates(t *testing.T) {
 		if r := e.call("auth_status", `{}`); storeOf(r)["usable"] != true {
 			t.Fatalf("before: %v", storeOf(r))
 		}
-		exec(t, rawStore(t, path), "PRAGMA user_version = 2")
+		exec(t, rawStore(t, path), "PRAGMA user_version = 99")
 		for _, when := range []string{"the next call", "the call after it"} {
 			if r := e.call("auth_status", `{}`); storeOf(r)["problem"] != "store_newer" {
 				t.Errorf("%s: %v", when, storeOf(r))

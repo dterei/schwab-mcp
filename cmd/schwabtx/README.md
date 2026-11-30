@@ -491,8 +491,9 @@ folder with `-dir`, with a `manifest.json`. Files it writes are readable only
 by you. A summary of what it wrote, and of what each account's sources
 cover, goes to stderr. The tables (`-what`): `ledger`, `entries`,
 `transactions`, `legs`, `file-transactions`, `imports`, `snapshots`,
-`positions`, `balances`, `lots`, `gaps`, `flags`, `coverage` and
-`securities`; [docs/store.md](../../docs/store.md#exports) has their columns.
+`positions`, `balances`, `lots`, `gaps`, `flags`, `coverage`,
+`securities`, `prices` and `price-reads`;
+[docs/store.md](../../docs/store.md#exports) has their columns.
 
 `-format pp` and `-format ghostfolio` write the ledger as Portfolio
 Performance and Ghostfolio import it. `pp` needs `-dir`, where it writes two

@@ -3,15 +3,18 @@ package history
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// A new store has schema 1 whole, its macros written out as GLOB checks:
-// 35 tables, 19 triggers and 21 views, each of which reads on an empty
-// store with trusted_schema off, as the readers' connections have it; it
-// is marked as a schwabtx store and records the build and versions that
-// made it.
+// A new store has schemas 1 and 2 whole, their macros written out as GLOB
+// checks: 38 tables, 25 triggers and 23 views, each of which reads on an
+// empty store with trusted_schema off, as the readers' connections have
+// it; it is marked as a schwabtx store and records the build and versions
+// that made it.
 func TestSchema(t *testing.T) {
 	t.Parallel()
 	s := newStore(t, Options{})
@@ -39,7 +42,7 @@ func TestSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows.Close()
-	for typ, want := range map[string]int{"table": 35, "trigger": 19, "view": 21} {
+	for typ, want := range map[string]int{"table": 38, "trigger": 25, "view": 23} {
 		if counts[typ] != want {
 			t.Errorf("the store has %d of type %s, want %d", counts[typ], typ, want)
 		}
@@ -65,8 +68,8 @@ func TestSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if id != 0x53575458 || version != 1 || mode != "wal" {
-		t.Errorf("application_id %#x, user_version %d, journal_mode %s; want 0x53575458, 1, wal", id, version, mode)
+	if id != 0x53575458 || version != 2 || mode != "wal" {
+		t.Errorf("application_id %#x, user_version %d, journal_mode %s; want 0x53575458, 2, wal", id, version, mode)
 	}
 	var createdAt, createdBy string
 	var derived, calendar int
@@ -95,6 +98,7 @@ const (
 	codeCheck    = 275  // SQLITE_CONSTRAINT_CHECK
 	codeFK       = 787  // SQLITE_CONSTRAINT_FOREIGNKEY
 	codeNotNull  = 1299 // SQLITE_CONSTRAINT_NOTNULL
+	codePrimary  = 1555 // SQLITE_CONSTRAINT_PRIMARYKEY
 	codeTrigger  = 1811 // SQLITE_CONSTRAINT_TRIGGER
 	codeUnique   = 2067 // SQLITE_CONSTRAINT_UNIQUE
 	codeDatatype = 3091 // SQLITE_CONSTRAINT_DATATYPE
@@ -129,6 +133,12 @@ INSERT INTO decision (decision_id, made_at, kind, subject, value) VALUES (1, '20
 INSERT INTO flag_def VALUES ('gone', 'entry', 'attention', 'Schwab no longer returns it');
 INSERT INTO entry (entry_id, account_id, txn_id, ref, subject, family, category, category_rule, counted, counted_why)
   VALUES (1, 1, 1, 'T7', 'a:1:7', 'trade', 'buy', 'trade.buy', 1, 'api');
+INSERT INTO price_read (price_read_id, symbol, first_day, last_day, window_start, window_end, sent_at, answered_at,
+                        outcome, empty, candles)
+  VALUES (1, 'XYZ', '2026-11-02', '2026-11-12', '2026-11-02T05:00:00.000Z', '2026-11-12T21:00:00.000Z',
+          '2026-11-12T21:00:00.000Z', '2026-11-12T21:00:01.000Z', 'answered', 0, 1);
+INSERT INTO price_bar VALUES ('XYZ', '2026-11-12', 1, 10.0, 11.0, 9.0, 10.5, 1000, 1794549600000);
+INSERT INTO price_absent VALUES ('XYZ', '2026-11-11', 1);
 `
 
 // Each trigger and check of the schema refuses what it is there to refuse,
@@ -157,6 +167,28 @@ func TestSchemaRefuses(t *testing.T) {
 			cols, vals = cols+", "+c, vals+", "+v
 		}
 		return "INSERT INTO api_read (" + cols + ") VALUES (" + vals + ")"
+	}
+	// priceReadRow is a valid read of price history, failed, but for the
+	// columns that more names before its | and their values after it.
+	priceReadRow := func(more string) string {
+		cols := map[string]string{
+			"symbol": "'XYZ'", "first_day": d, "last_day": d, "window_start": i, "window_end": i, "sent_at": i,
+			"answered_at": i, "outcome": "'failed'",
+		}
+		names := []string{"symbol", "first_day", "last_day", "window_start", "window_end", "sent_at", "answered_at", "outcome"}
+		c, v, _ := strings.Cut(more, "|")
+		vals := strings.Split(v, ", ")
+		for k, name := range strings.Split(c, ", ") {
+			if _, ok := cols[name]; !ok {
+				names = append(names, name)
+			}
+			cols[name] = vals[k]
+		}
+		var values []string
+		for _, n := range names {
+			values = append(values, cols[n])
+		}
+		return "INSERT INTO price_read (" + strings.Join(names, ", ") + ") VALUES (" + strings.Join(values, ", ") + ")"
 	}
 	cases := []struct {
 		name string
@@ -189,6 +221,12 @@ func TestSchemaRefuses(t *testing.T) {
 		{"decision_fixed", "UPDATE decision SET note = 'x'", codeTrigger},
 		{"decision_kept", "DELETE FROM decision", codeTrigger},
 		{"account seen moves", "UPDATE account SET last_seen_at = '2026-11-13T15:00:00.000Z', nickname = 'Joint'", 0},
+		{"price_read_fixed", "UPDATE price_read SET candles = 2", codeTrigger},
+		{"price_read_kept", "DELETE FROM price_read", codeTrigger},
+		{"price_bar_fixed", "UPDATE price_bar SET close = 10.25", codeTrigger},
+		{"price_bar_kept", "DELETE FROM price_bar", codeTrigger},
+		{"price_absent_fixed", "UPDATE price_absent SET day = '2026-11-10'", codeTrigger},
+		{"price_absent_kept", "DELETE FROM price_absent", codeTrigger},
 
 		// The checks, by table.
 		{"store id", "INSERT INTO store VALUES (2, " + i + ", 'x', 1, 1)", codeCheck},
@@ -305,6 +343,27 @@ func TestSchemaRefuses(t *testing.T) {
 		{"coverage backwards", "INSERT INTO coverage VALUES (1, 'api', " + d + ", '2026-11-11')", codeCheck},
 		{"sync_state backfill", "INSERT INTO sync_state (account_id, backfill, updated_at) VALUES (1, 'lost', " + i + ")", codeCheck},
 		{"sync_state empty_windows", "INSERT INTO sync_state (account_id, empty_windows, updated_at) VALUES (1, -1, " + i + ")", codeCheck},
+		{"price_read refused", priceReadRow("outcome, http_status|'refused', 400"), 0},
+		{"price_read symbol empty", priceReadRow("symbol|''"), codeCheck},
+		{"price_read symbol long", priceReadRow("symbol|'ABCDEFGHIJKLM'"), codeCheck},
+		{"price_read symbol of 8 digits", priceReadRow("symbol|'X12345678'"), codeCheck},
+		{"price_read days backwards", priceReadRow("first_day, last_day|'2026-11-12', '2026-11-11'"), codeCheck},
+		{"price_read day", priceReadRow("first_day|'11/02/2026'"), codeCheck},
+		{"price_read window backwards", priceReadRow("window_start|'2026-11-13T00:00:00.000Z'"), codeCheck},
+		{"price_read answered before sent", priceReadRow("sent_at|'2026-11-12T15:00:01.000Z'"), codeCheck},
+		{"price_read outcome", priceReadRow("outcome|'lost'"), codeCheck},
+		{"price_read answered without empty", priceReadRow("outcome, empty|'answered', NULL"), codeCheck},
+		{"price_read refused with empty", priceReadRow("outcome, empty|'failed', 0"), codeCheck},
+		{"price_read empty", priceReadRow("outcome, empty|'answered', 2"), codeCheck},
+		{"price_read candles", priceReadRow("outcome, empty, candles|'answered', 0, -1"), codeCheck},
+		{"price_read digest", priceReadRow("digest|zeroblob(31)"), codeCheck},
+		{"price_read problems", priceReadRow("problems|'[x'"), codeCheck},
+		{"price_bar of no read", "INSERT INTO price_bar (symbol, day, read_id, stamp_ms) VALUES ('XYZ', '2026-11-12', 9, 0)", codeFK},
+		{"price_bar once", "INSERT INTO price_bar (symbol, day, read_id, stamp_ms) VALUES ('XYZ', '2026-11-12', 1, 0)", codePrimary},
+		{"price_bar day", "INSERT INTO price_bar (symbol, day, read_id, stamp_ms) VALUES ('XYZ', '2026-11-1', 1, 0)", codeCheck},
+		{"price_bar volume type", "INSERT INTO price_bar (symbol, day, read_id, volume, stamp_ms) VALUES ('XYZ', '2026-11-11', 1, 1.5, 0)", codeDatatype},
+		{"price_bar without figures", "INSERT INTO price_bar (symbol, day, read_id, stamp_ms) VALUES ('XYZ', '2026-11-11', 1, 0)", 0},
+		{"price_absent of no read", "INSERT INTO price_absent VALUES ('XYZ', '2026-11-12', 9)", codeFK},
 	}
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -323,4 +382,145 @@ func TestSchemaRefuses(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// A store of schema 1 that holds data is backed up beside itself and
+// brought to schema 2 when this build opens it, as Open brings a store to
+// any later schema: the backup is the store as it was; the store then has
+// the schema of a new store, passes foreign_key_check, and holds every row
+// of schema 1's tables, evidence and derived, as it held them, so nothing
+// was derived again. The store is a copy of the Reader's as schema 1
+// leaves it: schema 2 only adds, so dropping what it adds gives schema 1
+// whole, as a database made by 001.sql alone shows.
+func TestMigrateToSchema2(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := readerCopy(t)
+	schema := func(db *sql.DB) []string {
+		t.Helper()
+		var out []string
+		for _, row := range queryRows(t, db, "SELECT type, name, coalesce(sql, '') FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name") {
+			out = append(out, strings.Join(row, " "))
+		}
+		return out
+	}
+	// Every row of each of schema 1's tables, as text, in order.
+	contents := func(db *sql.DB) map[string][]string {
+		t.Helper()
+		out := map[string][]string{}
+		for _, table := range queryRows(t, db, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'price_%'") {
+			var rows []string
+			for _, r := range queryRows(t, db, "SELECT * FROM "+table[0]) {
+				rows = append(rows, strings.Join(r, "|"))
+			}
+			slices.Sort(rows)
+			out[table[0]] = rows
+		}
+		return out
+	}
+
+	old := rawDB(t, path)
+	if _, err := old.ExecContext(ctx, `DROP VIEW prices; DROP VIEW price_reads; DROP TABLE price_absent; DROP TABLE price_bar;
+		DROP TABLE price_read; PRAGMA user_version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	one, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer one.Close()
+	one.SetMaxOpenConns(1)
+	if _, err := one.ExecContext(ctx, migrations[0].sql); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := schema(old), schema(one); !slices.Equal(got, want) {
+		t.Fatalf("the store without what schema 2 adds is not schema 1:\n%q\nwant\n%q", got, want)
+	}
+	before := contents(old)
+	if len(before["api_txn"]) == 0 || len(before["entry"]) == 0 || len(before["snapshot"]) == 0 {
+		t.Fatalf("the store holds too little to show what a migration keeps: %d API transactions, %d entries, %d snapshots",
+			len(before["api_txn"]), len(before["entry"]), len(before["snapshot"]))
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var warned []string
+	s, err := Open(ctx, Options{Path: path, Now: fixedNow, Warn: func(m string) { warned = append(warned, m) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	backup := path + ".schema1.20261112T150405Z.bak"
+	if !slices.Contains(warned, "backed the store up to "+backup+" before updating its schema") {
+		t.Errorf("the migration warned %q", warned)
+	}
+	db := rawDB(t, path)
+	for q, want := range map[string]int{
+		"PRAGMA user_version":                                                       2,
+		"SELECT count(*) FROM pragma_foreign_key_check":                             0,
+		"SELECT count(*) FROM pragma_integrity_check WHERE integrity_check <> 'ok'": 0,
+	} {
+		if got := queryInt(t, db, q); got != want {
+			t.Errorf("the migrated store: %s = %d, want %d", q, got, want)
+		}
+	}
+	if got, want := schema(db), schema(rawDB(t, copyTemplate(t))); !slices.Equal(got, want) {
+		t.Errorf("the migrated store's schema is not a new store's:\n%q\nwant\n%q", got, want)
+	}
+	if after := contents(db); !maps.EqualFunc(after, before, slices.Equal) {
+		for table, rows := range before {
+			if !slices.Equal(after[table], rows) {
+				t.Errorf("the migration changed %s: %q\nwas %q", table, after[table], rows)
+			}
+		}
+	}
+	saved := rawDB(t, backup)
+	if got := queryInt(t, saved, "PRAGMA user_version"); got != 1 {
+		t.Errorf("the backup has schema %d, want 1", got)
+	}
+	if got := contents(saved); !maps.EqualFunc(got, before, slices.Equal) || len(schema(saved)) != len(schema(one)) {
+		t.Error("the backup is not the store as it was")
+	}
+}
+
+// queryRows returns the rows of query on db, each as its columns written
+// as text, NULL as "NULL".
+func queryRows(t *testing.T, db *sql.DB, query string) [][]string {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out [][]string
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatal(err)
+		}
+		row := make([]string, len(cols))
+		for i, v := range vals {
+			if v == nil {
+				row[i] = "NULL"
+			} else {
+				row[i] = fmt.Sprint(v)
+			}
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
