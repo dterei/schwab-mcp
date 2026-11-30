@@ -587,9 +587,10 @@ holds and no new row names, is not asked again, and it says why of each
 symbol it leaves out. It prints a line for each symbol: the days kept, how
 many are new, changed or the same, and any split Schwab applied since the
 last read; or that Schwab has no price history of it. A refusal of a
-symbol is no failure; a login that has lapsed, or Schwab's refusal of
-market data to your app, stops the run; any other failure is recorded,
-the run goes on, and then it exits 1. It holds the store's sync lock
+symbol is no failure; a login that has lapsed stops the run, and so does
+Schwab's refusal of market data to your app, which is recorded first;
+any other failure is recorded, the run goes on, and then it exits 1. A
+run with nothing to ask logs in to nothing. It holds the store's sync lock
 while it runs, so two runs never ask at once. Run it in the morning,
 after 06:00 New York time, when the evening's prices have settled.
 [docs/store.md](../../docs/store.md#fetching-prices) has the rules.

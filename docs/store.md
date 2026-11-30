@@ -1683,14 +1683,16 @@ read, and what came of it, in one write.
 - **Each set of figures once.** A candle whose open, high, low, close,
   volume and stamp are, exactly, the latest that the store holds of its day
   writes nothing; one whose figures differ is kept beside them, with the
-  read that first served it. So a refetch that changes nothing adds one
-  row, its read. A figure that Schwab sent as null, or not as a number, is
-  kept as none, and so is a volume that is no whole number, a problem of
-  its read.
+  read that first served it. So a refetch that serves every day the store
+  holds, at the figures it holds, adds one row, its read; each of those
+  days that it leaves out adds one more. A figure that Schwab sent as
+  null, or not as a number, is kept as none, and so is a volume that is no
+  whole number, a problem of its read.
 - **Left out.** A day that the store holds figures of, inside the days a
   read asked for, whose session had closed when Schwab answered, and of
-  which the answer held no candle, is recorded as left out by that read.
-  An empty answer leaves out every such day.
+  which the answer held no candle, is recorded as left out by that read,
+  and again by each later read that leaves it out. An empty answer leaves
+  out every such day.
 - **Provisional candles.** A candle stamped at midnight in New York, or
   read before 06:00 in New York on the day after its session, may yet
   change: by then Schwab has stamped it again at midnight in Chicago, with
@@ -1722,17 +1724,19 @@ and `export` writes them as `prices` and `price-reads`.
 
 `schwabtx prices` asks Schwab for the daily candles of what your accounts
 hold and have held, and records each answer. It is the one store command
-that logs in and reaches the network: it logs in as `schwabtx snapshot`
-does, and then:
+that logs in and reaches the network. It:
 
 1. takes the sync's lock, `history.db.sync.lock`, as the sync will, so that
    two runs never ask at once; while another process holds it, it waits up
    to two minutes and then gives up (`another process kept the sync's lock
    of the store at PATH for 2m0s; is a sync running?`);
 2. works out what to ask in one read of the store (`Store.PriceWants`);
-3. for each symbol makes one request, with no transaction of the store
+3. when anything is to be asked, logs in as `schwabtx snapshot` does, and
+   for each symbol makes one request, with no transaction of the store
    open, and records what came of it, whatever it was, in a write of its
    own (`Store.RecordPriceHistory`).
+
+A run with nothing to ask logs in to nothing.
 
 - **What it asks for.** The tickers of the stocks, ETFs and funds that a
   position of any snapshot, a security leg of a counted row, or one of a
@@ -1754,8 +1758,9 @@ does, and then:
   window never shrinks and its basis read covers every day that an earlier
   one did. A whole window each time, rather than the days since the last
   read, shows a split that Schwab applied to past prices: a long history
-  is about a megabyte, and a refetch that changes nothing adds one row,
-  its read.
+  is about a megabyte, and a refetch that serves every day the store
+  holds, at the figures it holds, adds one row, its read, and one more for
+  each of those days that it leaves out.
 - **What it asks again.** A symbol is asked when `-symbols` names it, when
   no read of it has kept candles, when its window now starts before its
   basis read's, or when it may be held after its basis read: a position of
@@ -1775,30 +1780,36 @@ does, and then:
 - **What it prints.** A line for each symbol asked: the days whose candles
   it kept, how many, and how many of them are new, changed or the same,
   left out, of a session still open, or provisional; a line for each way
-  its closes changed since its basis read (`CompareCloses`); or that
-  Schwab has no price history of it. Then each symbol not asked, with why,
-  and how many instruments of each kind Schwab has no price history of.
-  It names symbols, refs and days, never an account number. `-dry-run`
-  prints what it would ask, and why, and takes no lock, logs in to nothing
-  and asks nothing; `-json` prints the same as JSON, with what the store
-  made of each answer.
+  its closes changed since its basis read (`CompareCloses`); that Schwab
+  has no price history of it; or that its read failed, and why, with
+  Schwab's own words masked as free text and its correlation ID and
+  reference as sent, for you to quote to Schwab. Then each symbol not
+  asked, with why, and how many instruments of each kind Schwab has no
+  price history of. It names symbols, refs and days, never an account
+  number. `-dry-run` prints what it would ask, and why, and takes no lock,
+  logs in to nothing and asks nothing; `-json` prints the same as JSON,
+  with what the store made of each answer.
 - **Exit status.** A refusal of a symbol, or an empty answer, is no
-  failure. A login that fails stops the run, saying what to do, and so
-  does Schwab's 401 with a login that works, which is its answer to an app
+  failure. Two failures stop the run, saying what to do. A login that
+  fails records nothing, since no request reached Schwab's market data.
+  Schwab's 401 with a login that works, which is its answer to an app
   without the Market Data product (`add the Market Data Production product
-  to it on developer.schwab.com`); neither is recorded. Any other failure,
-  of the network, a 403 or a 5xx, or 429s that outlast the client's tries,
-  is recorded, and the run goes on and exits 1 at its end; the next run
-  asks for what it still needs.
+  to it on developer.schwab.com`), is recorded, `refused`, with its status
+  and correlation ID, and its line printed, before the run stops; it is no
+  refusal of the symbol, and the next run asks it again. Any other
+  failure, of the network, a 403 or a 5xx, or 429s that outlast the
+  client's tries, is recorded, and the run goes on and exits 1 at its end;
+  the next run asks for what it still needs.
 - **When.** In the morning, after 06:00 New York time: a candle read on
   its session's evening is provisional until Schwab stamps it again
   overnight. [Scheduled snapshots](../cmd/schwabtx/schedule/README.md)
   proposes a run.
 
 On a store whose account holds AAPL, the fund SWPPX, an option, a bond and
-a stock known only by its CUSIP, and whose History buys XYZ, and buys and
-sells VBR, `schwabtx prices -symbols SPY,$SPX`, run on the morning after
-XYZ's split reached Schwab's prices, printed (from `TestPrices`):
+a stock known only by its CUSIP, and whose History buys XYZ, buys and sells
+VBR, and moves in shares of a security named by 8 digits,
+`schwabtx prices -symbols SPY,$SPX`, run on the morning after XYZ's split
+reached Schwab's prices, printed (from `TestPrices`):
 
 ```
 $SPX   2026-08-24 to 2026-10-07: 32 kept, 32 new
@@ -2490,7 +2501,7 @@ CI's 4-CPU runners, under `-race`:
 | --- | --- | --- |
 | `internal/history` | 45 s of wall time | 35 to 43 s |
 | `internal/history`'s `Reader` tests (`reader_test.go`, and the `Reader`'s reads in `TestViewsHoldNoAccountNumber`) | within the package's 45 s | about 4.5 s more CPU time, 62 s against 58 s, a second of it making their store; the package took 26 to 31 s with them and 22 to 27 s without, back to back on a busy 4-vCPU machine |
-| `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices` so far) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine |
+| `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices` so far) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine; its two runs of an empty answer and a 404, and of a 403 and a cut connection, took it from 1.9 to 2.1 s to 2.4 to 2.7 s on a quiet one |
 | `internal/nytime`, `internal/nyse`, `internal/mask`, `internal/history/schwabfile` | 5 s together | 1.0 to 2.8 s each, 6.7 to 7.0 s together, run side by side |
 | the whole `go test -race ./...` | no more than 20 s longer than before | (`internal/schwab`, the longest, takes 93 to 113 s) |
 

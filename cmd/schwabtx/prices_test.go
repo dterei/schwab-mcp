@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -84,9 +85,12 @@ func dailyBars(t *testing.T, from nytime.Date, closeOf func(nytime.Date) float64
 // what may still be held, and says why it leaves out the rest; bars
 // replaced between runs give the split that Schwab applied. A 429 is tried
 // again; a 503 is recorded, and the run goes on, prints its JSON and exits
-// non-zero; Schwab's 401 stops the run with what to do about the Market
-// Data product, and records nothing. No output, an error that echoes a
-// flag's value included, holds the account's number.
+// non-zero; Schwab's 401 is recorded, refused, and stops the run with what
+// to do about the Market Data product, and the next run asks again. An
+// empty answer and a 404 let the run exit 0; a 403 from Schwab's network
+// and a cut connection are recorded and make it exit non-zero. No output,
+// an error that echoes a flag's value included, holds the account's
+// number.
 func TestPrices(t *testing.T) {
 	f, _ := setup(t)
 	f.SetNow(func() time.Time { return timeNow() })
@@ -109,20 +113,33 @@ func TestPrices(t *testing.T) {
 		}
 		return out
 	}
-	// reads returns how many reads of price history the store holds, read
-	// as another program would, which costs less than a command.
-	reads := func() int {
+	// recorded returns the symbol, outcome and status of each read of price
+	// history that the store holds from the nth on, read as another program
+	// would, which costs less than a command.
+	recorded := func(n int) []string {
 		t.Helper()
 		db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(store)+"?mode=ro")
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer db.Close()
-		var n int
-		if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM price_read").Scan(&n); err != nil {
+		rows, err := db.QueryContext(t.Context(), "SELECT symbol, outcome, ifnull(http_status, '') FROM price_read ORDER BY price_read_id LIMIT -1 OFFSET ?", n)
+		if err != nil {
 			t.Fatal(err)
 		}
-		return n
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var symbol, outcome, status string
+			if err := rows.Scan(&symbol, &outcome, &status); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, strings.TrimSpace(symbol+" "+outcome+" "+status))
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return out
 	}
 	flat := func(c float64) func(nytime.Date) float64 { return func(nytime.Date) float64 { return c } }
 	f.SetDailyBars("AAPL", dailyBars(t, "2026-08-24", flat(230))...)
@@ -248,20 +265,54 @@ func TestPrices(t *testing.T) {
 		t.Errorf("prices -json:\n%s", out)
 	}
 
-	// Schwab's 401 stops the run at once, and records nothing.
-	n, before := len(asked(0)), reads()
+	// Schwab's 401 stops the run at once, once it has recorded the read,
+	// refused.
+	n, before := len(asked(0)), len(recorded(0))
 	f.Override(schwabtest.PriceHistoryRoute, schwabtest.NotAuthorized)
 	if out, err = prices(); err == nil || !strings.Contains(err.Error(), "HTTP 401 from Schwab") ||
-		!strings.Contains(err.Error(), "add the Market Data Production product to it on developer.schwab.com") || out != "" {
+		!strings.Contains(err.Error(), "add the Market Data Production product to it on developer.schwab.com") ||
+		!strings.HasPrefix(out, "AAPL   failed (P13): HTTP 401 from Schwab") || strings.Count(out, "\n") != 1 {
 		t.Errorf("a run that Schwab answers 401: %v\n%s", err, out)
 	}
 	f.Override(schwabtest.PriceHistoryRoute, nil)
-	if got, after := asked(n), reads(); len(got) == 0 || slices.ContainsFunc(got, func(s string) bool { return s != "AAPL" }) || after != before {
-		t.Errorf("a run that Schwab answered 401 asked for %q, and the store went from %d reads to %d", got, before, after)
+	if got, reads := asked(n), recorded(before); len(got) == 0 || slices.ContainsFunc(got, func(s string) bool { return s != "AAPL" }) ||
+		!slices.Equal(reads, []string{"AAPL refused 401"}) {
+		t.Errorf("a run that Schwab answered 401 asked for %q, and recorded %q", got, reads)
+	}
+
+	// The next run asks AAPL again. A fund that Schwab answers empty, and a
+	// symbol that it answers 404, are no failure.
+	f.SetQuotes(`{"symbol":"SWVXX","assetMainType":"MUTUAL_FUND"}`)
+	f.SetPriceHistoryAnswer("MUTUAL_FUND", schwabtest.HistoryEmpty)
+	f.SetPriceHistoryAnswer(schwabtest.UnknownSymbol, schwabtest.HistoryNotFound)
+	if out, err := prices("-symbols", "SWVXX,VONE"); err != nil || !strings.HasPrefix(out, "AAPL   2026-08-24 to 2026-10-07: "+sessions+" kept, "+sessions+" the same\n"+
+		"SWVXX  Schwab served no price history (P15, empty): priced only where a snapshot stands\n"+
+		"VONE   no price history at Schwab (P16, HTTP 404): priced only where a snapshot stands\n") {
+		t.Errorf("a run that Schwab answers SWVXX empty and VONE 404: %v\n%s", err, out)
+	}
+
+	// A 403 from Schwab's network, whose reference -json shows whole, and a
+	// failure of the network are recorded, and fail the run.
+	before = len(recorded(0))
+	f.Override(schwabtest.PriceHistoryRoute, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("symbol") == "AAPL" {
+			schwabtest.AccessDenied(w, r)
+			return
+		}
+		schwabtest.Cut(w, r)
+	})
+	if out, err := prices("-json"); err == nil || !strings.Contains(err.Error(), "the price history of 2 symbols could not be read (AAPL, XYZ)") ||
+		!strings.Contains(out, `"error": "HTTP 403 from Schwab: an HTML page, Access Denied (reference #18.9efa3f17.1792539138.32dec4a)"`) ||
+		!strings.Contains(out, `"error": "GET /marketdata/v1/pricehistory after 4 tries: `) {
+		t.Errorf("a run that Schwab's network turns away, and whose connections are cut: %v\n%s", err, out)
+	}
+	f.Override(schwabtest.PriceHistoryRoute, nil)
+	if got := recorded(before); !slices.Equal(got, []string{"AAPL refused 403", "XYZ failed"}) {
+		t.Errorf("the run that Schwab's network turned away, and whose connections were cut, recorded %q", got)
 	}
 
 	for _, q := range f.queries(schwabtest.PriceHistoryRoute) {
-		if !slices.Contains([]string{"AAPL", "SWPPX", "VBR", "XYZ", "SPY", "$SPX"}, q.Get("symbol")) {
+		if !slices.Contains([]string{"AAPL", "SWPPX", "VBR", "XYZ", "SPY", "$SPX", "SWVXX", "VONE"}, q.Get("symbol")) {
 			t.Errorf("a request asked for %q", q.Get("symbol"))
 		}
 	}
@@ -273,6 +324,9 @@ func TestPrices(t *testing.T) {
 	if !strings.Contains(outputs[len(outputs)-3], `-symbols: "...398" is neither a ticker nor a $ index`) {
 		t.Errorf("prices -symbols with an account's number: %s", outputs[len(outputs)-3])
 	}
+	if o := outputs[len(outputs)-1]; !strings.Contains(o, `-from "...398" is not a date`) || strings.Contains(o, "6180-3398") {
+		t.Errorf("prices -from with an account's number: %s", o)
+	}
 	for _, o := range outputs {
 		if strings.Contains(o, number) {
 			t.Errorf("an output holds %s:\n%s", number, o)
@@ -282,10 +336,12 @@ func TestPrices(t *testing.T) {
 
 // A symbol's line says that Schwab has no price history of it, with the
 // status of its refusal or that its answer was empty; that its read
-// failed, with the error masked and what to do; or the days kept and how
-// they compare, with only the counts that are not 0, and a line for each
-// way its closes changed: a split as its ratio, a factor like a
-// dividend's, and a revision with a factor or of some days.
+// failed, and what to do, with Schwab's own words and the text around
+// them masked, its correlation ID and its reference as sent, and any other
+// error masked whole; or the days kept and how they compare, with only the
+// counts that are not 0, and a line for each way its closes changed: a
+// split as its ratio, a factor like a dividend's, and a revision with a
+// factor or of some days.
 func TestWritePriceResult(t *testing.T) {
 	ny := nytime.NewYork()
 	want := history.PriceWant{Symbol: "XYZ", First: "2026-01-02", Basis: "P1", BasisAt: time.Date(2026, 11, 6, 18, 0, 0, 0, ny)}
@@ -307,9 +363,25 @@ func TestWritePriceResult(t *testing.T) {
 		},
 		{
 			"rate limited",
-			priceResult{err: fmt.Errorf("GET: %w", &schwab.Error{Status: 429, Tries: 4, Message: "too many 61803398"}), rec: history.PricesRecorded{Ref: "P2"}},
-			"XYZ  failed (P2): GET: HTTP 429 from Schwab after 4 tries: too many ...398; Schwab is limiting requests from your app key, " +
-				"counting every program that uses it; wait a minute and try again\n",
+			priceResult{err: fmt.Errorf("GET 61803398: %w", &schwab.Error{
+				Status: 429, Tries: 4, Message: "too many 61803398", CorrelID: "00000000-0000-4000-8000-000000000003",
+			}), rec: history.PricesRecorded{Ref: "P2"}},
+			"XYZ  failed (P2): GET ...398: HTTP 429 from Schwab after 4 tries: too many ...398 (correlation ID 00000000-0000-4000-8000-000000000003); " +
+				"Schwab is limiting requests from your app key, counting every program that uses it; wait a minute and try again\n",
+		},
+		{
+			"turned away by Schwab's network",
+			priceResult{err: &schwab.Error{
+				Status: 403, Reference: "18.9efa3f17.1792539138.32dec4a", Body: "<html><head><title>Access Denied to 61803398</title></head></html>",
+			}, rec: history.PricesRecorded{Ref: "P2"}},
+			"XYZ  failed (P2): HTTP 403 from Schwab: an HTML page, Access Denied to ...398 (reference #18.9efa3f17.1792539138.32dec4a); " +
+				"Schwab's network turned the request away; that usually passes within hours, and if it does not, write to " +
+				"traderapi@schwab.com with the reference\n",
+		},
+		{
+			"failed",
+			priceResult{err: errors.New("GET /marketdata/v1/pricehistory?endDate=1791504000000: EOF"), rec: history.PricesRecorded{Ref: "P2"}},
+			"XYZ  failed (P2): GET /marketdata/v1/pricehistory?endDate=...000: EOF\n",
 		},
 		{
 			"counts",
@@ -347,33 +419,35 @@ func TestWritePriceResult(t *testing.T) {
 	}
 }
 
-// A request that failed stops the run when the run was cancelled, when the
-// login failed, saying what to do, and on Schwab's own 401, which names
-// the Market Data product; any other failure, a 401 that a failed login
-// wraps aside, lets the run go on.
+// A request that failed stops the run when the run was cancelled and when
+// the login failed, saying what to do, with nothing to record; and on
+// Schwab's own 401, which names the Market Data product, once the run has
+// recorded it. Any other failure, a 401 that a failed login wraps aside,
+// lets the run go on.
 func TestStopPrices(t *testing.T) {
 	unauthorized := &schwab.Error{Status: 401, Message: "Client not authorized"}
 	for _, tc := range []struct {
-		name string
-		err  error
-		want string
+		name   string
+		err    error
+		want   string
+		record bool
 	}{
-		{"Schwab's 401", fmt.Errorf("GET /marketdata/v1/pricehistory: %w", unauthorized), "add the Market Data Production product"},
-		{"a lapsed login", fmt.Errorf("%w, after the request got: %w", schwab.ErrLoginExpired, unauthorized), "run `schwabtx login` again"},
-		{"no login", schwab.ErrNotLoggedIn, "run `schwabtx login` first"},
-		{"a 503", &schwab.Error{Status: 503}, ""},
-		{"a 400", &schwab.Error{Status: 400}, ""},
+		{"Schwab's 401", fmt.Errorf("GET /marketdata/v1/pricehistory: %w", unauthorized), "add the Market Data Production product", true},
+		{"a lapsed login", fmt.Errorf("%w, after the request got: %w", schwab.ErrLoginExpired, unauthorized), "run `schwabtx login` again", false},
+		{"no login", schwab.ErrNotLoggedIn, "run `schwabtx login` first", false},
+		{"a 503", &schwab.Error{Status: 503}, "", false},
+		{"a 400", &schwab.Error{Status: 400}, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := stopPrices(t.Context(), tc.err)
-			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
-				t.Errorf("stopPrices: %v, want %q", err, tc.want)
+			record, err := stopPrices(t.Context(), tc.err)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) || record != tc.record {
+				t.Errorf("stopPrices: %v, recorded %v; want %q, recorded %v", err, record, tc.want, tc.record)
 			}
 		})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := stopPrices(ctx, &schwab.Error{Status: 503}); !errors.Is(err, context.Canceled) {
-		t.Errorf("stopPrices of a cancelled run: %v", err)
+	if record, err := stopPrices(ctx, fmt.Errorf("GET /marketdata/v1/pricehistory: %w", unauthorized)); !errors.Is(err, context.Canceled) || record {
+		t.Errorf("stopPrices of a cancelled run: %v, recorded %v", err, record)
 	}
 }

@@ -91,7 +91,11 @@ func recordPrices(t *testing.T, s *Store, r PriceHistoryRead) PricesRecorded {
 // same again is the same. A refused read and a failed one are recorded
 // with their status and their error masked, and keep nothing; a read of
 // what is no ticker, of another frequency, of days outside its window or
-// without its answer is refused, and nothing is recorded.
+// without its answer is refused, and nothing is recorded. A later read of
+// fewer days is the basis alone: the view holds only its days, and it
+// records absent only days inside them. An index's candle of volume 0,
+// stamped again overnight and the same in every figure, is kept beside the
+// evening's, and the view takes its new stamp.
 func TestRecordPriceHistory(t *testing.T) {
 	t.Parallel()
 	s := newStore(t, Options{})
@@ -224,6 +228,76 @@ func TestRecordPriceHistory(t *testing.T) {
 	index.Query.Symbol, index.Answer = "$SPX", nil
 	index.Err = &schwab.Error{Status: 404}
 	check("an index", recordPrices(t, s, index), PricesRecorded{Ref: "P10"})
+
+	// A later read of fewer days, after a 2-for-1 split, is the basis
+	// alone: the view holds its days, at its halved closes, and none before
+	// them, which it did not ask for and so does not leave out; a read of
+	// those days without Thursday leaves out Thursday alone.
+	const wed = nytime.Date("2026-11-04")
+	check("a read of the week", recordPrices(t, s, priceRead(t, "NRW", mon, fri, at(9, 12), candlesJSON("NRW", week(10, 12, 14, 16, 18)...))),
+		PricesRecorded{Ref: "P11", New: 5, First: mon, Last: fri})
+	halved := week(10, 12, 7, 8, 18)[2:]
+	check("a read from Wednesday after a split", recordPrices(t, s, priceRead(t, "NRW", wed, fri, at(10, 12), candlesJSON("NRW", halved...))),
+		PricesRecorded{
+			Ref: "P12", Same: 1, Changed: 2, First: wed, Last: fri,
+			Adjustments: []PriceAdjustment{{Kind: "split", Before: fri, Factor: 0.5, P: 2, Q: 1, Days: 2}},
+		})
+	view := func() string {
+		return fmt.Sprint(storeRows(t, s, "SELECT day, close, basis_read FROM prices WHERE symbol = 'NRW' ORDER BY day"))
+	}
+	if got := view(); got != "[[2026-11-04 7 P12] [2026-11-05 8 P12] [2026-11-06 18 P12]]" {
+		t.Errorf("the prices after a read from Wednesday are %s", got)
+	}
+	check("a read from Wednesday without Thursday", recordPrices(t, s, priceRead(t, "NRW", wed, fri, at(11, 12), candlesJSON("NRW", halved[0], halved[2]))),
+		PricesRecorded{Ref: "P13", Same: 2, Absent: 1, First: wed, Last: fri})
+	if got := view(); got != "[[2026-11-04 7 P13] [2026-11-06 18 P13]]" {
+		t.Errorf("the prices after a read without Thursday are %s", got)
+	}
+	if got := storeRows(t, s, "SELECT day, read_id FROM price_absent WHERE symbol = 'NRW'"); fmt.Sprint(got) != "[[2026-11-05 13]]" {
+		t.Errorf("the absences of the reads from Wednesday are %v", got)
+	}
+
+	// An index's candle, of volume 0, stamped again overnight and changed
+	// in nothing else, is kept beside the evening's, and settled: the view
+	// takes its stamp.
+	check("an index in the evening", recordPrices(t, s, priceRead(t, "$SPX", fri, fri, at(6, 18),
+		candlesJSON("$SPX", candle{day: fri, close: 6000, stamp: midnight(fri).UnixMilli()}))),
+		PricesRecorded{Ref: "P14", New: 1, Provisional: 1, First: fri, Last: fri})
+	check("an index the next morning", recordPrices(t, s, priceRead(t, "$SPX", fri, fri, at(7, 10), candlesJSON("$SPX", candle{day: fri, close: 6000}))),
+		PricesRecorded{Ref: "P15", Changed: 1, First: fri, Last: fri})
+	if got := storeRows(t, s, "SELECT stamp_ms, volume FROM prices WHERE symbol = '$SPX'"); fmt.Sprint(got) != fmt.Sprintf("[[%d 0]]", chicago(fri)) {
+		t.Errorf("the index's price is %v, want its stamp %d", got, chicago(fri))
+	}
+}
+
+// A candle may yet change when it is stamped at midnight in New York,
+// whenever it was read, and when it was read before 06:00 in New York on
+// the calendar day after its session, a Saturday for a Friday's, though it
+// is stamped at midnight in Chicago: Schwab has been seen to stamp it again
+// by 05:57, and not just when. From 06:00 that day it is settled.
+func TestPriceBarProvisional(t *testing.T) {
+	t.Parallel()
+	ny := nytime.NewYork()
+	at := func(day, hour, minute int) time.Time {
+		return time.Date(2026, time.November, day, hour, minute, 0, 0, ny)
+	}
+	const thu, fri = nytime.Date("2026-11-05"), nytime.Date("2026-11-06")
+	for _, tc := range []struct {
+		name     string
+		bar      PriceBar
+		answered time.Time
+		want     bool
+	}{
+		{"stamped at midnight in New York, read a week later", PriceBar{Day: thu, Stamp: midnight(thu).UnixMilli()}, at(12, 10, 0), true},
+		{"stamped in Chicago, read at 05:58 the next day", PriceBar{Day: thu, Stamp: chicago(thu)}, at(6, 5, 58), true},
+		{"stamped in Chicago, read at 06:00 the next day", PriceBar{Day: thu, Stamp: chicago(thu)}, at(6, 6, 0), false},
+		{"a Friday's, read at 05:59 on Saturday", PriceBar{Day: fri, Stamp: chicago(fri)}, at(7, 5, 59), true},
+		{"a Friday's, read at 06:00 on Saturday", PriceBar{Day: fri, Stamp: chicago(fri)}, at(7, 6, 0), false},
+	} {
+		if got := tc.bar.Provisional(tc.answered); got != tc.want {
+			t.Errorf("%s: provisional %v, want %v", tc.name, got, tc.want)
+		}
+	}
 }
 
 // An answer gives the store its candles of the days asked for, in order of

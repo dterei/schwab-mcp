@@ -32,11 +32,11 @@ const syncLockWait = 2 * time.Minute
 // to ask to its end, so that no other run asks at the same time; it reads
 // what to ask in one read, then for each symbol makes one request, with no
 // transaction of the store open, and records what came of it in a write of
-// its own. A login that fails, or Schwab's 401 to an app without its
-// Market Data product, stops the run; Schwab's refusal of a symbol is no
-// failure; any other failure is recorded, the run goes on, and it returns
-// an error at its end. A dry run takes no lock, logs in to nothing and
-// asks nothing.
+// its own. A login that fails stops the run, and so does Schwab's 401 to an
+// app without its Market Data product, once it is recorded; Schwab's
+// refusal of a symbol is no failure; any other failure is recorded, the run
+// goes on, and it returns an error at its end. A dry run takes no lock,
+// logs in to nothing and asks nothing.
 func runPrices(ctx context.Context, args []string, stdout, stderr io.Writer) (err error) {
 	fl := flag.NewFlagSet("schwabtx prices", flag.ContinueOnError)
 	fl.SetOutput(stderr)
@@ -138,15 +138,17 @@ func runPrices(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 	var failed []string
 	for _, want := range wants.Asked {
 		r, err := askPrices(ctx, c, s, want)
+		if r.rec.Ref != "" {
+			results = append(results, r)
+			if !*asJSON {
+				writePriceResult(stdout, r, width)
+			}
+		}
 		if err != nil {
 			if *asJSON {
 				_ = writePricesJSON(stdout, wants, results, today, false)
 			}
 			return err
-		}
-		results = append(results, r)
-		if !*asJSON {
-			writePriceResult(stdout, r, width)
 		}
 		if r.err != nil && !r.refused() {
 			failed = append(failed, want.Symbol)
@@ -196,8 +198,11 @@ func (r priceResult) refused() bool {
 
 // askPrices asks for want's daily candles, from the start of its first day
 // in New York to now, and records what came of it in a write of its own,
-// whatever it was. It returns an error, and records nothing, when the run
-// must stop (stopPrices), or when the store refused the record.
+// whatever it was, and returns it. When the run must stop (stopPrices), it
+// returns the error that stops it: having recorded nothing when the run
+// was cancelled or the login failed, since no answer of Schwab's came; and
+// having recorded Schwab's own 401, which it returns beside the error. It
+// returns an error too when the store refused the record.
 func askPrices(ctx context.Context, c *client, s *history.Store, want history.PriceWant) (priceResult, error) {
 	start, err := time.ParseInLocation(time.DateOnly, string(want.First), nytime.NewYork())
 	if err != nil {
@@ -207,8 +212,10 @@ func askPrices(ctx context.Context, c *client, s *history.Store, want history.Pr
 	q := schwab.PriceHistoryQuery{Symbol: want.Symbol, Frequency: schwab.DailyBars, Start: start, End: sent}
 	answer, err := c.api.PriceHistory(ctx, q)
 	r := priceResult{want: want, last: nytime.DateOf(sent), answered: timeNow(), empty: answer.Empty, err: err}
+	var stop error
 	if err != nil {
-		if stop := stopPrices(ctx, err); stop != nil {
+		var record bool
+		if record, stop = stopPrices(ctx, err); stop != nil && !record {
 			return priceResult{}, stop
 		}
 	}
@@ -220,36 +227,53 @@ func askPrices(ctx context.Context, c *client, s *history.Store, want history.Pr
 		read.Answer = &answer
 	}
 	if r.rec, err = s.RecordPriceHistory(ctx, read); err != nil {
-		return priceResult{}, err
+		return priceResult{}, errors.Join(stop, err)
 	}
-	return r, nil
+	return r, stop
 }
 
-// stopPrices returns the error that stops a run of prices after a request
-// failed with err, or nil when the run records the failure and goes on.
-// The run stops when it was cancelled; when the login failed, saying what
-// to do; and on Schwab's own 401, which it sends to an app without its
-// Market Data product, since the login works.
-func stopPrices(ctx context.Context, err error) error {
+// stopPrices returns whether a run of prices records a request that failed
+// with err before it stops, and the error that stops it, or nil when the
+// run records the failure and goes on. The run stops when it was
+// cancelled, and when the login failed, saying what to do, with nothing to
+// record; and on Schwab's own 401, which it sends to an app without its
+// Market Data product, since the login works, and which the run records,
+// as it does any answer of Schwab's.
+func stopPrices(ctx context.Context, err error) (record bool, stop error) {
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 	switch lookup.Classify(err) {
 	case lookup.NotLoggedIn, lookup.LoginExpired, lookup.AppRejected, lookup.TokenRefused:
-		return hint(err)
+		return false, hint(err)
 	}
 	for e := err; e != nil; e = errors.Unwrap(e) {
 		// Not errors.As, which would look into an error that wraps several,
 		// such as a failed refresh beside the 401 it was for.
 		if se, ok := e.(*schwab.Error); ok { //nolint:errorlint // single wraps only, on purpose
 			if se.Status == http.StatusUnauthorized {
-				return fmt.Errorf("%w; Schwab refuses market data to this app: add the Market Data Production product to it "+
+				return true, fmt.Errorf("%w; Schwab refuses market data to this app: add the Market Data Production product to it "+
 					"on developer.schwab.com, and once Schwab has approved it, run `schwabtx login` again", err)
 			}
 			break
 		}
 	}
-	return nil
+	return false, nil
+}
+
+// failureText returns what a run of prices shows of err, why a request
+// failed: its text, masked as free text (mask.Text), but for the text of a
+// *schwab.Error in it, of which only Schwab's own words are masked, its
+// status, tries, correlation ID and reference shown as sent, so that the
+// user can quote them to Schwab (schwab.Error.Compose).
+func failureText(err error) string {
+	text := err.Error()
+	if e, ok := errors.AsType[*schwab.Error](err); ok {
+		if before, after, found := strings.Cut(text, e.Error()); found {
+			return mask.Text(before) + e.Compose(mask.Text) + mask.Text(after)
+		}
+	}
+	return mask.Text(text)
 }
 
 // writePriceResult prints, on a line of its own, what came of asking for a
@@ -264,7 +288,11 @@ func writePriceResult(w io.Writer, r priceResult, width int) {
 	case r.refused():
 		line += fmt.Sprintf("no price history at Schwab (%s, HTTP %d): priced only where a snapshot stands", rec.Ref, e.Status)
 	case r.err != nil:
-		line += fmt.Sprintf("failed (%s): %s", rec.Ref, plainCell(mask.Text(hint(r.err).Error())))
+		text := failureText(r.err)
+		if h, ok := errors.AsType[*hinted](hint(r.err)); ok {
+			text += "; " + h.hint
+		}
+		line += fmt.Sprintf("failed (%s): %s", rec.Ref, plainCell(text))
 	case rec.First == "":
 		empty := ""
 		if r.empty {
@@ -355,8 +383,8 @@ func writeNotAsked(w io.Writer, wants history.PriceWants, width int) {
 // writePricesJSON prints what a run asked, why, and what the store made of
 // each answer, or with dryRun what it would ask; what it does not ask, and
 // why; and how many instruments of each kind that Schwab serves no price
-// history of the store names. A symbol asked before a run stopped has no
-// read.
+// history of the store names. Of a run that stopped, a symbol of which it
+// recorded no read has none.
 func writePricesJSON(w io.Writer, wants history.PriceWants, results []priceResult, today nytime.Date, dryRun bool) error {
 	type adjustmentJSON struct {
 		Kind   string  `json:"kind"`
@@ -417,7 +445,7 @@ func writePricesJSON(w io.Writer, wants history.PriceWants, results []priceResul
 			}
 			if r.err != nil {
 				// As the store records it: refused for a 4xx, else failed.
-				j.Outcome, j.Error = "failed", mask.Text(r.err.Error())
+				j.Outcome, j.Error = "failed", failureText(r.err)
 				if e, ok := errors.AsType[*schwab.Error](r.err); ok {
 					j.HTTPStatus = e.Status
 					if e.Status >= 400 && e.Status < 500 {
