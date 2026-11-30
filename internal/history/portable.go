@@ -90,7 +90,7 @@ type portableCash struct {
 func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool) (*portable, error) {
 	w := reader(r)
 	p := &portable{
-		legs: map[portableKey][]LegRow{}, securities: map[string]portableSecurity{}, cash: map[int64][]portableCash{},
+		legs: map[portableKey][]LegRow{}, cash: map[int64][]portableCash{},
 		given: account,
 	}
 	where, args := exportFilter(exportTable{day: "day", counted: true}, o, account)
@@ -160,22 +160,8 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 	}
 	// Every security of the store is read, so that a security's name is
 	// the same in every export, whatever it exports.
-	if err := queryEach(w, func(rows *sql.Rows) error {
-		var s portableSecurity
-		var asset, typ, symbol, cusip, description, putCall, expiration, underlying sql.NullString
-		var strike, multiplier sql.NullFloat64
-		if err := rows.Scan(&s.key, &asset, &typ, &symbol, &cusip, &description, &putCall, &strike, &expiration,
-			&multiplier, &underlying); err != nil {
-			return err
-		}
-		s.assetType, s.typ, s.symbol, s.cusip, s.description = asset.String, typ.String, symbol.String, cusip.String, description.String
-		s.putCall, s.strike, s.multiplier = putCall.String, nullFloat(strike), nullFloat(multiplier)
-		s.expiration, s.underlying = nytime.Date(expiration.String), underlying.String
-		p.securities[s.key] = s
-		return nil
-	}, `SELECT s.security_key, s.asset_type, s.type, s.symbol, s.cusip, s.description, s.put_call, s.strike,
-		s.expiration_day, s.multiplier, s.underlying_symbol
-		FROM securities s`); err != nil {
+	var err error
+	if p.securities, err = readSecurities(w); err != nil {
 		return nil, err
 	}
 
@@ -232,6 +218,29 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 		}
 	}
 	return p, nil
+}
+
+// readSecurities returns every security of the store, by key, as
+// instrumentOf reads them.
+func readSecurities(w *wtx) (map[string]portableSecurity, error) {
+	out := map[string]portableSecurity{}
+	err := queryEach(w, func(rows *sql.Rows) error {
+		var s portableSecurity
+		var asset, typ, symbol, cusip, description, putCall, expiration, underlying sql.NullString
+		var strike, multiplier sql.NullFloat64
+		if err := rows.Scan(&s.key, &asset, &typ, &symbol, &cusip, &description, &putCall, &strike, &expiration,
+			&multiplier, &underlying); err != nil {
+			return err
+		}
+		s.assetType, s.typ, s.symbol, s.cusip, s.description = asset.String, typ.String, symbol.String, cusip.String, description.String
+		s.putCall, s.strike, s.multiplier = putCall.String, nullFloat(strike), nullFloat(multiplier)
+		s.expiration, s.underlying = nytime.Date(expiration.String), underlying.String
+		out[s.key] = s
+		return nil
+	}, `SELECT s.security_key, s.asset_type, s.type, s.symbol, s.cusip, s.description, s.put_call, s.strike,
+		s.expiration_day, s.multiplier, s.underlying_symbol
+		FROM securities s`)
+	return out, err
 }
 
 // labelAccounts gives each account its label: Schwab and its masked
@@ -299,6 +308,26 @@ const (
 	kindBond                        // a bond, known by its CUSIP, priced in percent of its face
 	kindCUSIP                       // a stock or a fund known only by its CUSIP, as a delisted one
 )
+
+// name returns the kind as the store's outputs name it: stock, option,
+// future, future_option, bond, cusip or unknown.
+func (k instrumentKind) name() string {
+	switch k {
+	case kindStock:
+		return "stock"
+	case kindOption:
+		return "option"
+	case kindFuture:
+		return "future"
+	case kindFutureOption:
+		return "future_option"
+	case kindBond:
+		return "bond"
+	case kindCUSIP:
+		return "cusip"
+	}
+	return "unknown"
+}
 
 // An instrument is a security as a portable format names it.
 type instrument struct {

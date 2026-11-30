@@ -15,8 +15,11 @@ privacy, the views that later milestones read, and the tests' time. The
 commands' flags are in the [CLI's README](../cmd/schwabtx/README.md#the-store),
 and what schwab.com's exports hold is in [Schwab's exports](schwab-exports.md).
 
-None of the store's commands logs in or reaches the network; none reads
-`SCHWAB_APP_KEY` or the token file.
+None of the store's commands logs in or reaches the network but
+`schwabtx prices`, which asks Schwab for the daily prices of what your
+accounts hold and have held, and records them
+([Fetching prices](#fetching-prices)); no other reads `SCHWAB_APP_KEY` or
+the token file.
 
 Each command shown after a `$` is followed by what it printed, on the store
 of the [walk-through](#a-walk-through); the messages quoted without a
@@ -90,10 +93,11 @@ in `history.db-wal`, which the next process to open the store moves into
   backup nor the store.
 
 Beside them are the store's other files: `history.db.migrate.lock`, which a
-change of schema takes, `history.db.sync.lock`, which the sync will take,
-and `history.db.schema<N>.<time>.bak`, a backup made before a newer
-`schwabtx` changes the schema. Leave the lock files in place; they stay
-empty.
+change of schema takes, `history.db.sync.lock`, which `schwabtx prices`
+takes while it runs and the sync will take, so that only one of them asks
+Schwab at a time, and `history.db.schema<N>.<time>.bak`, a backup made
+before a newer `schwabtx` changes the schema. Leave the lock files in
+place; they stay empty.
 
 **An orphan journal.** If `history.db` is missing, or empty, but
 `history.db-wal` or `history.db-shm` is there, the store refuses to open
@@ -1714,6 +1718,99 @@ read, and what came of it, in one write.
 The views [`prices`](#prices-1) and [`price_reads`](#price_reads) show them,
 and `export` writes them as `prices` and `price-reads`.
 
+### Fetching prices
+
+`schwabtx prices` asks Schwab for the daily candles of what your accounts
+hold and have held, and records each answer. It is the one store command
+that logs in and reaches the network: it logs in as `schwabtx snapshot`
+does, and then:
+
+1. takes the sync's lock, `history.db.sync.lock`, as the sync will, so that
+   two runs never ask at once; while another process holds it, it waits up
+   to two minutes and then gives up (`another process kept the sync's lock
+   of the store at PATH for 2m0s; is a sync running?`);
+2. works out what to ask in one read of the store (`Store.PriceWants`);
+3. for each symbol makes one request, with no transaction of the store
+   open, and records what came of it, whatever it was, in a write of its
+   own (`Store.RecordPriceHistory`).
+
+- **What it asks for.** The tickers of the stocks, ETFs and funds that a
+  position of any snapshot, a security leg of a counted row, or one of a
+  file row that waits for you names, each by the id that the exports give
+  it, so that the keys that `edit K:… -same` joins are one ticker; and
+  those that `-symbols` names, as benchmarks (`-symbols SPY,$SPX`). Funds
+  are asked too, so that the store learns whether Schwab serves them.
+  Options, futures, bonds and securities known only by their CUSIP have no
+  price history at Schwab, and are counted and never asked for; nor is
+  anything but a ticker or a `$` index that masking leaves as it is.
+- **The window.** Each request asks for every day from the start, in New
+  York, of a symbol's first day to now. The first day is ten days before
+  the store's earliest needed day, the least of the first days that the
+  API, an `api_file` or a complete History file covers
+  ([Coverage](#coverage)), the first snapshot's market date and the first
+  counted row's day, and never before 2000-01-01, where the NYSE's
+  calendar starts; `-from` makes it earlier, and so does the first day of
+  an earlier read of the symbol that kept candles, so that a symbol's
+  window never shrinks and its basis read covers every day that an earlier
+  one did. A whole window each time, rather than the days since the last
+  read, shows a split that Schwab applied to past prices: a long history
+  is about a megabyte, and a refetch that changes nothing adds one row,
+  its read.
+- **What it asks again.** A symbol is asked when `-symbols` names it, when
+  no read of it has kept candles, when its window now starts before its
+  basis read's, or when it may be held after its basis read: a position of
+  it in an account's latest snapshot, a row of it dated after the basis
+  read's last day less ten days, a split or a share event among them, or
+  an account's counted rows of it that do not net to 0, or of a quantity
+  that the store could not read exactly. Any other symbol has every price
+  that a value can need, and is not asked (`not held since P12
+  (2024-03-01)`).
+- **Refusals.** A symbol whose latest read Schwab refused for the symbol,
+  with a 4xx other than 401, 403 and 429, which answer for the app, the
+  network and the rate of requests, or answered without a candle that the
+  store kept, is asked again only when `-symbols` names it, when an
+  account's latest snapshot taken since holds it, or when a row of it
+  dated after that read's last day less ten days comes (`refused at P40
+  (HTTP 400); asked again when a new row or snapshot names it`).
+- **What it prints.** A line for each symbol asked: the days whose candles
+  it kept, how many, and how many of them are new, changed or the same,
+  left out, of a session still open, or provisional; a line for each way
+  its closes changed since its basis read (`CompareCloses`); or that
+  Schwab has no price history of it. Then each symbol not asked, with why,
+  and how many instruments of each kind Schwab has no price history of.
+  It names symbols, refs and days, never an account number. `-dry-run`
+  prints what it would ask, and why, and takes no lock, logs in to nothing
+  and asks nothing; `-json` prints the same as JSON, with what the store
+  made of each answer.
+- **Exit status.** A refusal of a symbol, or an empty answer, is no
+  failure. A login that fails stops the run, saying what to do, and so
+  does Schwab's 401 with a login that works, which is its answer to an app
+  without the Market Data product (`add the Market Data Production product
+  to it on developer.schwab.com`); neither is recorded. Any other failure,
+  of the network, a 403 or a 5xx, or 429s that outlast the client's tries,
+  is recorded, and the run goes on and exits 1 at its end; the next run
+  asks for what it still needs.
+- **When.** In the morning, after 06:00 New York time: a candle read on
+  its session's evening is provisional until Schwab stamps it again
+  overnight. [Scheduled snapshots](../cmd/schwabtx/schedule/README.md)
+  proposes a run.
+
+On a store whose account holds AAPL, the fund SWPPX, an option, a bond and
+a stock known only by its CUSIP, and whose History buys XYZ, and buys and
+sells VBR, `schwabtx prices -symbols SPY,$SPX`, run on the morning after
+XYZ's split reached Schwab's prices, printed (from `TestPrices`):
+
+```
+$SPX   2026-08-24 to 2026-10-07: 32 kept, 32 new
+AAPL   2026-08-24 to 2026-10-07: 32 kept, 32 the same
+SPY    2026-08-24 to 2026-10-07: 32 kept, 32 new
+XYZ    2026-08-24 to 2026-10-07: 32 kept, 19 changed, 13 the same
+       closes before 2026-09-21 by 1/2, a 2-for-1 split Schwab applied between P6 (2026-10-09) and P10 (2026-10-10)
+SWPPX  not asked: refused at P2 (HTTP 400); asked again when a new row or snapshot names it
+VBR    not asked: not held since P3 (2026-10-08)
+not asked: 1 option, 1 bond, 1 security known only by its CUSIP, 1 security of another kind (no price history at Schwab)
+```
+
 ## Backup and restore
 
 `schwabtx store backup FILE` copies the store, as of its last commit, to a
@@ -1781,6 +1878,9 @@ masked:
   since a symbol may be a CUSIP of 9 digits that matching and grouping
   read. Schwab writes no account number there; one a file wrote there
   would show in full.
+- **`schwabtx prices`** sends Schwab only tickers and `$` indexes that
+  masking leaves as they are, never a CUSIP, an option's symbol or a file's
+  symbol of digits, and its output holds no account number.
 - **No view** reads an account number, raw JSON, a file's name or its bytes.
   Every view column is free text or an identifier ([The views](#the-views)
   says which). The tests hold every view to it: SQLite's authorizer shows
@@ -2390,7 +2490,7 @@ CI's 4-CPU runners, under `-race`:
 | --- | --- | --- |
 | `internal/history` | 45 s of wall time | 35 to 43 s |
 | `internal/history`'s `Reader` tests (`reader_test.go`, and the `Reader`'s reads in `TestViewsHoldNoAccountNumber`) | within the package's 45 s | about 4.5 s more CPU time, 62 s against 58 s, a second of it making their store; the package took 26 to 31 s with them and 22 to 27 s without, back to back on a busy 4-vCPU machine |
-| `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another | about 15 s, of the package's 43 to 49 s |
+| `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices` so far) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine |
 | `internal/nytime`, `internal/nyse`, `internal/mask`, `internal/history/schwabfile` | 5 s together | 1.0 to 2.8 s each, 6.7 to 7.0 s together, run side by side |
 | the whole `go test -race ./...` | no more than 20 s longer than before | (`internal/schwab`, the longest, takes 93 to 113 s) |
 

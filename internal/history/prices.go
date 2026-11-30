@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -584,4 +585,486 @@ func readPrice(f sql.NullFloat64) float64 {
 		return math.NaN()
 	}
 	return f.Float64
+}
+
+// neededSlack is how many days before the store's earliest needed day a
+// window starts, and how many days before the last day that a read asked
+// for a row may be dated and still be news to that read: a History row is
+// dated by when the event took effect, which can be days before it is
+// posted, and Schwab is thought to apply a split to past prices up to five
+// sessions after its shares are credited.
+const neededSlack = 10
+
+// A PriceWantsQuery is what a run of price history asks for besides what
+// the store's rows and positions name.
+type PriceWantsQuery struct {
+	// Symbols are asked whatever the store holds of them, as a benchmark
+	// is: each a ticker or a $ index that IsPriceSymbol takes.
+	Symbols []string
+	// From, unless "", starts every window on that day at the latest. It
+	// is nyse.First or later.
+	From nytime.Date
+}
+
+// PriceWants is what a run of price history asks Schwab for, and what it
+// does not, with why (docs/store.md "Fetching prices").
+type PriceWants struct {
+	// Asked are the symbols to ask, in order, each with the first day of
+	// its window and why it is asked.
+	Asked []PriceWant
+	// NotAsked are the tickers that the store's rows or positions name, or
+	// that it has read before, that are not asked, in order, each with
+	// why.
+	NotAsked []PriceWant
+	// Unpriced are the other instruments that the store's rows and
+	// positions name, by kind, in the order of option, future,
+	// future_option, bond, cusip and unknown: Schwab serves no price
+	// history of them, and none is asked.
+	Unpriced []UnpricedKind
+}
+
+// A PriceWant is a symbol that a run of price history asks, or does not
+// ask, with why.
+type PriceWant struct {
+	Symbol string
+	// First is the first day of its window, a New York date; "" for a
+	// symbol not asked.
+	First nytime.Date
+	// Why says why it is asked, or why not.
+	Why string
+	// Basis is the ref of its basis read, its latest answered read that
+	// kept candles, and BasisAt when Schwab answered it: the read that a
+	// new read's Adjustments compare it with. Both are zero when it has
+	// none.
+	Basis   string
+	BasisAt time.Time
+}
+
+// An UnpricedKind is a kind of instrument that Schwab serves no price
+// history of, and how many of them the store's rows and positions name.
+type UnpricedKind struct {
+	// Kind is option, future, future_option, bond, cusip (a stock or a
+	// fund known only by its CUSIP) or unknown.
+	Kind  string
+	Count int
+}
+
+// PriceWants returns, as of one read of the store, the symbols whose daily
+// candles a run of price history asks Schwab for, each with its window,
+// and those it does not ask, with why. The symbols are q.Symbols and the
+// tickers of the stocks, funds and ETFs that a position of any snapshot, a
+// security leg of a counted row or one of a file row that waits for you
+// names, each by the id that the exports give it; options, futures, bonds
+// and securities known only by their CUSIP are counted, and never asked.
+//
+// A window starts on the store's earliest needed day, the least of its
+// carriers' first days, its first snapshot's market date and its first
+// counted row's day, less 10 days and not before nyse.First; or on q.From,
+// or on the first day of the symbol's earliest answered read that kept
+// candles, when either is earlier, so that a symbol's window never
+// shrinks. It ends when the run asks.
+//
+// A symbol is asked when q.Symbols names it, when no read of it has kept
+// candles, when its window starts before its basis read's, or when it may
+// be held after its basis read: a position of it in an account's latest
+// snapshot, a row of it dated after the basis read's last day less 10
+// days, among them a split or a share event, or an account's counted rows
+// of it that do not net to 0. A symbol whose latest read Schwab refused
+// for the symbol, with a 4xx other than 401, 403 and 429, or answered
+// without a candle that was kept, is asked again only when q.Symbols names
+// it, a position of it is in an account's latest snapshot taken since that
+// read, or a row of it is dated after that read's last day less 10 days.
+func (s *Store) PriceWants(ctx context.Context, q PriceWantsQuery) (PriceWants, error) {
+	if err := q.check(); err != nil {
+		return PriceWants{}, fmt.Errorf("reading what to ask of price history: %w", err)
+	}
+	var f priceFacts
+	err := s.withRead(ctx, func(r *rtx) error {
+		var err error
+		f, err = readPriceFacts(r)
+		return err
+	})
+	if err != nil {
+		return PriceWants{}, err
+	}
+	return wantPrices(f, q), nil
+}
+
+// check refuses a query with a symbol that is neither a ticker nor a $
+// index, or whose From is not a day of nyse.First or later.
+func (q PriceWantsQuery) check() error {
+	for _, s := range q.Symbols {
+		if !IsPriceSymbol(s) {
+			return fmt.Errorf("%q is neither a ticker nor a $ index", mask.Text(s))
+		}
+	}
+	if q.From != "" {
+		if _, err := time.Parse(time.DateOnly, string(q.From)); err != nil || q.From < nyse.First {
+			return fmt.Errorf("the first day, %q, is not a day of %s or later", mask.Text(string(q.From)), nyse.First)
+		}
+	}
+	return nil
+}
+
+// priceFacts are what PriceWants reads of the store.
+type priceFacts struct {
+	// needed is the store's earliest needed day; "" when it holds no
+	// carrier's coverage, no attributed snapshot and no counted row.
+	needed nytime.Date
+	// held are the tickers that its positions and rows name, by ticker,
+	// each with what says whether it may be held.
+	held map[string]*heldTicker
+	// unpriced are the ids of the other instruments that they name, by
+	// kind.
+	unpriced map[instrumentKind]map[string]bool
+	// reads are the reads of price history, by symbol.
+	reads map[string]*symbolReads
+}
+
+// A heldTicker is what the store says of whether a ticker may be held.
+type heldTicker struct {
+	// snapshot is the ref of the latest of the accounts' latest snapshots
+	// that holds it, and snapshotAt when it was fetched, as the store
+	// writes an instant; both "" when none holds it.
+	snapshot, snapshotAt string
+	// lastRow is the latest day of a counted row, or a file row that waits
+	// for you, that moves it, and lastEvent the latest of those that are a
+	// split or a share event; "" for none.
+	lastRow, lastEvent nytime.Date
+	// net is the shares, in millionths, that each account's counted rows
+	// of it move in all, and inexact the accounts with a counted row of it
+	// whose quantity the store could not read exactly.
+	net     map[int64]int64
+	inexact map[int64]bool
+}
+
+// symbolReads are a symbol's reads of price history.
+type symbolReads struct {
+	// basis is its latest answered read that kept candles, and latest its
+	// latest read, each by when Schwab answered it and then by its number;
+	// nil for none.
+	basis, latest *priceReadRow
+	// earliest is the first day of the earliest-starting of its answered
+	// reads that kept candles; "" for none.
+	earliest nytime.Date
+}
+
+// A priceReadRow is a read of price history as PriceWants reads it.
+type priceReadRow struct {
+	ref         string
+	first, last nytime.Date
+	// answeredAt is when Schwab answered, as the store writes an instant.
+	answeredAt string
+	outcome    string
+	// status is Schwab's HTTP status, 0 for none.
+	status  int64
+	candles int
+}
+
+// shareEvents are the actions of History rows that are a split or a share
+// event, in lower case: each changes the shares of a holding, or makes new
+// ones, and Schwab may adjust past prices for it.
+var shareEvents = []string{"stock split", "reverse split", "stock div dist", "spin-off"}
+
+// readPriceFacts reads what PriceWants decides from.
+func readPriceFacts(r *rtx) (priceFacts, error) {
+	w := reader(r)
+	f := priceFacts{held: map[string]*heldTicker{}, unpriced: map[instrumentKind]map[string]bool{}, reads: map[string]*symbolReads{}}
+	var needed sql.NullString
+	if err := r.queryRow(`SELECT min(day) FROM (
+		SELECT min(from_date) AS day FROM coverage WHERE source IN ('api', 'api_file', 'file')
+		UNION ALL SELECT min(market_date) FROM snapshot_fields WHERE account_id IS NOT NULL
+		UNION ALL SELECT min(day) FROM entry WHERE counted = 1)`).Scan(&needed); err != nil {
+		return f, err
+	}
+	f.needed = nytime.Date(needed.String)
+	securities, err := readSecurities(w)
+	if err != nil {
+		return f, err
+	}
+	p := &portable{securities: securities}
+	// ticker returns what says whether the ticker that key, or failing
+	// that symbol, names may be held; or nil when it names no ticker, and
+	// then it counts the instrument among those that are not priced. Every
+	// ticker passes IsPriceSymbol, which guards what may be sent.
+	ticker := func(key, symbol sql.NullString) *heldTicker {
+		in, ok := p.instrumentOf(key.String, symbol.String)
+		if !ok {
+			return nil
+		}
+		id := in.id()
+		if in.kind != kindStock || !IsPriceSymbol(id) {
+			kind := in.kind
+			if kind == kindStock {
+				kind = kindUnknown
+			}
+			if f.unpriced[kind] == nil {
+				f.unpriced[kind] = map[string]bool{}
+			}
+			f.unpriced[kind][id] = true
+			return nil
+		}
+		h := f.held[id]
+		if h == nil {
+			h = &heldTicker{net: map[int64]int64{}, inexact: map[int64]bool{}}
+			f.held[id] = h
+		}
+		return h
+	}
+	// Every position of every snapshot names what it holds.
+	if err := queryEach(w, func(rows *sql.Rows) error {
+		var key, symbol sql.NullString
+		if err := rows.Scan(&key, &symbol); err != nil {
+			return err
+		}
+		ticker(key, symbol)
+		return nil
+	}, `SELECT DISTINCT k.canonical_key, p.symbol FROM snapshot_position p LEFT JOIN security k ON k.security_id = p.security_id`); err != nil {
+		return f, err
+	}
+	// What each account's latest snapshot holds: a position of a quantity
+	// other than 0, or of one that Schwab did not send.
+	if err := queryEach(w, func(rows *sql.Rows) error {
+		var id int64
+		var at string
+		var key, symbol sql.NullString
+		if err := rows.Scan(&id, &at, &key, &symbol); err != nil {
+			return err
+		}
+		if h := ticker(key, symbol); h != nil && at > h.snapshotAt {
+			h.snapshot, h.snapshotAt = fmt.Sprintf("S%d", id), at
+		}
+		return nil
+	}, `WITH latest AS (
+		  SELECT snapshot_id, fetched_at
+		  FROM (SELECT f.snapshot_id, f.fetched_at,
+		               row_number() OVER (PARTITION BY f.account_id ORDER BY f.fetched_at DESC, f.snapshot_id DESC) AS n
+		        FROM snapshot_fields f WHERE f.account_id IS NOT NULL)
+		  WHERE n = 1)
+		SELECT l.snapshot_id, l.fetched_at, k.canonical_key, p.symbol
+		FROM latest l JOIN snapshot_position p ON p.snapshot_id = l.snapshot_id
+		LEFT JOIN security k ON k.security_id = p.security_id
+		WHERE NOT (p.long_micros IS 0 AND p.short_micros IS 0)`); err != nil {
+		return f, err
+	}
+	// The security legs of counted rows and of file rows that wait for
+	// you, and the file rows among them whose quantity the store could not
+	// read exactly, which have no security leg.
+	if err := queryEach(w, func(rows *sql.Rows) error {
+		var account int64
+		var day, key, symbol, kind sql.NullString
+		var quantity sql.NullInt64
+		var counted, file, probe bool
+		if err := rows.Scan(&account, &day, &key, &symbol, &quantity, &counted, &kind, &file, &probe); err != nil {
+			return err
+		}
+		h := ticker(key, symbol)
+		if h == nil {
+			return nil
+		}
+		d := nytime.Date(day.String)
+		h.lastRow = max(h.lastRow, d)
+		if probe || file && slices.Contains(shareEvents, strings.ToLower(kind.String)) {
+			h.lastEvent = max(h.lastEvent, d)
+		}
+		if counted {
+			h.net[account] += quantity.Int64
+			if !quantity.Valid {
+				h.inexact[account] = true
+			}
+		}
+		return nil
+	}, `SELECT l.account_id, l.day, l.security_key, l.symbol, l.quantity_micros, l.counted, e.kind, e.csv_txn_id IS NOT NULL,
+		       EXISTS (SELECT 1 FROM flag f WHERE f.entry_id = e.entry_id AND f.code = 'awaits_probe')
+		FROM legs l JOIN entry e ON e.account_id = l.account_id AND e.ref = l.ref
+		WHERE l.asset_type IS NOT 'CURRENCY'
+		  AND (l.counted = 1 OR e.csv_txn_id IS NOT NULL AND e.counted_why IN ('held_out', 'uncertain'))
+		UNION ALL
+		SELECT e.account_id, e.day, k.canonical_key, e.symbol, NULL, e.counted, e.kind, 1, 0
+		FROM entry e LEFT JOIN security k ON k.security_id = e.security_id
+		WHERE e.csv_txn_id IS NOT NULL AND e.quantity_micros IS NULL AND (e.counted = 1 OR e.counted_why IN ('held_out', 'uncertain'))
+		  AND EXISTS (SELECT 1 FROM flag f WHERE f.entry_id = e.entry_id AND f.code = 'inexact' AND instr(f.detail, 'Quantity ') > 0)`); err != nil {
+		return f, err
+	}
+	// The reads of price history, each symbol's in order.
+	err = queryEach(w, func(rows *sql.Rows) error {
+		var x priceReadRow
+		var id int64
+		var symbol string
+		var status sql.NullInt64
+		if err := rows.Scan(&id, &symbol, &x.first, &x.last, &x.answeredAt, &x.outcome, &status, &x.candles); err != nil {
+			return err
+		}
+		x.ref, x.status = fmt.Sprintf("P%d", id), status.Int64
+		rs := f.reads[symbol]
+		if rs == nil {
+			rs = &symbolReads{}
+			f.reads[symbol] = rs
+		}
+		rs.latest = &x
+		if x.outcome == "answered" && x.candles > 0 {
+			rs.basis = &x
+			if rs.earliest == "" || x.first < rs.earliest {
+				rs.earliest = x.first
+			}
+		}
+		return nil
+	}, `SELECT price_read_id, symbol, first_day, last_day, answered_at, outcome, http_status, candles
+		FROM price_read ORDER BY symbol, answered_at, price_read_id`)
+	return f, err
+}
+
+// wantPrices decides, from what the store holds, what a run of price
+// history asks, as PriceWants says.
+func wantPrices(f priceFacts, q PriceWantsQuery) PriceWants {
+	start := f.needed
+	if start != "" {
+		start = max(shiftDay(start, -neededSlack), nyse.First)
+	}
+	if q.From != "" && (start == "" || q.From < start) {
+		start = q.From
+	}
+	named := map[string]bool{}
+	for _, s := range q.Symbols {
+		named[s] = true
+	}
+	symbols := slices.Collect(maps.Keys(named))
+	for s := range f.held {
+		symbols = append(symbols, s)
+	}
+	for s := range f.reads {
+		symbols = append(symbols, s)
+	}
+	slices.Sort(symbols)
+	var w PriceWants
+	for _, symbol := range slices.Compact(symbols) {
+		h, rs := f.held[symbol], f.reads[symbol]
+		want := PriceWant{Symbol: symbol}
+		if rs != nil && rs.basis != nil {
+			want.Basis = rs.basis.ref
+			want.BasisAt, _ = parseInstant(rs.basis.answeredAt)
+		}
+		first := start
+		if rs != nil && rs.earliest != "" && (first == "" || rs.earliest < first) {
+			first = rs.earliest
+		}
+		ask := false
+		switch {
+		case h == nil && !named[symbol]:
+			want.Why = "no row or position names it; -symbols asks for it"
+		case first == "":
+			want.Why = "no day to start from: the store holds no coverage, snapshot or counted row; give -from"
+		default:
+			want.Why, ask = priceWhy(h, rs, first, named[symbol])
+		}
+		if ask {
+			want.First = first
+			w.Asked = append(w.Asked, want)
+		} else {
+			w.NotAsked = append(w.NotAsked, want)
+		}
+	}
+	for _, k := range []instrumentKind{kindOption, kindFuture, kindFutureOption, kindBond, kindCUSIP, kindUnknown} {
+		if n := len(f.unpriced[k]); n > 0 {
+			w.Unpriced = append(w.Unpriced, UnpricedKind{Kind: k.name(), Count: n})
+		}
+	}
+	return w
+}
+
+// priceWhy returns why a run asks a symbol whose window starts on first,
+// or why not, and whether it does: h is what says whether it may be held,
+// nil when no row or position names it; rs its reads, nil for none; and
+// named whether the run's Symbols name it.
+func priceWhy(h *heldTicker, rs *symbolReads, first nytime.Date, named bool) (string, bool) {
+	var basis, latest *priceReadRow
+	if rs != nil {
+		basis, latest = rs.basis, rs.latest
+	}
+	switch {
+	case named:
+		return "named by -symbols", true
+	case latest != nil && latest.none() != "":
+		if news := h.since(latest.last, latest.answeredAt); news != "" {
+			return latest.none() + ", and " + news, true
+		}
+		return latest.none() + "; asked again when a new row or snapshot names it", false
+	case latest == nil:
+		return "not read yet", true
+	case basis == nil:
+		return "its last read, " + latest.ref + ", " + latest.result(), true
+	case first < basis.first:
+		return fmt.Sprintf("its window now starts on %s, before %s's, which starts on %s", first, basis.ref, basis.first), true
+	}
+	if news := h.since(basis.last, ""); news != "" {
+		return news, true
+	}
+	if why := h.open(); why != "" {
+		return why, true
+	}
+	return fmt.Sprintf("not held since %s (%s)", basis.ref, basis.last), false
+}
+
+// since returns what may make a ticker held after a read that asked up to
+// last: an account's latest snapshot that holds it, fetched after after
+// unless after is "", or a split, a share event or any other row of it
+// dated after last less neededSlack days; "" when nothing does.
+func (h *heldTicker) since(last nytime.Date, after string) string {
+	if h == nil {
+		return ""
+	}
+	switch from := shiftDay(last, -neededSlack); {
+	case h.snapshot != "" && h.snapshotAt > after:
+		return "held in " + h.snapshot + ", its account's latest snapshot"
+	case h.lastEvent > from:
+		return "a split or share event of " + string(h.lastEvent)
+	case h.lastRow > from:
+		return "a row of " + string(h.lastRow)
+	}
+	return ""
+}
+
+// open returns which account's counted rows of a ticker do not net to 0,
+// or hold a quantity that the store could not read exactly, the first of
+// them by its ref; "" when none.
+func (h *heldTicker) open() string {
+	if h == nil {
+		return ""
+	}
+	for _, a := range slices.Sorted(maps.Keys(h.net)) {
+		switch {
+		case h.inexact[a]:
+			return fmt.Sprintf("a counted row of it in A%d has a quantity that the store could not read exactly", a)
+		case h.net[a] != 0:
+			return fmt.Sprintf("its counted rows in A%d net to %s shares", a, formatMicros(h.net[a]))
+		}
+	}
+	return ""
+}
+
+// none says what a read gave of its symbol when Schwab refused it for the
+// symbol, with a 4xx other than 401, 403 and 429, which answer for the
+// app, the network and the rate of requests; or answered it without a
+// candle that was kept. It is "" for any other read.
+func (r *priceReadRow) none() string {
+	switch {
+	case r.outcome == "refused" && r.status != 401 && r.status != 403 && r.status != 429:
+		return fmt.Sprintf("refused at %s (HTTP %d)", r.ref, r.status)
+	case r.outcome == "answered" && r.candles == 0:
+		return "Schwab served no candles at " + r.ref
+	}
+	return ""
+}
+
+// result says what came of a read that kept no candles and that none
+// says nothing of: it failed, or Schwab refused it for the app, the
+// network or the rate of requests.
+func (r *priceReadRow) result() string {
+	switch {
+	case r.outcome == "refused":
+		return fmt.Sprintf("was refused (HTTP %d)", r.status)
+	case r.status != 0:
+		return fmt.Sprintf("failed (HTTP %d)", r.status)
+	}
+	return "failed"
 }

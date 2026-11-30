@@ -350,8 +350,10 @@ your user config directory under `schwabtx/` (on Windows in
 the files you export from schwab.com, and your decisions about them, and
 keeps all of them; what it derives from them, such as each transaction's
 category and whether it counts, it can derive again. None of these commands
-logs in or reaches the network. [docs/store.md](../../docs/store.md) is the
-reference, with a walk-through of what each command prints.
+logs in or reaches the network but `schwabtx prices`, which asks Schwab for
+the daily prices of what your accounts hold and have held, to value each
+day with. [docs/store.md](../../docs/store.md) is the reference, with a
+walk-through of what each command prints.
 
 ```sh
 schwabtx import                    # the snapshot file that schwabtx snapshot writes
@@ -363,6 +365,7 @@ schwabtx edit T73508261949 -category fee
 schwabtx export > ledger.csv       # the counted transactions, as a calculator reads them
 schwabtx export -format pp -dir pp # the ledger for Portfolio Performance; see pp/pp-setup.txt
 schwabtx export -format ghostfolio > ghostfolio.json
+schwabtx prices                    # Schwab's daily prices of what your accounts held (logs in)
 schwabtx store backup ~/history-backup.db
 ```
 
@@ -565,6 +568,43 @@ API nor a complete History file covers.
 -json             print the flows and the warnings as JSON
 ```
 
+### schwabtx prices
+
+```
+schwabtx prices [-store PATH] [-symbols SYM,...] [-from DATE] [-dry-run] [-json]
+```
+
+Asks Schwab for the daily prices of the stocks, ETFs and funds that your
+accounts hold and have held, and keeps them in the store, from which the
+valuation of each day will read its closes. It is the one store command
+that logs in, as `schwabtx snapshot` does, and it asks only for tickers:
+never for an option, a future, a bond or a security known only by its
+CUSIP, which Schwab serves no price history of, and which it counts. Each
+symbol is one request, for every day from ten days before the store's
+earliest day to today, so that a split that Schwab applies to past prices
+shows; a symbol that can no longer change a value, one that no account
+holds and no new row names, is not asked again, and it says why of each
+symbol it leaves out. It prints a line for each symbol: the days kept, how
+many are new, changed or the same, and any split Schwab applied since the
+last read; or that Schwab has no price history of it. A refusal of a
+symbol is no failure; a login that has lapsed, or Schwab's refusal of
+market data to your app, stops the run; any other failure is recorded,
+the run goes on, and then it exits 1. It holds the store's sync lock
+while it runs, so two runs never ask at once. Run it in the morning,
+after 06:00 New York time, when the evening's prices have settled.
+[docs/store.md](../../docs/store.md#fetching-prices) has the rules.
+
+```
+-store PATH       the store's file
+-symbols SYMS     symbols to ask for whatever your accounts hold, comma-separated,
+                  such as SPY,$SPX
+-from DATE        start every window on this day at the latest, 2000-01-01 or later
+-dry-run          print what would be asked, and why, and ask nothing: no login
+                  and no request
+-json             print what was asked, why, and what the store made of each
+                  answer, as JSON
+```
+
 ### schwabtx store
 
 ```
@@ -643,8 +683,9 @@ Schwab's own error answers, rate-limit retries, snapshots, and the lookups'
 tables and JSON of the fixtures' accounts, and the store's commands on
 stores copied from a new one: imports of snapshots, `-json` output and
 History exports, what status reviews and edit settles, exports, backups and
-restores, the store's own files refused as inputs and outputs, and no full
-account number in their output. They also run the scheduler
+restores, the store's own files refused as inputs and outputs, `prices`
+against the fake's daily bars and refusals, and no full account number in
+their output. They also run the scheduler
 scripts as a scheduler would: `snapshot.sh` on Linux and macOS,
 `snapshot.ps1` with each PowerShell on Windows.
 

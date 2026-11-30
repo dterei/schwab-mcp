@@ -19,6 +19,7 @@
 //	schwabtx edit            record your decisions about the store's transactions and files
 //	schwabtx export          write the store's ledger and views as CSV or JSON Lines
 //	schwabtx store           check, rebuild, back up or restore the store
+//	schwabtx prices          ask Schwab for the daily prices of what the accounts held, into the store
 package main
 
 import (
@@ -160,6 +161,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return runExport(ctx, args, stdout, stderr)
 	case "flows":
 		return runFlows(ctx, args, stdout, stderr)
+	case "prices":
+		return runPrices(ctx, args, stdout, stderr)
 	case "store":
 		return runStoreCommand(ctx, args, stdout, stderr)
 	case "help":
@@ -193,6 +196,11 @@ commands use without a login:
                         or for Portfolio Performance or Ghostfolio
   schwabtx flows        the cash that came into each account from outside it, or left it
   schwabtx store        check, rebuild, back up or restore the store
+
+and one that logs in to fill it:
+
+  schwabtx prices       ask Schwab for the daily prices of what your accounts hold and
+                        have held, and keep them in the store
 
 Run "schwabtx -h" or "schwabtx <command> -h" for flags. Credentials come from
 SCHWAB_APP_KEY and SCHWAB_APP_SECRET, or else from the config.json that

@@ -780,6 +780,8 @@ func TestReadCommandsNeedAStore(t *testing.T) {
 		{"store", "rebuild"},
 		{"store", "backup", filepath.Join(t.TempDir(), "b.db")},
 		{"export", "-store", filepath.Join(dir, "other.db")},
+		{"prices"},
+		{"prices", "-dry-run"},
 	} {
 		_, _, err := runTx(t, args...)
 		if err == nil || !strings.HasPrefix(err.Error(), "no store at ") || !strings.HasSuffix(err.Error(), " yet; schwabtx import makes one") {

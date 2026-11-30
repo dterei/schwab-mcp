@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -534,5 +535,289 @@ func TestPricesViewOneBasis(t *testing.T) {
 	}
 	if got, want := fmt.Sprint(at(2, 0)), fmt.Sprint([]any{"S02", days[0], text(base[2][0].close), second[2], instant(after(1)), firstRef(2)}); got != want {
 		t.Errorf("S02's first day: %s, want %s", got, want)
+	}
+}
+
+// inOrder fails the test unless got is want, line for line.
+func inOrder(t *testing.T, what string, got, want []string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("%s:\n%s\nwant\n%s", what, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// PriceWants reads, as of one read, what the store's positions and rows
+// name: each ticker that a position of any snapshot, a counted row's
+// security leg or that of a file row waiting for you names, with the
+// latest of the accounts' latest snapshots that holds it, its latest row
+// and split, and each account's counted shares of it, a row of a quantity
+// off the grid among them; how many options, options on futures and
+// securities known only by their CUSIP they name; the store's earliest
+// needed day; and each symbol's basis, latest and earliest-starting reads,
+// by when Schwab answered them, so that a read answered earlier and
+// recorded later is neither. From those it asks and leaves each symbol as
+// wantPrices says, and it refuses a symbol that is no ticker and a first
+// day before the NYSE's calendar.
+func TestPriceWants(t *testing.T) {
+	t.Parallel()
+	s := openStoreAt(t, readerCopy(t))
+	// ...398's History of July 2026, inside its API rows' days, holds a buy
+	// that no API row is, which waits for you; that of September and
+	// October, after them, a buy of a quantity off the grid and a split.
+	importFiles(t, s, ImportOptions{Account: options, Completeness: "complete"},
+		exportName("20260801-090000", "json"), historyJSON("07/01/2026", "07/31/2026", nil,
+			csvRow{"07/20/2026", "Buy", "SPYG", "SPDR PORTFOLIO S&P 500 GROWTH ETF", "2", "$80.00", "", "-$160.00"}),
+		exportName("20261101-090000", "json"), historyJSON("09/01/2026", "10/31/2026", nil,
+			csvRow{"10/05/2026", "Stock Split", "META", "META PLATFORMS INC", "1", "", "", ""},
+			csvRow{"09/15/2026", "Buy", "VTI", "VANGUARD TOTAL STOCK MARKET ETF", "1.2345678", "$300.00", "", "-$370.37"}))
+	ny := nytime.NewYork()
+	at := func(day, hour int) time.Time { return time.Date(2026, time.November, day, hour, 0, 0, 0, ny) }
+	const first, last = nytime.Date("2023-06-02"), nytime.Date("2026-11-06")
+	refused := func(symbol string, status int) PriceHistoryRead {
+		r := priceRead(t, symbol, first, last, at(9, 18), candlesJSON(symbol))
+		r.Answer, r.Err = nil, &schwab.Error{Status: status}
+		return r
+	}
+	for _, r := range []PriceHistoryRead{
+		priceRead(t, "META", first, last, at(9, 18), candlesJSON("META", candle{day: last, close: 600})),
+		priceRead(t, "AAPL", "2020-01-02", last, at(9, 12), candlesJSON("AAPL", candle{day: "2026-11-05", close: 230}, candle{day: last, close: 231})),
+		priceRead(t, "AAPL", first, "2026-11-05", at(8, 12), candlesJSON("AAPL", candle{day: "2026-11-05", close: 230})),
+		refused("SWVXX", 400),
+		priceRead(t, "BND", first, last, at(9, 18), candlesJSON("BND")),
+		refused("XYZ", 503),
+		refused("VBR", 429),
+		priceRead(t, "SPY", first, last, at(9, 18), candlesJSON("SPY", candle{day: last, close: 680})),
+	} {
+		recordPrices(t, s, r)
+	}
+
+	var f priceFacts
+	if err := s.withRead(t.Context(), func(r *rtx) error {
+		var err error
+		f, err = readPriceFacts(r)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if f.needed != "2023-06-12" {
+		t.Errorf("the earliest needed day is %q, want ...135's first counted row's and API day, 2023-06-12", f.needed)
+	}
+	var got []string
+	for _, id := range slices.Sorted(maps.Keys(f.held)) {
+		h := f.held[id]
+		got = append(got, fmt.Sprintf("%s %q %q %q %v %v", id, h.snapshot, h.lastRow, h.lastEvent, h.net, h.inexact))
+	}
+	inOrder(t, "the tickers named", got, []string{
+		`AAPL "S1" "2025-06-02" "" map[1:3000000] map[]`,
+		`BND "" "2024-04-04" "" map[1:37800] map[]`,
+		`META "" "2026-10-05" "2026-10-05" map[2:0] map[]`,
+		`SPYG "" "2026-07-20" "" map[] map[]`,
+		`SWVXX "S1" "" "" map[] map[]`,
+		`VBR "" "2024-03-15" "" map[1:-451300] map[]`,
+		`VTI "S1" "2026-09-15" "" map[2:0] map[2:true]`,
+		`XYZ "" "2025-03-03" "" map[2:10000000 3:2000000] map[]`,
+	})
+	if got, want := fmt.Sprint(f.unpriced), "map[2:map[XYZ250221P00040000:true XYZ260918C00050000:true] 4:map[/ESH25_P5050:XCME:true] "+
+		"6:map[00507V109:true]]"; got != want {
+		t.Errorf("the instruments not priced are %s, want %s", got, want)
+	}
+	got = nil
+	for _, symbol := range slices.Sorted(maps.Keys(f.reads)) {
+		rs := f.reads[symbol]
+		ref := func(r *priceReadRow) string {
+			if r == nil {
+				return "-"
+			}
+			return r.ref
+		}
+		got = append(got, fmt.Sprintf("%s %s %s %q", symbol, ref(rs.basis), ref(rs.latest), rs.earliest))
+	}
+	inOrder(t, "the reads", got, []string{
+		`AAPL P2 P2 "2020-01-02"`, `BND - P5 ""`, `META P1 P1 "2023-06-02"`, `SPY P8 P8 "2023-06-02"`, `SWVXX - P4 ""`,
+		`VBR - P7 ""`, `XYZ - P6 ""`,
+	})
+
+	wants := func(q PriceWantsQuery) []string {
+		t.Helper()
+		w, err := s.PriceWants(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, x := range w.Asked {
+			out = append(out, fmt.Sprintf("asked %s from %s, basis %q at %s: %s", x.Symbol, x.First, x.Basis, instant(x.BasisAt), x.Why))
+		}
+		for _, x := range w.NotAsked {
+			out = append(out, fmt.Sprintf("not %s %q, basis %q: %s", x.Symbol, x.First, x.Basis, x.Why))
+		}
+		return append(out, fmt.Sprint(w.Unpriced))
+	}
+	inOrder(t, "what is asked", wants(PriceWantsQuery{}), []string{
+		`asked AAPL from 2020-01-02, basis "P2" at 2026-11-09T17:00:00.000Z: held in S1, its account's latest snapshot`,
+		`asked SPYG from 2023-06-02, basis "" at 0001-01-01T00:00:00.000Z: not read yet`,
+		`asked VBR from 2023-06-02, basis "" at 0001-01-01T00:00:00.000Z: its last read, P7, was refused (HTTP 429)`,
+		`asked VTI from 2023-06-02, basis "" at 0001-01-01T00:00:00.000Z: not read yet`,
+		`asked XYZ from 2023-06-02, basis "" at 0001-01-01T00:00:00.000Z: its last read, P6, failed (HTTP 503)`,
+		`not BND "", basis "": Schwab served no candles at P5; asked again when a new row or snapshot names it`,
+		`not META "", basis "P1": not held since P1 (2026-11-06)`,
+		`not SPY "", basis "P8": no row or position names it; -symbols asks for it`,
+		`not SWVXX "", basis "": refused at P4 (HTTP 400); asked again when a new row or snapshot names it`,
+		`[{option 2} {future_option 1} {cusip 1}]`,
+	})
+	got = wants(PriceWantsQuery{Symbols: []string{"SWVXX", "$SPX"}, From: "2020-01-01"})
+	for _, want := range []string{
+		`asked $SPX from 2020-01-01, basis "" at 0001-01-01T00:00:00.000Z: named by -symbols`,
+		`asked SWVXX from 2020-01-01, basis "" at 0001-01-01T00:00:00.000Z: named by -symbols`,
+		`asked META from 2020-01-01, basis "P1" at 2026-11-09T23:00:00.000Z: its window now starts on 2020-01-01, before P1's, which starts on 2023-06-02`,
+		`asked AAPL from 2020-01-01, basis "P2" at 2026-11-09T17:00:00.000Z: its window now starts on 2020-01-01, before P2's, which starts on 2020-01-02`,
+	} {
+		if !slices.Contains(got, want) {
+			t.Errorf("with -symbols and -from, no %q in:\n%s", want, strings.Join(got, "\n"))
+		}
+	}
+
+	for _, q := range []PriceWantsQuery{{Symbols: []string{individual}}, {Symbols: []string{"XYZ   260619P00045000"}}, {From: "1999-12-31"}, {From: "2026-13-01"}} {
+		if _, err := s.PriceWants(t.Context(), q); err == nil || strings.Contains(err.Error(), individual) {
+			t.Errorf("PriceWants(%+v): %v, want it refused, its number masked", q, err)
+		}
+	}
+}
+
+// wantPrices starts every window 10 days before the store's earliest
+// needed day, not before the NYSE's calendar, or on -from or a symbol's
+// earliest read with candles when earlier, and asks a symbol that -symbols
+// names, that no read has kept candles of, whose window starts before its
+// basis read's, or that may be held after its basis read: in an account's
+// latest snapshot, a split or a row dated after the read's last day less
+// 10 days, or counted rows of it that do not net to 0 or have a quantity
+// off the grid. A symbol whose latest read Schwab refused for it, or
+// answered without candles, is asked again only on a snapshot taken, or a
+// row dated, since that read; a 401, 403 or 429 is no such refusal. Every
+// symbol not asked says why, and the instruments not priced are counted in
+// the order of their kinds.
+func TestWantPrices(t *testing.T) {
+	t.Parallel()
+	const answered = "2026-11-09T23:00:00.000Z" // 18:00 in New York on the read's last day
+	basis := &priceReadRow{ref: "P1", first: "2026-01-02", last: "2026-11-09", answeredAt: answered, outcome: "answered", candles: 200}
+	latest := func(outcome string, status int64, candles int) *symbolReads {
+		r := &priceReadRow{ref: "P2", first: "2026-01-02", last: "2026-11-09", answeredAt: answered, outcome: outcome, status: status, candles: candles}
+		if candles > 0 {
+			return &symbolReads{basis: r, latest: r, earliest: r.first}
+		}
+		return &symbolReads{latest: r}
+	}
+	held := func(snapshotAt string, lastRow, lastEvent nytime.Date, net map[int64]int64, inexact ...int64) *heldTicker {
+		h := &heldTicker{snapshotAt: snapshotAt, lastRow: lastRow, lastEvent: lastEvent, net: map[int64]int64{}, inexact: map[int64]bool{}}
+		if snapshotAt != "" {
+			h.snapshot = "S5"
+		}
+		maps.Copy(h.net, net)
+		for _, a := range inexact {
+			h.net[a] += 0
+			h.inexact[a] = true
+		}
+		return h
+	}
+	withBasis := &symbolReads{basis: basis, latest: basis, earliest: basis.first}
+	later, earlier := "2026-11-10T02:00:00.000Z", "2026-11-07T02:00:00.000Z"
+	for _, tc := range []struct {
+		name   string
+		needed nytime.Date
+		from   nytime.Date
+		named  bool
+		h      *heldTicker
+		rs     *symbolReads
+		want   string
+	}{
+		{"never read", "2026-01-12", "", false, held("", "2026-05-01", "", map[int64]int64{1: 1}), nil, "asked from 2026-01-02: not read yet"},
+		{"before the calendar", "2000-01-05", "", false, held("", "2000-02-01", "", nil), nil, "asked from 2000-01-01: not read yet"},
+		{"-from earlier", "2026-01-12", "2025-03-03", false, held("", "", "", nil), nil, "asked from 2025-03-03: not read yet"},
+		{"-from later", "2026-01-12", "2026-02-02", false, held("", "", "", nil), nil, "asked from 2026-01-02: not read yet"},
+		{"named, though refused", "2026-01-12", "", true, held(later, "", "", nil), latest("refused", 400, 0), "asked from 2026-01-02: named by -symbols"},
+		{"named only", "2026-01-12", "", true, nil, nil, "asked from 2026-01-02: named by -symbols"},
+		{
+			"named, with nothing to start from", "", "", true, nil, nil,
+			"not: no day to start from: the store holds no coverage, snapshot or counted row; give -from",
+		},
+		{"read, and named by nothing", "2026-01-12", "", false, nil, withBasis, "not: no row or position names it; -symbols asks for it"},
+		{
+			"refused, and held since", "2026-01-12", "", false, held(later, "", "", map[int64]int64{1: 1}), latest("refused", 400, 0),
+			"asked from 2026-01-02: refused at P2 (HTTP 400), and held in S5, its account's latest snapshot",
+		},
+		{
+			"refused, and held only before", "2026-01-12", "", false, held(earlier, "2026-10-30", "", map[int64]int64{1: 1}),
+			latest("refused", 400, 0), "not: refused at P2 (HTTP 400); asked again when a new row or snapshot names it",
+		},
+		{
+			"refused, and a row since", "2026-01-12", "", false, held("", "2026-10-31", "", nil), latest("refused", 404, 0),
+			"asked from 2026-01-02: refused at P2 (HTTP 404), and a row of 2026-10-31",
+		},
+		{
+			"served nothing, and a split since", "2026-01-12", "", false, held("", "2026-11-03", "2026-11-03", nil), latest("answered", 0, 0),
+			"asked from 2026-01-02: Schwab served no candles at P2, and a split or share event of 2026-11-03",
+		},
+		{
+			"served nothing", "2026-01-12", "", false, held("", "2026-01-05", "", map[int64]int64{2: 3}), latest("answered", 0, 0),
+			"not: Schwab served no candles at P2; asked again when a new row or snapshot names it",
+		},
+		{"rate limited", "2026-01-12", "", false, held("", "", "", nil), latest("refused", 429, 0), "asked from 2026-01-02: its last read, P2, was refused (HTTP 429)"},
+		{"failed", "2026-01-12", "", false, held("", "", "", nil), latest("failed", 0, 0), "asked from 2026-01-02: its last read, P2, failed"},
+		{"failed at Schwab", "2026-01-12", "", false, held("", "", "", nil), latest("failed", 502, 0), "asked from 2026-01-02: its last read, P2, failed (HTTP 502)"},
+		{
+			"turned away by the network after a basis", "2026-01-12", "", false, held(earlier, "", "", nil),
+			&symbolReads{basis: basis, latest: latest("refused", 403, 0).latest, earliest: basis.first},
+			"asked from 2026-01-02: held in S5, its account's latest snapshot",
+		},
+		{
+			"a window that starts earlier", "2026-01-12", "2025-12-01", false, held("", "", "", nil), withBasis,
+			"asked from 2025-12-01: its window now starts on 2025-12-01, before P1's, which starts on 2026-01-02",
+		},
+		{
+			"a window that never shrinks", "2026-06-12", "", false, held(earlier, "", "", nil), withBasis,
+			"asked from 2026-01-02: held in S5, its account's latest snapshot",
+		},
+		{"a split since", "2026-01-12", "", false, held("", "2026-11-02", "2026-11-02", nil), withBasis, "asked from 2026-01-02: a split or share event of 2026-11-02"},
+		{"a row since", "2026-01-12", "", false, held("", "2026-10-31", "", nil), withBasis, "asked from 2026-01-02: a row of 2026-10-31"},
+		{"a row just before", "2026-01-12", "", false, held("", "2026-10-30", "", map[int64]int64{1: 0}), withBasis, "not: not held since P1 (2026-11-09)"},
+		{
+			"rows that do not net", "2026-01-12", "", false, held("", "2026-03-02", "", map[int64]int64{1: 0, 2: 1_500_000}), withBasis,
+			"asked from 2026-01-02: its counted rows in A2 net to 1.5 shares",
+		},
+		{
+			"a quantity off the grid", "2026-01-12", "", false, held("", "2026-03-02", "", map[int64]int64{2: 1}, 1), withBasis,
+			"asked from 2026-01-02: a counted row of it in A1 has a quantity that the store could not read exactly",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := priceFacts{needed: tc.needed, held: map[string]*heldTicker{}, reads: map[string]*symbolReads{}}
+			if tc.h != nil {
+				f.held["XYZ"] = tc.h
+			}
+			if tc.rs != nil {
+				f.reads["XYZ"] = tc.rs
+			}
+			q := PriceWantsQuery{From: tc.from}
+			if tc.named {
+				q.Symbols = []string{"XYZ"}
+			}
+			w := wantPrices(f, q)
+			var got []string
+			for _, x := range w.Asked {
+				got = append(got, fmt.Sprintf("asked from %s: %s", x.First, x.Why))
+			}
+			for _, x := range w.NotAsked {
+				got = append(got, "not: "+x.Why)
+			}
+			if len(got) != 1 || got[0] != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	f := priceFacts{unpriced: map[instrumentKind]map[string]bool{
+		kindUnknown: {"?": true}, kindBond: {"912810RZ3": true}, kindOption: {"XYZ260619P00045000": true, "XYZ260918C00050000": true},
+	}}
+	if got := fmt.Sprint(wantPrices(f, PriceWantsQuery{}).Unpriced); got != "[{option 2} {bond 1} {unknown 1}]" {
+		t.Errorf("the instruments not priced: %s", got)
 	}
 }
