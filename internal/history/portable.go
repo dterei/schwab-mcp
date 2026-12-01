@@ -441,7 +441,9 @@ func (p *portable) instrumentOf(key, symbol string) (instrument, bool) {
 
 // instrumentID returns the id of the instrument that a security key, or
 // failing that a symbol, names (instrumentOf), the same however a row or a
-// position names it: its id as the exports give it; or, for a security of
+// position names it: its id as the exports give it, which a security of
+// the store that has no symbol has too when it is a bond with a CUSIP or
+// an option whose fields give its contract; or, for any other security of
 // the store that has no symbol, and so no such id, its CUSIP, which a
 // History row that names it by its CUSIP gives too, or its key when it has
 // no CUSIP either; "" when neither names one.

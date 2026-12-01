@@ -92,10 +92,13 @@ type ValAccount struct {
 type ValInstrument struct {
 	// ID is its id (instrumentID): as the exports name it, a stock's, a
 	// fund's or a future's symbol, in upper case; an option's OCC symbol
-	// without its padding, such as XYZ260619P00045000; the CUSIP of a bond,
-	// or of a security whose symbol is its CUSIP. A security of the store
-	// that has no symbol, which the exports name by nothing, is named by its
-	// CUSIP, or by its key when it has no CUSIP either.
+	// without its padding, such as XYZ260619P00045000, read from its symbol
+	// or else from the contract that its security's fields give; the CUSIP
+	// of a bond, or of a security whose symbol is its CUSIP. The exports
+	// name by nothing a security of the store that has no symbol and is
+	// neither a bond with a CUSIP nor an option whose fields give its
+	// contract; such a security is named by its CUSIP, or by its key when
+	// it has no CUSIP either.
 	ID string
 	// Kind is stock (a stock, an ETF or a fund), option, future,
 	// future_option, bond, cusip (a stock or a fund whose symbol is its

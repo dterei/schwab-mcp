@@ -1653,7 +1653,9 @@ so that a flow of shares can be valued at another price of them; `-json`
 writes it as `cash`, null when the row's amount is not known. Each of its
 shares says the id of its instrument, the same however a row or a position
 names the security: a ticker, an option's OCC symbol or a CUSIP, as the
-exports name them; for a security that the store knows by no symbol, which
+exports name them, which they give even a security that the store knows by
+no symbol when it is a bond with a CUSIP or an option whose fields give its
+contract; for any other security that the store knows by no symbol, which
 the exports name by nothing, its CUSIP, or its key, such as `i:…`, when it
 has no CUSIP either; `-json` writes it as `instrument`. The table does not
 change.

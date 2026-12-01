@@ -76,10 +76,12 @@ type FlowShares struct {
 	Symbol, SecurityKey string
 	// Instrument is the id of what the shares are, as ValuationInput names
 	// it (instrumentID), the same however a row or a position names it: a
-	// ticker, an option's OCC symbol or a CUSIP, as the exports name them;
-	// for a security of the store that has no symbol, which the exports
-	// name by nothing, its CUSIP, or its key, such as i:…, when it has no
-	// CUSIP either; "" when nothing names it.
+	// ticker, an option's OCC symbol or a CUSIP, as the exports name them,
+	// which they give even a security of the store that has no symbol when
+	// it is a bond with a CUSIP or an option whose fields give its
+	// contract; for any other security of the store that has no symbol,
+	// which the exports name by nothing, its CUSIP, or its key, such as
+	// i:…, when it has no CUSIP either; "" when nothing names it.
 	Instrument     string
 	QuantityMicros *int64
 	Price          *float64

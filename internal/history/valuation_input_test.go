@@ -547,36 +547,53 @@ func TestValuationInputJoinsByID(t *testing.T) {
 }
 
 // An instrument's id is the same however a row or a position names it: a
-// ticker, an option's OCC symbol without its padding, or a CUSIP, which is
-// also the id of a security of the store that has a CUSIP and no symbol,
-// whatever its asset type; a security of the store that has neither keeps
-// its key, which a flow's shares then name; and nothing names no id.
+// ticker, an option's OCC symbol without its padding, or a CUSIP, as the
+// exports name them, which they give even a security of the store that has
+// no symbol when it is a bond with a CUSIP or an option whose fields give
+// its contract. A security of the store that has no symbol and that the
+// exports name by nothing, an option whose fields do not give its contract
+// among them, is named by its CUSIP, whatever its asset type, or keeps its
+// key when it has no CUSIP either; a flow's shares name the same id; and
+// nothing names no id.
 func TestInstrumentIDs(t *testing.T) {
 	t.Parallel()
+	strike := 45.0
 	p := &portable{securities: map[string]portableSecurity{
 		"i:1973757747": {key: "i:1973757747", assetType: "EQUITY", symbol: "AAPL", cusip: "037833100"},
 		"c:037833100":  {key: "c:037833100", assetType: "EQUITY", cusip: "037833100"},
 		"c:808515779":  {key: "c:808515779", assetType: "MUTUAL_FUND", cusip: "808515779"},
 		"c:912828ZT0":  {key: "c:912828ZT0", assetType: "FIXED_INCOME", cusip: "912828ZT0"},
-		"i:42":         {key: "i:42", assetType: "EQUITY"},
+		"c:0XYZ..RI60045000": {
+			key: "c:0XYZ..RI60045000", assetType: "OPTION", cusip: "0XYZ..RI60045000",
+			putCall: "PUT", strike: &strike, expiration: "2026-06-19", underlying: "XYZ",
+		},
+		"c:0XYZ..RI60050000": {key: "c:0XYZ..RI60050000", assetType: "OPTION", cusip: "0XYZ..RI60050000", putCall: "PUT"},
+		"i:42":               {key: "i:42", assetType: "EQUITY"},
 	}}
-	for _, c := range []struct{ key, symbol, want string }{
-		{"i:1973757747", "", "AAPL"},
-		{"", "aapl", "AAPL"},
-		{"", "XYZ   260619P00045000", "XYZ260619P00045000"},
-		{"", "037833100", "037833100"},
-		{"c:037833100", "", "037833100"},
-		{"c:808515779", "", "808515779"},
-		{"c:912828ZT0", "", "912828ZT0"},
-		{"i:42", "", "i:42"},
-		{"", "", ""},
+	for _, c := range []struct{ key, symbol, exports, want string }{
+		{"i:1973757747", "", "AAPL", "AAPL"},
+		{"", "aapl", "AAPL", "AAPL"},
+		{"", "XYZ   260619P00045000", "XYZ260619P00045000", "XYZ260619P00045000"},
+		{"", "037833100", "037833100", "037833100"},
+		{"c:037833100", "", "", "037833100"},
+		{"c:808515779", "", "", "808515779"},
+		{"c:912828ZT0", "", "912828ZT0", "912828ZT0"},
+		{"c:0XYZ..RI60045000", "", "XYZ260619P00045000", "XYZ260619P00045000"},
+		{"c:0XYZ..RI60050000", "", "", "0XYZ..RI60050000"},
+		{"i:42", "", "", "i:42"},
+		{"", "", "", ""},
 	} {
+		if in, _ := p.instrumentOf(c.key, c.symbol); in.id() != c.exports {
+			t.Errorf("the exports name key %q and symbol %q by %q, want %q", c.key, c.symbol, in.id(), c.exports)
+		}
 		if got := p.instrumentID(c.key, c.symbol); got != c.want {
 			t.Errorf("the id of key %q and symbol %q is %q, want %q", c.key, c.symbol, got, c.want)
 		}
 	}
 	five := int64(5_000_000)
-	if shares := sharesOf(p, &LedgerRow{SecurityKey: "i:42", QuantityMicros: &five}); len(shares) != 1 || shares[0].Instrument != "i:42" {
-		t.Errorf("the shares of i:42 are %+v, want those of the instrument i:42", shares)
+	for key, want := range map[string]string{"i:42": "i:42", "c:0XYZ..RI60045000": "XYZ260619P00045000"} {
+		if shares := sharesOf(p, &LedgerRow{SecurityKey: key, QuantityMicros: &five}); len(shares) != 1 || shares[0].Instrument != want {
+			t.Errorf("the shares of %s are %+v, want those of the instrument %s", key, shares, want)
+		}
 	}
 }
