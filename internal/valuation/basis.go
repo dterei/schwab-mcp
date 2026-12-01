@@ -102,11 +102,12 @@ type credit struct {
 	// revision is the split of the closes that it joins, nil for none; and
 	// doubt is any other change of every close before a day by one factor,
 	// from one read to the next, whose window meets its window, the first
-	// such, nil for none: a change before or after the split that it joins,
-	// or a split of the closes whose ratio its rows do not fit, which it
-	// does not join, so that whether the basis read holds its split is not
-	// known, nor can a later read show it, since the store keeps both reads
-	// of the change.
+	// such, nil for none: a change before or after the split that it joins;
+	// or, when it joins none, a split of the closes whose ratio its rows do
+	// not fit, or a change that is no split, as a dividend's adjustment
+	// would be. Whether the basis read holds its split is then not known,
+	// nor can a later read show it, since the store keeps both reads of the
+	// change.
 	revision, doubt *revision
 	// from and to are the sessions splitSessions before and after its day:
 	// its window, inside which the first day on the new basis lies.
@@ -380,19 +381,20 @@ func (f *facts) sessionOf(d nytime.Date) (nytime.Date, bool) {
 //     change of every close before a day by one factor, from one read to
 //     the next, meets the credit's window and is not the split of the
 //     closes that the credit joins: one before or after that split, as a
-//     later read that undoes the split would make, or a split of the
-//     closes whose ratio the credit's rows do not fit. The closes about its
-//     first day on the new basis are then on a basis that the series does
-//     not know, and every day of the instrument in the account is unpriced
-//     (split_not_in_prices), however late the read was answered, since the
-//     store keeps both reads of the change, so that no later read settles
-//     it. Else the basis read holds the split when a split of the closes
-//     joins it, or when it was answered after the fifth session after the
-//     credit's day had closed (inferred); else when a check of a price
-//     before the credit's window fits one choice, held or not, and no such
-//     check fits the other alone. Else every day of the instrument in the
-//     account is unpriced (split_not_in_prices) until a read answered after
-//     then.
+//     later read that undoes the split would make; or, of a credit that
+//     joins none, a split of the closes whose ratio the credit's rows do
+//     not fit, or a change that is no split, as a dividend's adjustment
+//     would be. The closes about its first day on the new basis are then on
+//     a basis that the series does not know, and every day of the
+//     instrument in the account is unpriced (split_not_in_prices), however
+//     late the read was answered, since the store keeps both reads of the
+//     change, so that no later read settles it. Else the basis read holds
+//     the split when a split of the closes joins it, or when it was
+//     answered after the fifth session after the credit's day had closed
+//     (inferred); else when a check of a price before the credit's window
+//     fits one choice, held or not, and no such check fits the other alone.
+//     Else every day of the instrument in the account is unpriced
+//     (split_not_in_prices) until a read answered after then.
 //   - A read that lacks a credit's split, as a check shows, serves the
 //     closes of the sessions from the first day on the new basis on, which
 //     may be any session of the credit's window, on the new basis, as they

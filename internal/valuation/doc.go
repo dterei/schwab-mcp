@@ -76,22 +76,22 @@
 // credit's rows do not fit, leaves whether the read holds the split in
 // doubt, and every day of the instrument in the account unpriced, however
 // late the read was answered, since the store keeps the reads that show
-// the change. Else a read holds it when such a change shows it, when it was
-// answered after the fifth session after the credit had closed, or when
-// the checks of prices before the credit that one choice alone fits agree;
-// a read that lacks it may serve the closes from its first day on the new
-// basis on as they happened, so that only its days before the credit's
-// window are priced. Every trade's price and every anchor's mark of an
-// instrument that takes closes is checked against its close times B, from
-// 0.8 to 1.25, but within five sessions of a split's or a share event's
-// credit; a failure leaves its days unpriced up to an anchor whose mark
-// passes. What is not known leaves days unpriced: a ratio
-// (split_ratio_unknown), whether the read holds a split
-// (split_not_in_prices), a split known from the closes or another
-// account's credit that an account holding the instrument holds no credit
-// of (split_without_row), a change of every close before a day by one
-// factor that is no split, or a split whose ratio is strictly between 0.8
-// and 1.25, as 0.98 is, which CompareCloses takes for a split of 50 for 49,
+// the change. Else a read holds it when a split of the closes from one read
+// to the next shows it, when it was answered after the fifth session after
+// the credit had closed, or when the checks of prices before the credit
+// that one choice alone fits agree; a read that lacks it may serve the
+// closes from its first day on the new basis on as they happened, so that
+// only its days before the credit's window are priced. Every trade's price
+// and every anchor's mark of an instrument that takes closes is checked
+// against its close times B, from 0.8 to 1.25, but within five sessions of
+// a split's or a share event's credit; a failure leaves its days unpriced
+// up to an anchor whose mark passes. What is not known leaves days
+// unpriced: a ratio (split_ratio_unknown), whether the read holds a split
+// (split_not_in_prices), a split known from the closes or another account's
+// credit that an account holding the instrument holds no credit of
+// (split_without_row), a change of every close before a day by one factor
+// that is no split, or a split whose ratio is strictly between 0.8 and
+// 1.25, as 0.98 is, which CompareCloses takes for a split of 50 for 49,
 // with no row that credits it (adjustment_unknown), and a check that fails
 // (basis_mismatch, near a split's ratio, else price_check_failed).
 //

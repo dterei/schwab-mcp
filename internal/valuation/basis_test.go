@@ -605,7 +605,10 @@ func TestBasis(t *testing.T) {
 // Monday 2026-06-08, by inference, not on Saturday; no read served that
 // day, so that its Split's Ex is "". A change of 0.97 so leaves Saturday
 // and Sunday, which take Friday's changed close, unpriced
-// (adjustment_unknown).
+// (adjustment_unknown). With the row as of Friday, which joins no split of
+// the closes, that change, which is no split, leaves whether the read holds
+// the credit's split in doubt: every day is unpriced (split_not_in_prices),
+// and the reason says that the change is no split.
 func TestBasisRead(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
@@ -631,15 +634,18 @@ func TestBasisRead(t *testing.T) {
 		}
 	}
 	// doubt is the reason split_not_in_prices of a credit that joins the
-	// split of P1 to P2, which P3 doubles back; and refused that of a credit
+	// split of P1 to P2, which P3 doubles back; refused that of a credit
 	// whose rows do not fit the split of P1 to P2, which undoes the halving
-	// of P1, a read that held the split.
+	// of P1, a read that held the split; and noSplit that of a credit that
+	// joins no split of the closes, which P2 changes from P1's by 0.97.
 	doubt := splitInDoubt("a 2-for-1 split, as P2's closes of VTI before 2026-06-08 are P1's times 1/2, as of a 2-for-1 split",
 		"P3's closes of VTI before 2026-06-08 are P2's times 2/1, as of a 1-for-2 split", "another change of them that may take effect within five sessions of it",
 		"P1", "P2", "P3")
 	refused := splitInDoubt("a split", "P2's closes of VTI before 2026-06-08 are P1's times 2/1, as of a 1-for-2 split",
 		"one that may take effect within five sessions of it and whose ratio does not take what the account held of it before the credit to what it held after",
 		"P1", "P2")
+	noSplit := splitInDoubt("a 2-for-1 split", "P2's closes of VTI on every day that both served are P1's times 0.97",
+		"a change of them that may take effect within five sessions of it and that is no split", "P1", "P2")
 	everyDay := map[string]string{
 		"2026-06-03": "missing at S1 split_not_in_prices", "2026-06-04..2026-06-08": "missing forward S1 split_not_in_prices", "2026-06-09": "missing at S2 split_not_in_prices",
 	}
@@ -735,6 +741,18 @@ func TestBasisRead(t *testing.T) {
 				Text: "P2's closes of VTI on every day that both served are P1's times 0.97, which is no split's ratio, as an adjustment for a dividend would be, " +
 					"which Schwab is not known to make (Q8): its closes are not used before 2026-06-08, by when it took effect",
 			},
+		},
+		{
+			what: "the credit, and every close that Friday's read served times 0.97 on Saturday", rows: []history.ValRow{credit},
+			prices: revised(servedRead(t, "P1", at("2026-06-05", 17, 0), vtiCloses, asHappened),
+				servedRead(t, "P2", saturday, vtiCloses, func(_ nytime.Date, c float64) float64 { return c * 0.97 })),
+			snapshots: []history.ValSnapshot{s1, s2}, from: "2026-06-03",
+			want: map[string]string{
+				"2026-06-03": "missing at S1 adjustment_unknown split_not_in_prices", "2026-06-04..2026-06-07": "missing forward S1 adjustment_unknown split_not_in_prices",
+				"2026-06-08": "missing forward S1 split_not_in_prices", "2026-06-09": "missing at S2 split_not_in_prices",
+			},
+			reason: noSplit,
+			splits: []Split{{ID: "VTI", Credit: "2026-06-05", Ratio: Ratio{2, 1}, From: "credit", Refs: []string{"C1.1"}}},
 		},
 	} {
 		in := coveringOf(basisInput(c.rows, nil, map[string]*history.ValPrices{"VTI": c.prices}, c.snapshots...), 2, "api", dayRun{"2026-05-01", "2026-06-30"})
