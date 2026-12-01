@@ -352,7 +352,11 @@ func TestAssignmentWindow(t *testing.T) {
 // neither path that has one side and not the other (D28, sweep_split): a
 // sweep of 500.00 out on Monday and back on Tuesday, between anchors of
 // Friday and Wednesday that agree, leaves Monday missing, and the other
-// days rebuilt.
+// days rebuilt. A sweep whose opposite the store lacks is no pair, but a
+// sweep that the store flags unpaired_sweep (D27): Tuesday's sweep back,
+// alone between an anchor of Monday evening, after the sweep out, and
+// Wednesday's, which agree with it and not without it, is settled, and
+// Tuesday is rebuilt forward from Monday's anchor at 1,000.00.
 func TestSweepSplit(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	out := apiRow("T1", "2026-05-04", at("2026-05-04", 10, 0), -50000)
@@ -373,6 +377,16 @@ func TestSweepSplit(t *testing.T) {
 	if r := reasonOf(t, s, "2026-05-04", "sweep_split"); !sameReason(r, want) {
 		t.Errorf("the reason is\n%+v, want\n%+v", r, want)
 	}
+
+	alone := back
+	alone.PairKind, alone.PairRef, alone.PairAccountID, alone.Flags = "", "", 0, []string{"unpaired_sweep"}
+	in = covering(inputOf([]history.ValRow{alone}, nil, snapshotOf(t, "S0", 1, at("2026-05-04", 16, 5), 50000),
+		snapshotOf(t, "S1", 1, at("2026-05-06", 16, 5), 100000)), "api", dayRun{"2026-04-20", "2026-05-31"})
+	s = valued(t, in, "2026-05-04", "2026-05-06", at("2026-05-07", 12, 0), flat(nil))
+	sameDays(t, "the opposite of a sweep that the store lacks", s, map[string]string{
+		"2026-05-04": "exact at S0", "2026-05-05": "rebuilt forward S0", "2026-05-06": "exact at S1",
+	})
+	sameValues(t, "the opposite of a sweep that the store lacks", s, map[string]string{"2026-05-04": "500.00", "2026-05-05..2026-05-06": "1000.00"})
 }
 
 // Cash below 0 at the end of a day of a CASH account is noted, never a

@@ -97,8 +97,8 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	D27, R3, R7 doubts waiting_row, held out or uncertain       heldOut, phantoms
 //	                   linked_api_uncounted                     heldOut, phantoms
 //	                   tda_trade                                phantoms
-//	                   doubtful_row, pending_row,               flagged, phantoms
-//	                   sweep_unpaired
+//	                   doubtful_row, pending_row,               flagged, phantoms; and dropInside, of the opposite of a
+//	                   sweep_unpaired                           dropped sweep
 //	                   money_market_cash, symbol_unsure         mistaken; flagged, of rows that the store counts rightly
 //	                   option_end_sign                          unsettledSign
 //	D28 checks         negative_holding                         soldBefore, dropCredit, renamed
@@ -106,7 +106,9 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                   assignment_unaligned                     liveness: drawn, and parted, where the truth holds what
 //	                                                            the rows say (TestAssignmentWindow)
 //	                   sweep_split                              liveness: drawn, and parted, where the swept cash leaves
-//	                                                            the account's value (TestSweepSplit)
+//	                                                            the account's value (TestSweepSplit); of either, a row
+//	                                                            of a pair dropped (dropInside) leaves its days to the
+//	                                                            paths that reach them then
 //	                   negative_cash, a note                    drawn: CASH accounts
 //	D29 signs          the sign of an option's end              wrongSign, unsettledSign, drawn: ends of either sign
 //	D30 history        empty_before_history, before_history     drawn
@@ -3661,32 +3663,38 @@ func cutRun(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, ta *trueAccount
 	return n
 }
 
-// dropInside drops, each in turn, rows of tr, o being what the engine
-// makes of it, each posted between the anchors of a crossable stretch that
+// dropInside drops, each in turn, rows of tr, o being what the engine makes
+// of it, each posted between the anchors of a crossable stretch that
 // agrees, placed by neither by assumption and booked on or after the
 // first's market date, but a split's credit, which dropCredit drops, and a
 // row of an option, whose end's sign follows its opening row (perturb): up
 // to three drawn at random, and every one between two anchors of one market
 // date, such as interest posted at 21:00 between snapshots taken at 20:30
-// and at 00:05. It checks the days: no other day's mark, cash or value
-// changes, but that a row of the split's stock may leave the split's ratio
-// not known (split_ratio_unknown), and whether the basis read holds a split
-// of the closes whose ratio the credit's rows then do not fit
+// and at 00:05; the opposite of a dropped sweep is then flagged
+// unpaired_sweep, as the store flags a sweep without its opposite. It
+// checks the days: no other day's mark, cash or value changes, but that the
+// days that a path took one row of a pair of D28 on without the other, the
+// dropped row, missing sweep_split or assignment_unaligned, are left to the
+// paths that reach them now, held to the truth, and the days that the
+// opposite of a dropped sweep enters may be missing sweep_unpaired (D27),
+// and that a row of the split's stock may leave the split's ratio not known
+// (split_ratio_unknown), and whether the basis read holds a split of the
+// closes whose ratio the credit's rows then do not fit
 // (split_not_in_prices, basisOfSplit), and that a stretch that no longer
 // settles the rows that its anchors place by assumption leaves the days of
 // the paths from them missing, posting_assumed, or to another anchor or
-// path, held to the truth; and when the stretch shows it, every
-// day from the first anchor's market date to the day before the last day
-// whose rows the second may hold, the day it was taken when that was from
-// 04:00 before a session opened, and, when the first was taken outside a
-// session, every day that it would stand for, which, when the two anchors
-// are of one market date, as one taken at 16:05 on Friday and one at 00:05
-// on Saturday, the second would stand for too, is missing, disagrees,
-// naming the stretch among any others that do not agree, and no day is
-// wrong. A drop that leaves what the stretch's rows do not explain within
-// its tolerance, as of a few millionths, shows nowhere, and leaves its
-// days off by as much, which alone are not held to the truth. It returns
-// how many days the drops make missing.
+// path, held to the truth; and when the stretch shows it, every day from
+// the first anchor's market date to the day before the last day whose rows
+// the second may hold, the day it was taken when that was from 04:00 before
+// a session opened, and, when the first was taken outside a session, every
+// day that it would stand for, which, when the two anchors are of one
+// market date, as one taken at 16:05 on Friday and one at 00:05 on
+// Saturday, the second would stand for too, is missing, disagrees, naming
+// the stretch among any others that do not agree, and no day is wrong. A
+// drop that leaves what the stretch's rows do not explain within its
+// tolerance, as of a few millionths, shows nowhere, and leaves its days off
+// by as much, which alone are not held to the truth. It returns how many
+// days the drops make missing.
 func dropInside(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	type target struct {
@@ -3729,6 +3737,16 @@ func dropInside(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 		dropped := in.Rows[slices.IndexFunc(in.Rows, func(x history.ValRow) bool { return x.AccountID == at.account && x.Ref == at.ref })]
 		split := tr.split != nil && slices.ContainsFunc(dropped.Moves, func(m history.ValMove) bool { return m.Instrument == tr.split.id })
 		in.Rows = slices.DeleteFunc(in.Rows, func(x history.ValRow) bool { return x.AccountID == at.account && x.Ref == at.ref })
+		// The store pairs a sweep with its opposite, and flags one without it
+		// unpaired_sweep, as the opposite of a dropped sweep is then.
+		opposite := ""
+		if i := slices.IndexFunc(in.Rows, func(x history.ValRow) bool {
+			return dropped.PairKind == "sweep" && x.AccountID == dropped.PairAccountID && x.Ref == dropped.PairRef
+		}); i >= 0 {
+			x := &in.Rows[i]
+			x.PairKind, x.PairRef, x.PairAccountID, x.Flags = "", "", 0, append(slices.Clone(x.Flags), "unpaired_sweep")
+			opposite = x.Ref
+		}
 		after := outcomeOf(t, tr, in)
 		what := at.ref + " dropped"
 		a := after.accounts[at.account]
@@ -3765,11 +3783,20 @@ func dropInside(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 				// as they were. A stretch that no longer settles the rows that
 				// its anchors place by assumption leaves the days of the paths
 				// from them to others, which checkTruth holds, or to none
-				// (assumedIn).
+				// (assumedIn). A row of a pair of D28 dropped, as a sweep, leaves
+				// the days that a path took the other of the two on without it,
+				// missing sweep_split or assignment_unaligned, to the paths that
+				// reach them now, which checkTruth holds; and the days that the
+				// opposite of a dropped sweep, flagged unpaired_sweep, enters
+				// missing sweep_unpaired, but where a stretch settles it (D27).
 				changed := d.Mark != was.Mark || !sameCents(d.Cents, was.Cents) || !sameCents(d.CashCents, was.CashCents)
 				moved := d.Anchor != was.Anchor || d.Path != was.Path
-				if changed && (d.Mark != Missing && !moved ||
-					d.Mark == Missing && !assumedIn(a, d) && !byDesign(after.input, d) && (!split || !basisOfSplit(d, tr.split.id))) {
+				parted := was.Mark == Missing && slices.ContainsFunc(was.Reasons, func(r Reason) bool {
+					return (r.Code == "sweep_split" || r.Code == "assignment_unaligned") && slices.Contains(r.Refs, at.ref)
+				})
+				unpaired := slices.ContainsFunc(d.Reasons, func(r Reason) bool { return r.Code == "sweep_unpaired" && slices.Equal(r.Refs, []string{opposite}) })
+				if changed && !parted && (d.Mark != Missing && !moved ||
+					d.Mark == Missing && !unpaired && !assumedIn(a, d) && !byDesign(after.input, d) && (!split || !basisOfSplit(d, tr.split.id))) {
 					t.Errorf("%s, between %s and %s: %s, outside them, is %s %v %v, was %s %v", what, x.Snapshot, y.Snapshot, d.Day, d.Mark, d.Cents, d.Reasons, was.Mark, was.Cents)
 				}
 			}
