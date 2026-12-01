@@ -17,8 +17,8 @@ import (
 type observation struct {
 	price *Price
 	// per is the price of a unit exactly, when the float PerUnit does not
-	// hold it: a mark's market value over the quantity it is of; nil when
-	// PerUnit is the price.
+	// hold it: a mark's market value, to the cent, over the quantity it is
+	// of; nil when PerUnit is the price.
 	per            *big.Rat
 	reasons, notes []Reason
 }
@@ -57,11 +57,12 @@ type instrumentPrices struct {
 	// why; or a price that every day takes, of the day's last session, as
 	// a money market fund's unit.
 	otherwise observation
-	// unhandled is, when a split or a share event moved the instrument, the
+	// unhandled is, when the instrument has a split or a share event, the
 	// first day whose holding of it an observation may price, and
 	// unhandledWhy the reason basis_unhandled of each day before it, whose
-	// quantities may be on another basis than its closes; "" when none
-	// moved it.
+	// quantities may be on another basis than its closes: the day of its
+	// last event; or everyDay, no day, when its basis read may not yet hold
+	// an event whose row moved its shares; "" when it has none.
 	unhandled    nytime.Date
 	unhandledWhy Reason
 	// notes are the notes of each observation that prices it, such as
@@ -108,22 +109,25 @@ func (p *prices) observe(account int64, id string, c calendarDay) observation {
 // (D19), and kept in it when keep says so; instruments name them.
 //
 //   - A day that no anchor gives is missing, with the reasons why.
-//   - A day whose every holding an observation prices is exact when an
-//     anchor stands for it, else rebuilt, with what its holdings rest on:
-//     an exact day's window unconfirmed, a rebuilt one's path one_sided,
-//     the days its path crosses that api_file alone covers
-//     (history_not_established), a holding taken as 0 (dust), the account's
-//     start (empty_before_history); and the notes on its prices. Its value
-//     is its cash and each holding's value, rounded once.
+//   - A day whose every holding an observation prices, and whose value
+//     fits, is exact when an anchor stands for it, else rebuilt, with what
+//     its holdings rest on: an exact day's window unconfirmed, a rebuilt
+//     one's path one_sided, the days its path crosses that api_file alone
+//     covers (history_not_established), a holding taken as 0 (dust), the
+//     account's start (empty_before_history); and the notes on its prices.
+//     Its value is its cash and each holding's value, rounded once.
 //   - Any other day is missing, with every reason that leaves a holding
-//     unpriced, its cash and its holdings as the path gives them, and the
-//     part of its value that is known: its cash and each holding priced,
-//     shown but never a value.
+//     unpriced, and unpriced when the sum of its cash and its holdings'
+//     values does not fit in cents; its cash and its holdings as the path
+//     gives them, and the part of its value that is known, when that
+//     fits: its cash and each holding priced, shown but never a value.
 //
 // A holding is valued at its observation's price, exactly, times its
 // quantity and Basis, B of D21, rounded once (D35): B is 1 until the basis
 // of splits is worked out, and the prices step leaves a day that it may not
-// be 1 on to no observation (basis_unhandled).
+// be 1 on to no observation (basis_unhandled): each day before an
+// instrument's last split or share event, and each day of it while its
+// basis read may not yet hold a split or a share event that moved it.
 func (a *account) mark(p place, pr *prices, instruments map[string]history.ValInstrument, keep bool) Day {
 	d := Day{Day: p.day, Mark: Missing, Covered: p.covered}
 	if p.from == nil {
@@ -131,7 +135,7 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 		return d
 	}
 	d.Anchor, d.Path, d.CashCents = p.from.Snapshot, p.path, new(p.held.cash)
-	value := p.held.cash
+	value, fits := p.held.cash, true
 	var reasons, notes []Reason
 	for _, id := range slices.Sorted(maps.Keys(p.held.micros)) {
 		h := Holding{ID: id, Micros: p.held.micros[id], Basis: Ratio{1, 1}}
@@ -145,7 +149,9 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 		if o.price != nil {
 			if cents, ok := o.cents(h.Micros, h.Basis); ok {
 				h.Price, h.Cents = o.price, new(cents)
-				value += cents
+				if fits {
+					value, fits = addCents(value, cents)
+				}
 				notes = append(notes, o.notes...)
 			} else {
 				reasons = append(reasons, Reason{Code: "unpriced", IDs: []string{id}, Text: fmt.Sprintf("the value of %s %s does not fit", formatMicros(h.Micros), id)})
@@ -157,8 +163,14 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 			d.Holdings = append(d.Holdings, h)
 		}
 	}
+	if !fits {
+		reasons = append(reasons, Reason{Code: "unpriced", Text: "the value of the day, its cash and the values of its holdings, does not fit"})
+	}
 	if len(reasons) > 0 {
-		d.Reasons, d.KnownCents = reasons, new(value)
+		d.Reasons = reasons
+		if fits {
+			d.KnownCents = new(value)
+		}
 		return d
 	}
 	d.Mark = Rebuilt

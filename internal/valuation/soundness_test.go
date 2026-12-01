@@ -963,25 +963,25 @@ var perturbations = []perturbation{
 // market values; its value is the truth's within those bounds at the day's
 // closes, each rounded up to the cent, and an exact day's, but one noted
 // unconfirmed, the truth's to the cent. Each stock that it holds is priced
-// by the close of its last session, never another's. A holding that the
-// day takes as 0 (dust) is within those bounds of 0 as the path rebuilt
-// it, its note naming that many History rows, and is held to the truth as
-// the path rebuilt it: the truth may be up to twice the bounds from 0, as
-// a few partial sales by History rows leave it. An exact or rebuilt day is
-// noted history_not_established when its path crosses a day that api_file
-// alone covers, and only then. A day whose anchor misplaces a row is not
-// held to the truth: the doubts of R4, posting_assumed, are to make those
-// days missing. Of an account whose coverage leaves out no day, no day
-// from the day before its first covered day to the last is missing but the
-// days of a crossable stretch that does not agree because an anchor
-// misplaces a row, and every day when none of its snapshots is admitted;
-// that first day is noted empty_before_history when the account held
-// nothing before its history and its anchor's cash is the truth's, and
-// only then, and the days before it are before_history. Of an account
-// whose coverage leaves out a few days, every missing day is not_whole,
-// naming those days, with the edit that says complete the History file of
-// unknown completeness that covers them, if one does; before_history; or
-// disagrees, as before.
+// by the close of its last session, never another's, nor by an anchor's
+// mark while the read served that close. A holding that the day takes as 0
+// (dust) is within those bounds of 0 as the path rebuilt it, its note
+// naming that many History rows, and is held to the truth as the path
+// rebuilt it: the truth may be up to twice the bounds from 0, as a few
+// partial sales by History rows leave it. An exact or rebuilt day is noted
+// history_not_established when its path crosses a day that api_file alone
+// covers, and only then. A day whose anchor misplaces a row is not held to
+// the truth: the doubts of R4, posting_assumed, are to make those days
+// missing. Of an account whose coverage leaves out no day, no day from the
+// day before its first covered day to the last is missing but the days of a
+// crossable stretch that does not agree because an anchor misplaces a row,
+// and every day when none of its snapshots is admitted; that first day is
+// noted empty_before_history when the account held nothing before its
+// history and its anchor's cash is the truth's, and only then, and the days
+// before it are before_history. Of an account whose coverage leaves out a
+// few days, every missing day is not_whole, naming those days, with the
+// edit that says complete the History file of unknown completeness that
+// covers them, if one does; before_history; or disagrees, as before.
 //
 // Each perturbation, made at a row posted between the anchors of a
 // crossable stretch that agrees, and placed by neither by assumption,
@@ -1448,8 +1448,9 @@ func ceilCents(micros int64, price *big.Rat) int64 {
 // its path crosses a day that api_file alone covers, and only then. Each
 // holding that it prices is priced by the close of the day's last session,
 // never another's, as the read of the stock's prices served it, the truth's;
-// or, on a day that an anchor stands for, by the anchor's mark: the market
-// value of its positions of the stock over their quantity.
+// or, on a day that an anchor stands for, of a session that the read served
+// no close above 0 of, by the anchor's mark: the market values of its
+// positions of the stock, each to the cent, over their quantity.
 //
 // Its holdings are what the account held at the end of the day, each
 // instrument within 50 millionths for each History row of it on the path
@@ -1536,6 +1537,11 @@ func checkTruth(t *testing.T, tr *truth, o *outcome, what string) (n, later int)
 					if day.Path != pathAt || p.From != day.Anchor || p.Session != session {
 						t.Errorf("%saccount %d's %s, %s from %s, prices %s by the mark of %s of the session %s; want its anchor's, of %s",
 							what, ta.id, day.Day, day.Path, day.Anchor, h.ID, p.From, p.Session, session)
+						continue
+					}
+					if v := o.input.Prices[h.ID]; v != nil && slices.ContainsFunc(v.Bars, func(b history.PriceBar) bool { return b.Day == session && b.Close > 0 }) {
+						t.Errorf("%saccount %d's %s prices %s by the mark of %s, though %s served its close of %s",
+							what, ta.id, day.Day, h.ID, p.From, v.Basis.Ref, session)
 						continue
 					}
 					price[h.ID] = markPrice(x, h.ID)
@@ -1871,13 +1877,15 @@ func unknownAmount(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 // sameCents reports whether a and b are both nil or the same amount.
 func sameCents(a, b *int64) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
 
-// markPrice returns x's mark of the instrument id: the market value of its
-// positions of id over their quantity, long less short, a unit's, exactly.
+// markPrice returns x's mark of the instrument id: the market values of its
+// positions of id, each rounded to the cent, over their quantity, long less
+// short, a unit's, exactly.
 func markPrice(x *anchor, id string) *big.Rat {
 	value, micros := new(big.Rat), int64(0)
 	for _, p := range x.snap.Positions {
 		if p.Instrument == id {
-			value.Add(value, new(big.Rat).SetFloat64(*p.MarketValue))
+			cents, _ := dollarCents(*p.MarketValue)
+			value.Add(value, big.NewRat(cents, 100))
 			micros += *p.LongMicros - *p.ShortMicros
 		}
 	}

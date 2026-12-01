@@ -57,7 +57,9 @@
 // candle of, as of a halt. A mark of 0 is no price, a future is never
 // priced, and no trade's price is ever used. Until the basis of a price
 // across a split is worked out, a stock's days before a split or a share
-// event that moved it are not priced.
+// event that moved it, or a spin-off from it, are not priced, nor are any
+// of its days while its read of prices may not yet hold a split or a share
+// event that moved it.
 //
 // So far Compute gives each account's days, their paths, prices and marks,
 // and the stretches; the total and the issues are still to come.

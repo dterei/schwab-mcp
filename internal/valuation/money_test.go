@@ -11,10 +11,10 @@ import (
 // it rounds from its float's exact value, so that 4,244.62, a little under
 // in binary, is 424,462 cents; 2.1788 AAPL at 227.51 is 495.698788, 495.70,
 // and on a 2-for-1 basis 991.397576, 991.40; half a cent rounds away from
-// 0 either way; and what is no number, or does not fit, is refused. An
-// amount is written as dollars with two places, a negative one with a
-// minus sign before it alone; a quantity as units with the places it
-// needs.
+// 0 either way; and what is no number, or does not fit, is refused, as is
+// a sum of two amounts that does not fit, either way. An amount is written
+// as dollars with two places, a negative one with a minus sign before it
+// alone; a quantity as units with the places it needs.
 func TestCents(t *testing.T) {
 	for _, c := range []struct {
 		r    *big.Rat
@@ -56,6 +56,22 @@ func TestCents(t *testing.T) {
 	}
 	if _, ok := holdingCents(1, 1, Ratio{}); ok {
 		t.Error("holdingCents with the zero Ratio is ok")
+	}
+	for _, c := range []struct {
+		a, b int64
+		ok   bool
+	}{
+		{math.MaxInt64 - 1, 1, true},
+		{math.MaxInt64, 1, false},
+		{math.MinInt64 + 1, -1, true},
+		{math.MinInt64, -1, false},
+		{math.MaxInt64, math.MinInt64, true},
+		{6e18, 6e18, false},
+		{-6e18, -6e18, false},
+	} {
+		if got, ok := addCents(c.a, c.b); ok != c.ok || ok && got != c.a+c.b {
+			t.Errorf("addCents(%d, %d) = %d, %v; want it to fit %v", c.a, c.b, got, ok, c.ok)
+		}
 	}
 	for c, want := range map[int64]string{0: "0.00", 5: "0.05", 153217: "1532.17", -5: "-0.05", -105: "-1.05"} {
 		if got := formatCents(c); got != want {

@@ -59,6 +59,13 @@ func valueCents(micros int64, price *big.Rat, basis Ratio) (int64, bool) {
 	return roundCents(v)
 }
 
+// addCents returns a plus b, in cents, and whether the sum fits in an
+// int64.
+func addCents(a, b int64) (int64, bool) {
+	s := a + b
+	return s, (a >= 0) != (b >= 0) || (s >= 0) == (a >= 0)
+}
+
 // formatCents writes an amount in cents as dollars with two places.
 func formatCents(c int64) string {
 	sign := ""

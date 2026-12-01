@@ -1,7 +1,9 @@
 package valuation
 
 import (
+	"cmp"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -44,6 +46,15 @@ func pricedInput(rows []history.ValRow, instruments map[string]history.ValInstru
 	return in
 }
 
+// worth writes an amount of cents as dollars, or "nothing" when there is
+// none.
+func worth(cents *int64) string {
+	if cents == nil {
+		return "nothing"
+	}
+	return formatCents(*cents)
+}
+
 // typed returns v with the asset type of its positions of the instrument
 // id set to asset.
 func typed(v history.ValSnapshot, id, asset string) history.ValSnapshot {
@@ -68,15 +79,19 @@ func typed(v history.ValSnapshot, id, asset string) history.ValSnapshot {
 // money market fund takes a unit, 1, on every day.
 //
 // A security known by its CUSIP alone that its anchor values at 0 is
-// missing on that anchor's day, zero_mark, and unpriced on the others. A
-// fund that is no money market fund takes its anchor's mark, never the
-// closes of its read, until they are verified (fund_unverified). A money
+// missing on that anchor's day, zero_mark, and unpriced on the others; so
+// is one that a long position values below 0, unpriced on its anchor's day
+// too. A stock whose symbol is no ticker takes its anchor's mark, as a
+// CUSIP does. A fund that is no money market fund takes its anchor's mark,
+// never the closes of its read, until they are verified (fund_unverified),
+// whether its security or only a position of it says MUTUAL_FUND. A money
 // market fund is one that some admitted anchor holds as a MUTUAL_FUND,
 // though another does not, every admitted anchor values at its quantity
-// within a cent, though one is a cent off, and every counted row giving a
-// price trades at 1.00; it is not when an anchor values it 2 cents off, a
-// row trades it at 1.01, or no anchor holds it as a MUTUAL_FUND, each
-// named.
+// within a cent, though one is a cent off and a refused snapshot 2 cents,
+// and every counted row giving a price trades at 1.00; it is not when an
+// anchor values it 2 cents off, as 1000.019 for 1000 is once rounded to
+// the cent, a row trades it at 1.01, or no anchor holds it as a
+// MUTUAL_FUND, each named.
 func TestPrices(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-11", 12, 0)
@@ -158,53 +173,89 @@ func TestPrices(t *testing.T) {
 	}
 
 	const cusip = "00507V109"
-	in = pricedInput(nil, map[string]history.ValInstrument{cusip: {ID: cusip, Kind: "cusip", Symbol: cusip}}, nil,
-		snapshotOf(t, "S1", 1, at("2026-05-05", 16, 5), 100000, held{cusip, 5_000_000, 0}))
-	s = valued(t, in, "2026-05-04", "2026-05-06", now, nil)
-	sameDays(t, "a mark of 0", s, map[string]string{
-		"2026-05-04": "missing back S1 unpriced",
-		"2026-05-05": "missing at S1 zero_mark",
-		"2026-05-06": "missing forward S1 unpriced",
-	})
-	if r := reasonOf(t, s, "2026-05-05", "zero_mark"); !sameReason(r, Reason{
-		Code: "zero_mark", IDs: []string{cusip}, Refs: []string{"S1"}, Text: "S1 values its 5 of " + cusip + " at 0, which is no price",
-	}) || *dayOf(t, s, "2026-05-05").KnownCents != 100000 {
-		t.Errorf("2026-05-05 is %+v, want missing zero_mark with its cash known", dayOf(t, s, "2026-05-05"))
+	for _, c := range []struct {
+		what  string
+		price float64 // what S1 values a unit at
+		code  string
+		text  string
+	}{
+		{what: "a mark of 0", price: 0, code: "zero_mark", text: "S1 values its 5 of " + cusip + " at 0, which is no price"},
+		{
+			what: "a long position valued below 0", price: -0.2, code: "unpriced",
+			text: "S1 values its 5 of " + cusip + " at -1.00, whose sign is not the quantity's, which is no price",
+		},
+	} {
+		in = pricedInput(nil, map[string]history.ValInstrument{cusip: {ID: cusip, Kind: "cusip", Symbol: cusip}}, nil,
+			snapshotOf(t, "S1", 1, at("2026-05-05", 16, 5), 100000, held{cusip, 5_000_000, c.price}))
+		s = valued(t, in, "2026-05-04", "2026-05-06", now, nil)
+		sameDays(t, c.what, s, map[string]string{
+			"2026-05-04": "missing back S1 unpriced",
+			"2026-05-05": "missing at S1 " + c.code,
+			"2026-05-06": "missing forward S1 unpriced",
+		})
+		if r := reasonOf(t, s, "2026-05-05", c.code); !sameReason(r, Reason{Code: c.code, IDs: []string{cusip}, Refs: []string{"S1"}, Text: c.text}) ||
+			!sameCents(dayOf(t, s, "2026-05-05").KnownCents, new(int64(100000))) {
+			t.Errorf("%s: 2026-05-05 is %+v, want missing %s with its cash known", c.what, dayOf(t, s, "2026-05-05"), c.code)
+		}
 	}
 
-	in = pricedInput(nil, map[string]history.ValInstrument{"SWPPX": {ID: "SWPPX", Kind: "stock", Symbol: "SWPPX", AssetType: mutualFund}},
-		map[string]*history.ValPrices{"SWPPX": readOf(t, "P1", "2026-04-27", "2026-05-08", at("2026-05-09", 7, 0), map[nytime.Date]float64{
-			"2026-05-04": 80, "2026-05-05": 80, "2026-05-06": 80,
-		})},
-		typed(snapshotOf(t, "S1", 1, at("2026-05-05", 16, 5), 0, held{"SWPPX", 10_000_000, 80.5}), "SWPPX", mutualFund))
+	in = pricedInput(nil, map[string]history.ValInstrument{"ABCDEFGH": {ID: "ABCDEFGH", Kind: "stock", Symbol: "ABCDEFGH"}}, nil,
+		snapshotOf(t, "S1", 1, at("2026-05-05", 16, 5), 0, held{"ABCDEFGH", 10_000_000, 12.5}))
 	s = valued(t, in, "2026-05-04", "2026-05-06", now, nil)
-	sameDays(t, "a fund", s, map[string]string{
-		"2026-05-04": "missing back S1 fund_unverified",
+	sameDays(t, "a stock whose symbol is no ticker", s, map[string]string{
+		"2026-05-04": "missing back S1 unpriced",
 		"2026-05-05": "exact at S1",
-		"2026-05-06": "missing forward S1 fund_unverified",
+		"2026-05-06": "missing forward S1 unpriced",
 	})
-	if d := dayOf(t, s, "2026-05-05"); *d.Cents != 80500 || d.Holdings[0].Price.Source != "mark" {
-		t.Errorf("a fund: 2026-05-05 is %+v, want 805.00 by its mark, not its close", d)
+	if r := reasonOf(t, s, "2026-05-06", "unpriced"); r.Text != "ABCDEFGH is a stock whose symbol is no ticker, which no read of daily prices serves: "+
+		"an anchor's mark prices it, on the days that the anchor stands for" || !sameCents(dayOf(t, s, "2026-05-05").Cents, new(int64(12500))) {
+		t.Errorf("a stock whose symbol is no ticker: 2026-05-06's unpriced is %+v, and 2026-05-05 is worth %s, want 125.00", r, worth(dayOf(t, s, "2026-05-05").Cents))
 	}
-	if r := reasonOf(t, s, "2026-05-06", "fund_unverified"); !reflect.DeepEqual(r.Refs, []string{"S1"}) ||
-		r.Text != "SWPPX is a fund whose closes nothing has verified, and no money market fund, since S1 values 10 of it at 805.00: "+
-			"an anchor's mark prices it, on the days that the anchor stands for" {
-		t.Errorf("a fund: 2026-05-06's fund_unverified is %+v", r)
+
+	// asset is the asset type of SWPPX itself, as the store knows it.
+	for _, asset := range []string{mutualFund, ""} {
+		in = pricedInput(nil, map[string]history.ValInstrument{"SWPPX": {ID: "SWPPX", Kind: "stock", Symbol: "SWPPX", AssetType: asset}},
+			map[string]*history.ValPrices{"SWPPX": readOf(t, "P1", "2026-04-27", "2026-05-08", at("2026-05-09", 7, 0), map[nytime.Date]float64{
+				"2026-05-04": 80, "2026-05-05": 80, "2026-05-06": 80,
+			})},
+			typed(snapshotOf(t, "S1", 1, at("2026-05-05", 16, 5), 0, held{"SWPPX", 10_000_000, 80.5}), "SWPPX", mutualFund))
+		s = valued(t, in, "2026-05-04", "2026-05-06", now, nil)
+		what := "a fund, " + cmp.Or(asset, "a MUTUAL_FUND by its position alone")
+		sameDays(t, what, s, map[string]string{
+			"2026-05-04": "missing back S1 fund_unverified",
+			"2026-05-05": "exact at S1",
+			"2026-05-06": "missing forward S1 fund_unverified",
+		})
+		if d := dayOf(t, s, "2026-05-05"); *d.Cents != 80500 || d.Holdings[0].Price.Source != "mark" {
+			t.Errorf("%s: 2026-05-05 is %+v, want 805.00 by its mark, not its close", what, d)
+		}
+		if r := reasonOf(t, s, "2026-05-06", "fund_unverified"); !reflect.DeepEqual(r.Refs, []string{"S1"}) ||
+			r.Text != "SWPPX is a fund whose closes nothing has verified, and no money market fund, since S1 values 10 of it at 805.00: "+
+				"an anchor's mark prices it, on the days that the anchor stands for" {
+			t.Errorf("%s: 2026-05-06's fund_unverified is %+v", what, r)
+		}
 	}
 
 	for _, c := range []struct {
 		what     string
 		price    float64 // what S2 values a share at
+		value    float64 // what S2 values its 1000 at, when not 1000 times price
 		asset    string  // S2's asset type of it
 		trade    float64 // T1's price
 		refs     []string
 		why      string // "" for a money market fund
 		equityS1 bool
+		refused  bool // whether S0, refused, values it at 1000.02
 	}{
 		{what: "valued at its quantity, traded at 1.00", price: 1, asset: mutualFund, trade: 1},
 		{what: "a cent off its quantity", price: 1.00001, asset: mutualFund, trade: 1},
 		{what: "a MUTUAL_FUND at one snapshot", price: 1, asset: "EQUITY", trade: 1},
+		{what: "two cents off its quantity at a refused snapshot", price: 1, asset: mutualFund, trade: 1, refused: true},
 		{what: "two cents off its quantity", price: 1.00002, asset: mutualFund, trade: 1, refs: []string{"S2"}, why: "S2 values 1000 of it at 1000.02"},
+		{
+			what: "two cents off its quantity, rounded", price: 1.00002, value: 1000.019, asset: mutualFund, trade: 1,
+			refs: []string{"S2"}, why: "S2 values 1000 of it at 1000.02",
+		},
 		{what: "traded at 1.01", price: 1, asset: mutualFund, trade: 1.01, refs: []string{"T1"}, why: "T1 trades it at 1.01"},
 		{what: "a MUTUAL_FUND at no snapshot", price: 1, asset: "EQUITY", trade: 1, why: "no snapshot that anchors an account holds it as a MUTUAL_FUND", equityS1: true},
 	} {
@@ -214,7 +265,16 @@ func TestPrices(t *testing.T) {
 			s1 = typed(s1, "MMF", mutualFund)
 		}
 		s2 := typed(snapshotOf(t, "S2", 1, at("2026-05-07", 16, 5), 0, held{"MMF", 1_000_000_000, c.price}), "MMF", c.asset)
-		in := pricedInput(rows, map[string]history.ValInstrument{"MMF": {ID: "MMF", Kind: "stock", Symbol: "MMF", AssetType: mutualFund}}, nil, s1, s2)
+		if c.value != 0 {
+			s2.Positions[0].MarketValue = new(c.value)
+		}
+		snapshots := []history.ValSnapshot{s1, s2}
+		if c.refused {
+			s0 := typed(snapshotOf(t, "S0", 1, at("2026-05-04", 16, 5), 0, held{"MMF", 1_000_000_000, 1.00002}), "MMF", mutualFund)
+			s0.LiquidationCents = nil
+			snapshots = append([]history.ValSnapshot{s0}, snapshots...)
+		}
+		in := pricedInput(rows, map[string]history.ValInstrument{"MMF": {ID: "MMF", Kind: "stock", Symbol: "MMF", AssetType: mutualFund}}, nil, snapshots...)
 		day := dayOf(t, valued(t, in, "2026-05-06", "2026-05-06", now, nil), "2026-05-06")
 		if c.why == "" {
 			if want := (&Price{Source: "unit", Session: "2026-05-06", PerUnit: 1, From: "S1"}); summary(day) != "rebuilt forward S1" ||
@@ -242,10 +302,15 @@ func TestPrices(t *testing.T) {
 // the read was answered is not used, though the input hold it, nor one
 // outside the days that the read asked for: their days are no_price_read.
 // A day that the basis read left out (recorded absent) is no_candle, though
-// an older read served it, whose figures stay as evidence only. The basis
-// is the latest answered read that served candles: a read answered empty,
-// or refused, after it does not take its place, and the days after the
-// basis's last are no_price_read, naming it.
+// an older read served it, whose figures stay as evidence only; so is one
+// whose candle has a close that is no number, as the store reads a close
+// it could not keep, or one of 0, and an anchor's mark prices such a day
+// that the anchor stands for, as on a halt. An anchor taken at 00:05 the
+// next day, as a schedule in Pacific time takes one, stands for a session
+// whose close the read served, and that close, not its mark, prices it.
+// The basis is the latest answered read that served candles: a read
+// answered empty, or refused, after it does not take its place, and the
+// days after the basis's last are no_price_read, naming it.
 func TestCloses(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	week := map[nytime.Date]float64{"2026-05-04": 250, "2026-05-05": 251, "2026-05-06": 252, "2026-05-07": 253, "2026-05-08": 254}
@@ -319,6 +384,39 @@ func TestCloses(t *testing.T) {
 		t.Errorf("a day the basis read left out: 2026-05-06's no_candle names %v, want P2", r.Refs)
 	}
 
+	// S2, on Thursday's evening, holds VTI at 253.5 a share, and P1 served
+	// Tuesday's close as no number and Thursday's as 0.
+	v = readOf(t, "P1", "2026-04-27", "2026-05-08", settled, week)
+	v.Bars[1].Close, v.Bars[3].Close = math.NaN(), 0
+	in := pricedInput(nil, map[string]history.ValInstrument{"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI"}}, map[string]*history.ValPrices{"VTI": v},
+		snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 0, held{"VTI", 10_000_000, 250}),
+		snapshotOf(t, "S2", 1, at("2026-05-07", 16, 5), 0, held{"VTI", 10_000_000, 253.5}))
+	s = valued(t, in, "2026-05-04", "2026-05-10", at("2026-05-11", 12, 0), nil)
+	sameDays(t, "closes that are no number and 0", s, map[string]string{
+		"2026-05-04":             "exact at S1",
+		"2026-05-05":             "missing forward S1 no_candle",
+		"2026-05-06":             "rebuilt forward S1",
+		"2026-05-07":             "exact at S2",
+		"2026-05-08..2026-05-10": "rebuilt forward S2 one_sided",
+	})
+	if r := reasonOf(t, s, "2026-05-05", "no_candle"); !sameReason(r, Reason{
+		Code: "no_candle", IDs: []string{"VTI"}, Refs: []string{"P1"},
+		Text: "P1 served a candle of VTI's session of 2026-05-05 without a close above 0, and no other session's close stands for it",
+	}) {
+		t.Errorf("closes that are no number and 0: 2026-05-05's no_candle is %+v", r)
+	}
+	if d := dayOf(t, s, "2026-05-07"); !sameCents(d.Cents, new(int64(253500))) || d.Holdings[0].Price == nil || d.Holdings[0].Price.Source != "mark" {
+		t.Errorf("closes that are no number and 0: 2026-05-07 is %+v, want 2,535.00 by S2's mark", d)
+	}
+
+	in = pricedInput(nil, map[string]history.ValInstrument{"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI"}},
+		map[string]*history.ValPrices{"VTI": readOf(t, "P1", "2026-04-27", "2026-05-08", settled, week)},
+		snapshotOf(t, "S1", 1, at("2026-05-05", 0, 5), 0, held{"VTI", 10_000_000, 249.9}))
+	d := dayOf(t, valued(t, in, "2026-05-04", "2026-05-04", at("2026-05-11", 12, 0), nil), "2026-05-04")
+	if p := d.Holdings[0].Price; summary(d) != "exact at S1" || *d.Cents != 250000 || p.Source != "close" || p.From != "P1" {
+		t.Errorf("an anchor taken at 00:05 the next day: 2026-05-04 is %s, worth %s, priced %+v; want exact at 2,500.00, P1's close", summary(d), worth(d.Cents), p)
+	}
+
 	v = readOf(t, "P1", "2026-04-27", "2026-05-06", at("2026-05-07", 7, 0), map[nytime.Date]float64{"2026-05-04": 250, "2026-05-05": 251, "2026-05-06": 252})
 	v.Reads = append(v.Reads,
 		history.ValPriceRead{Ref: "P2", First: "2026-04-27", Last: "2026-05-08", SentAt: settled, AnsweredAt: settled, Outcome: "answered", Empty: true},
@@ -355,6 +453,9 @@ func TestCloses(t *testing.T) {
 // holds is worth Schwab's market value of it to the cent, whatever its
 // price a unit, and half the face, after a sale posted after the fetch,
 // half of that value; it is unpriced on the days that no anchor stands for.
+// Two lots of it whose market values are off the cent grid are worth what
+// the anchor's cash takes them at, each rounded to the cent, so that the
+// anchor's day is worth its liquidation value.
 func TestBondByMark(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	const bond = "91282CJN6"
@@ -376,6 +477,20 @@ func TestBondByMark(t *testing.T) {
 	}
 	if h := dayOf(t, s, "2026-05-07").Holdings[0]; *h.SchwabCents != *h.Cents {
 		t.Errorf("2026-05-07's bond is worth %d cents, and Schwab's value of it is %d", *h.Cents, *h.SchwabCents)
+	}
+
+	// S3 holds two lots of the bond, each valued at 100.006, off the cent
+	// grid: 100.01 each to its cash and to Schwab's figures, 200.02 in all,
+	// though the sum of the two, 200.012, rounds to 200.01.
+	v := snapshotOf(t, "S3", 1, at("2026-05-08", 16, 5), 100000, held{bond, 100_000_000, 1.0001}, held{bond, 100_000_000, 1.0001})
+	for i := range v.Positions {
+		v.Positions[i].MarketValue = new(100.006)
+	}
+	in = pricedInput(nil, map[string]history.ValInstrument{bond: {ID: bond, Kind: "bond", Symbol: bond, AssetType: "FIXED_INCOME"}}, nil, v)
+	day := dayOf(t, valued(t, in, "2026-05-08", "2026-05-08", at("2026-05-09", 12, 0), nil), "2026-05-08")
+	if h := day.Holdings[0]; day.Mark != Exact || *day.Cents != *v.LiquidationCents || *h.Cents != 20002 || *h.SchwabCents != *h.Cents {
+		t.Errorf("two lots off the cent grid: 2026-05-08 is %s, worth %s, the bond %s, as Schwab values it %s; want exact, worth S3's liquidation value, %s, the bond 200.02 as Schwab values it",
+			day.Mark, worth(day.Cents), worth(h.Cents), worth(h.SchwabCents), formatCents(*v.LiquidationCents))
 	}
 }
 
@@ -401,13 +516,21 @@ func TestFutures(t *testing.T) {
 	}
 }
 
-// Of an instrument that takes closes, a day before the last split or share
-// event that moved it is unpriced, basis_unhandled, until the basis of a
-// price is worked out (D21-D23), even a day that an anchor stands for; the
-// days from it are priced. Such an event is a History row of a split, a
-// split of its closes between two reads, and a row that moves its shares
+// Of an instrument that takes closes, a day before its last split or share
+// event is unpriced, basis_unhandled, until the basis of a price is worked
+// out (D21-D23), even a day that an anchor stands for; the days from it are
+// priced. Such an event is a History row of a split; a split of its closes
+// between two reads, before the first day on its new basis, or on every
+// day when the newer read served none on it; a row that moves its shares
 // as a share event: one of RECEIVE_AND_DELIVER that the probes have not
-// settled, but not once you book it a transfer. The last of them counts.
+// settled, but not once you book it a transfer; and a History row of a
+// spin-off from it, of an account that held it across the row's day, whose
+// new shares are a plain row. The last of them counts. But while its basis
+// read may not hold a row that moved its shares, every day of it is
+// unpriced (D22): when the read was answered before the fifth session
+// after the row's day had closed, as on the evening of a split's payable
+// day, before its ex-date, and no split of its closes shows a new basis
+// from that day or later.
 func TestBasisUnhandled(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	split := fileRow("C1.1", "2026-05-06", "2026-05-06", 0, vtiMove(10_000_000))
@@ -417,14 +540,34 @@ func TestBasisUnhandled(t *testing.T) {
 	transfer := probe
 	transfer.Category = "transfer_in"
 	revision := history.ValPriceAdjustment{Older: "P1", Newer: "P2", PriceAdjustment: history.PriceAdjustment{Kind: "split", Before: "2026-05-07", Factor: 0.5, P: 2, Q: 1, Days: 8}}
+	everyDayRevision := history.ValPriceAdjustment{Older: "P1", Newer: "P2", PriceAdjustment: history.PriceAdjustment{Kind: "split", Factor: 0.5, P: 2, Q: 1, Days: 9}}
 	revised := Reason{
 		Code: "basis_unhandled", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"},
 		Text: "P2's closes of VTI before 2026-05-07 are P1's times 1/2, as of a 2-for-1 split: its quantities before then may be on another basis than its closes, which the series does not yet work out",
 	}
+	// notInRead is the reason of every day while P2 may not hold the row
+	// ref yet, what saying what the row did, and fifth being the fifth
+	// session after its day.
+	notInRead := func(ref, what string, fifth nytime.Date) Reason {
+		return Reason{
+			Code: "basis_unhandled", IDs: []string{"VTI"}, Refs: []string{ref, "P2"},
+			Text: what + ", and P2 was answered before " + string(fifth) + "'s session, the fifth after it, had closed, so that P2's closes may not hold it yet: " +
+				"VTI's quantities on any day may be on another basis than its closes, which the series does not yet work out; schwabtx prices -symbols VTI, run after then, reads them again",
+		}
+	}
+	closes := map[nytime.Date]float64{"2026-05-05": 251, "2026-05-06": 126, "2026-05-07": 127, "2026-05-08": 128}
+	everyDayCut := map[string]string{"2026-05-04": "missing at S1 basis_unhandled", "2026-05-05..2026-05-08": "missing forward S1 basis_unhandled"}
 	for _, c := range []struct {
 		what     string
 		rows     []history.ValRow
-		revision bool
+		revision *history.ValPriceAdjustment
+		// answered is when P2 was answered, the zero time for 2026-05-14 at
+		// 07:00, after the fifth session after each row's day had closed;
+		// last is the last day that it asked for, "" for 2026-05-08; and
+		// served are the closes that it served, nil for closes.
+		answered time.Time
+		last     nytime.Date
+		served   map[nytime.Date]float64
 		want     map[string]string
 		reason   Reason
 	}{
@@ -441,13 +584,21 @@ func TestBasisUnhandled(t *testing.T) {
 			},
 		},
 		{
-			what: "a split of its closes", revision: true,
+			what: "a split of its closes", revision: &revision,
 			want: map[string]string{
 				"2026-05-04":             "missing at S1 basis_unhandled",
 				"2026-05-05..2026-05-06": "missing forward S1 basis_unhandled",
 				"2026-05-07..2026-05-08": "rebuilt forward S1 one_sided",
 			},
 			reason: revised,
+		},
+		{
+			what: "a split of its closes on every day that both reads served", revision: &everyDayRevision,
+			want: everyDayCut,
+			reason: Reason{
+				Code: "basis_unhandled", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"},
+				Text: "P2's closes of VTI are P1's times 1/2 on every day that both served, as of a 2-for-1 split: its quantities on any day may be on another basis than its closes, which the series does not yet work out",
+			},
 		},
 		{
 			what: "a share event", rows: []history.ValRow{probe},
@@ -465,7 +616,8 @@ func TestBasisUnhandled(t *testing.T) {
 			want: map[string]string{"2026-05-04": "exact at S1", "2026-05-05..2026-05-08": "rebuilt forward S1 one_sided"},
 		},
 		{
-			what: "the last of three", rows: []history.ValRow{probe, split}, revision: true,
+			what: "the last of three, the split of the closes showing that the read holds the rows'", rows: []history.ValRow{probe, split}, revision: &revision,
+			answered: at("2026-05-09", 7, 0),
 			want: map[string]string{
 				"2026-05-04":             "missing at S1 basis_unhandled",
 				"2026-05-05..2026-05-06": "missing forward S1 basis_unhandled",
@@ -473,18 +625,101 @@ func TestBasisUnhandled(t *testing.T) {
 			},
 			reason: revised,
 		},
+		{
+			what: "a split's credit row that the read may not hold", rows: []history.ValRow{split}, answered: at("2026-05-09", 7, 0),
+			want:   everyDayCut,
+			reason: notInRead("C1.1", "C1.1, a Stock Split, moved VTI on 2026-05-06", "2026-05-13"),
+		},
+		{
+			what: "a split's credit row on its payable day, the read answered that evening, before the ex-date", rows: []history.ValRow{split},
+			answered: at("2026-05-06", 20, 0), last: "2026-05-06", served: map[nytime.Date]float64{"2026-05-04": 250, "2026-05-05": 251, "2026-05-06": 252},
+			want:   everyDayCut,
+			reason: notInRead("C1.1", "C1.1, a Stock Split, moved VTI on 2026-05-06", "2026-05-13"),
+		},
+		{
+			what: "a share event, the read answered a minute before the fifth session after it closed", rows: []history.ValRow{probe},
+			answered: at("2026-05-12", 15, 59),
+			want:     everyDayCut,
+			reason:   notInRead("T1", "T1, a RECEIVE_AND_DELIVER, moved VTI on 2026-05-05", "2026-05-12"),
+		},
+		{
+			what: "a share event, the read answered as the fifth session after it closed", rows: []history.ValRow{probe},
+			answered: at("2026-05-12", 16, 0),
+			want: map[string]string{
+				"2026-05-04":             "missing at S1 basis_unhandled",
+				"2026-05-05..2026-05-08": "rebuilt forward S1 one_sided",
+			},
+		},
 	} {
-		v := readOf(t, "P2", "2026-04-27", "2026-05-08", at("2026-05-09", 7, 0), map[nytime.Date]float64{
-			"2026-05-05": 251, "2026-05-06": 126, "2026-05-07": 127, "2026-05-08": 128,
-		})
-		if c.revision {
-			v.Adjustments = []history.ValPriceAdjustment{revision}
+		answered, last := c.answered, cmp.Or(c.last, "2026-05-08")
+		if answered.IsZero() {
+			answered = at("2026-05-14", 7, 0)
+		}
+		served := c.served
+		if served == nil {
+			served = closes
+		}
+		v := readOf(t, "P2", "2026-04-27", last, answered, served)
+		if c.revision != nil {
+			v.Adjustments = []history.ValPriceAdjustment{*c.revision}
 		}
 		// S1, of a halt's day, holds 10 VTI before the events: its mark would
 		// price its day, but for an event after it.
 		in := pricedInput(c.rows, map[string]history.ValInstrument{"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI"}}, map[string]*history.ValPrices{"VTI": v},
 			snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 0, held{"VTI", 10_000_000, 250}))
-		s := valued(t, in, "2026-05-04", "2026-05-08", at("2026-05-09", 12, 0), nil)
+		s := valued(t, in, "2026-05-04", "2026-05-08", at("2026-05-14", 12, 0), nil)
+		sameDays(t, c.what, s, c.want)
+		if c.reason.Code == "" {
+			continue
+		}
+		days := []nytime.Date{"2026-05-04"}
+		if maps.Equal(c.want, everyDayCut) {
+			days = append(days, "2026-05-08")
+		}
+		for _, d := range days {
+			if r := reasonOf(t, s, d, "basis_unhandled"); !sameReason(r, c.reason) {
+				t.Errorf("%s: %s's basis_unhandled is %+v, want %+v", c.what, d, r, c.reason)
+			}
+		}
+	}
+
+	// C1.1 gives the account 2.5 SOLV, spun off MMM, on 2026-05-06.
+	spin := fileRow("C1.1", "2026-05-06", "2026-05-06", 0, history.ValMove{Instrument: "SOLV", Micros: new(int64(2_500_000))})
+	spin.Kind, spin.Category = "Spin-off", "other"
+	instruments := map[string]history.ValInstrument{"MMM": {ID: "MMM", Kind: "stock", Symbol: "MMM"}, "SOLV": {ID: "SOLV", Kind: "stock", Symbol: "SOLV"}}
+	prices := map[string]*history.ValPrices{
+		"MMM": readOf(t, "P1", "2026-04-27", "2026-05-08", at("2026-05-14", 7, 0), map[nytime.Date]float64{
+			"2026-05-04": 100, "2026-05-05": 101, "2026-05-06": 80, "2026-05-07": 81, "2026-05-08": 82,
+		}),
+		"SOLV": readOf(t, "P2", "2026-04-27", "2026-05-08", at("2026-05-14", 7, 0), map[nytime.Date]float64{
+			"2026-05-04": 20, "2026-05-05": 20.5, "2026-05-06": 21, "2026-05-07": 21.5, "2026-05-08": 22,
+		}),
+	}
+	for _, c := range []struct {
+		what   string
+		held   held
+		want   map[string]string
+		reason Reason
+	}{
+		{
+			what: "a spin-off from a holding", held: held{"MMM", 10_000_000, 100},
+			want: map[string]string{
+				"2026-05-04":             "missing at S1 basis_unhandled",
+				"2026-05-05":             "missing forward S1 basis_unhandled",
+				"2026-05-06..2026-05-08": "rebuilt forward S1 one_sided",
+			},
+			reason: Reason{
+				Code: "basis_unhandled", IDs: []string{"MMM"}, Refs: []string{"C1.1"},
+				Text: "C1.1, a Spin-off on 2026-05-06, may have spun shares off MMM, which the account held across it: its quantities before then may be on another basis than its closes, which the series does not yet work out",
+			},
+		},
+		{
+			what: "a spin-off's new shares, held before it, as bought when issued", held: held{"SOLV", 1_000_000, 20},
+			want: map[string]string{"2026-05-04": "exact at S1", "2026-05-05..2026-05-08": "rebuilt forward S1 one_sided"},
+		},
+	} {
+		in := pricedInput([]history.ValRow{spin}, instruments, prices, snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 0, c.held))
+		s := valued(t, in, "2026-05-04", "2026-05-08", at("2026-05-14", 12, 0), nil)
 		sameDays(t, c.what, s, c.want)
 		if c.reason.Code != "" {
 			if r := reasonOf(t, s, "2026-05-04", "basis_unhandled"); !sameReason(r, c.reason) {
@@ -515,6 +750,47 @@ func TestHoldingValues(t *testing.T) {
 	}
 	if want := map[string]int64{"AAA": 213, "BBB": 213, "CCC": -213, "VTI": -250125}; day.Mark != Exact || !maps.Equal(got, want) || *day.Cents != -149912 {
 		t.Errorf("2026-05-04 is %s, worth %v, its holdings %v; want exact, worth -1,499.12, its holdings %v", day.Mark, day.Cents, got, want)
+	}
+}
+
+// A day whose holdings are each worth a value that fits in cents, but whose
+// value, their sum and its cash, does not, is missing, unpriced, with no
+// value, never a sum that wraps; and a day that also holds an instrument
+// that is unpriced shows no such sum as the part of its value that is
+// known.
+func TestDayValueFits(t *testing.T) {
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	instruments, prices := map[string]history.ValInstrument{}, map[string]*history.ValPrices{}
+	for _, id := range []string{"AAA", "BBB", "CCC"} {
+		instruments[id] = history.ValInstrument{ID: id, Kind: "stock", Symbol: id}
+		if id != "CCC" {
+			prices[id] = readOf(t, "P1", "2026-04-27", "2026-05-08", at("2026-05-09", 7, 0), map[nytime.Date]float64{"2026-05-06": 10_000})
+		}
+	}
+	// Each row moves 6e12 shares, worth 6e18 cents at 10,000 a share.
+	move := func(ref, id string) history.ValRow {
+		return apiRow(ref, "2026-05-06", at("2026-05-06", 10, 0), 0, history.ValMove{Instrument: id, Micros: new(int64(6_000_000_000_000_000_000))})
+	}
+	unfit := Reason{Code: "unpriced", Text: "the value of the day, its cash and the values of its holdings, does not fit"}
+	for _, c := range []struct {
+		what string
+		rows []history.ValRow
+		want string
+	}{
+		{what: "two holdings", rows: []history.ValRow{move("T1", "AAA"), move("T2", "BBB")}, want: "missing forward S1 unpriced"},
+		{what: "two holdings and one unpriced", rows: []history.ValRow{move("T1", "AAA"), move("T2", "BBB"), move("T3", "CCC")}, want: "missing forward S1 no_price_read unpriced"},
+	} {
+		in := pricedInput(c.rows, instruments, prices, snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 100000))
+		day := dayOf(t, valued(t, in, "2026-05-06", "2026-05-06", at("2026-05-07", 12, 0), nil), "2026-05-06")
+		if summary(day) != c.want || day.Cents != nil || day.KnownCents != nil || !sameReason(day.Reasons[len(day.Reasons)-1], unfit) {
+			t.Errorf("%s: 2026-05-06 is %s, worth %s, %s known, its reasons %+v; want %s, with no value known",
+				c.what, summary(day), worth(day.Cents), worth(day.KnownCents), day.Reasons, c.want)
+		}
+		for _, h := range day.Holdings[:2] {
+			if h.Cents == nil || *h.Cents != 6_000_000_000_000_000_000 {
+				t.Errorf("%s: %s is worth %s, want 6e18 cents", c.what, h.ID, worth(h.Cents))
+			}
+		}
 	}
 }
 
