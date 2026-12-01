@@ -2522,7 +2522,7 @@ budget on CI's 4-CPU runners, under `-race`:
 | `internal/history`'s `Reader` tests (`reader_test.go`, and the `Reader`'s reads in `TestViewsHoldNoAccountNumber`) | within the package's 45 s | about 4.5 s more CPU time, 62 s against 58 s, a second of it making their store; the package took 26 to 31 s with them and 22 to 27 s without, back to back on a busy 4-vCPU machine |
 | `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices` so far) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine; its two runs of an empty answer and a 404, and of a 403 and a cut connection, took it from 1.9 to 2.1 s to 2.4 to 2.7 s on a quiet one |
 | `internal/nytime`, `internal/nyse`, `internal/mask`, `internal/history/schwabfile` | 5 s together | 1.0 to 2.8 s each, 6.7 to 7.0 s together, run side by side |
-| `internal/valuation`, whose tests are pure | 5 s | 3.5 s, `TestSoundness`'s 4 seeds 1.5 to 1.7 s of it, since its truths draw splits and funds and four perturbations of them |
+| `internal/valuation`, whose tests are pure | 5 s | 3.8 s, `TestSoundness`'s 4 seeds about 2.1 s of it, since its truths draw splits and funds and five perturbations of them |
 | the whole `go test -race ./...` | no more than 20 s longer than before | (`internal/schwab`, the longest, takes 93 to 113 s) |
 
 A test that grows past 3 s under `-race` is cut down, but for

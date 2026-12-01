@@ -73,7 +73,8 @@ type AccountSeries struct {
 	Anchors []Anchor
 	// Splits are the splits of what it held, by instrument: each of its
 	// credits of a split, and each split known from a change of the closes
-	// or from another account's credit that it holds no credit of.
+	// or from another account's credit that it holds no credit of, of an
+	// instrument that a counted row or an admitted anchor of it names.
 	Splits []Split
 	// Days are every calendar day from the series' From to its To.
 	Days []Day
@@ -280,9 +281,9 @@ type Split struct {
 	// ID is the instrument's id.
 	ID string
 	// Ex is the first session on the new basis, "" when not known, as when
-	// the older of two reads that show it served no session on or after it;
-	// and Credit the day of the row that credited the account's shares, ""
-	// for none.
+	// the older of two reads that show it served no session on or after it,
+	// or the newer none after the last day that changed; and Credit the day
+	// of the row that credited the account's shares, "" for none.
 	Ex, Credit nytime.Date
 	// Ratio is its ratio, {0, 0} when not known (split_ratio_unknown).
 	Ratio Ratio
@@ -294,7 +295,8 @@ type Split struct {
 	Refs []string
 	// Applied says that the basis read of the instrument's prices holds it,
 	// as far as the series knows: false too when nothing shows whether it
-	// does (split_not_in_prices).
+	// does, or a later read's change of the closes about it leaves that in
+	// doubt (split_not_in_prices).
 	Applied bool
 }
 

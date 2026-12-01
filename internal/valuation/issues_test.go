@@ -237,7 +237,8 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 // instrument, row or first day that it needs; or "none:" and why nothing
 // can; or "none yet:" and the open question that would. Of the basis of a
 // price, a read of the prices after the split's fifth session settles
-// split_not_in_prices, an imported History export the row that
+// split_not_in_prices, but for a later read's change of the closes about
+// the split, which nothing yet settles; an imported History export the row that
 // split_without_row and a failing check may lack, and an edit that keeps
 // two companies' keys apart a reused ticker. A stretch that does
 // not agree is settled by the commands of its candidates that explain it,
@@ -332,7 +333,8 @@ func TestIssueFixes(t *testing.T) {
 		},
 		{
 			Issue{Code: "split_not_in_prices", IDs: []string{"VTI"}, Refs: []string{"C1.1", "P1"}},
-			"schwabtx prices -symbols VTI, run after the fifth session after the split's credit has closed, as the issue's text says",
+			"schwabtx prices -symbols VTI, run after the fifth session after the split's credit has closed, as the issue's text says; " +
+				"none yet when it says that a later read changed the closes about the split again",
 		},
 		{
 			Issue{Code: "split_without_row", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"}},
@@ -342,8 +344,8 @@ func TestIssueFixes(t *testing.T) {
 		},
 		{
 			Issue{Code: "adjustment_unknown", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"}},
-			"none yet: open question Q8, whether Schwab adjusts its daily closes for anything but a split; a factor within 0.8 to 1.25 " +
-				"is taken for a split once a row of the store credits it, as an imported History export's Stock Split row does",
+			"none yet: open question Q8, whether Schwab adjusts its daily closes for anything but a split; a split's ratio strictly between " +
+				"0.8 and 1.25 is taken for a split once a row of the store credits it, as an imported History export's Stock Split row does",
 		},
 		{
 			Issue{Code: "basis_mismatch", IDs: []string{"VTI"}, Refs: []string{"T1", "P1"}},

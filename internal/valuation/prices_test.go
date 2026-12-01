@@ -584,8 +584,13 @@ func TestFutures(t *testing.T) {
 // row. The last of them counts. But while its basis read may not hold a
 // row that moved its shares, every day of it is unpriced: when the read was
 // answered before the fifth session after the row's day had closed, and no
-// split of its closes shows a new basis from that day or later. A split's
-// credit is no share event: TestBasis holds it.
+// split of its closes shows a new basis from that day or later. A
+// reverse split is one too: History writes it as two rows of two
+// securities, the new shares under the ticker and the old ones taken out
+// under their CUSIP (D24), so that the ticker's row adds 50 new shares to
+// its 100 old ones, which no split's credit would; with an anchor two
+// sessions before the rows and none after, no day before them is priced.
+// A split's credit is no share event: TestBasis holds it.
 func TestBasisUnhandled(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	dividend := fileRow("C1.1", "2026-05-06", "2026-05-06", 0, vtiMove(500_000))
@@ -742,6 +747,28 @@ func TestBasisUnhandled(t *testing.T) {
 				t.Errorf("%s: 2026-05-04's basis_unhandled is %+v, want %+v", c.what, r, c.reason)
 			}
 		}
+	}
+
+	// A reverse split of 1 for 2 of XYZ on 2026-06-05, its old shares, at
+	// 10.00, under their CUSIP, 123456789; its read, 20.00 every day, holds
+	// it.
+	reverse := fileRow("C1.1", "2026-06-05", "2026-06-05", 0, history.ValMove{Instrument: "XYZ", Micros: new(int64(50_000_000))})
+	old := fileRow("C1.2", "2026-06-05", "2026-06-05", 0, history.ValMove{Instrument: "123456789", Micros: new(int64(-100_000_000))})
+	reverse.Kind, reverse.Category, old.Kind, old.Category = "Reverse Split", "other", "Reverse Split", "other"
+	in := basisInput([]history.ValRow{reverse, old}, nil, map[string]*history.ValPrices{"XYZ": flatRead(t, 20)},
+		snapshotOf(t, "S1", 1, at("2026-06-03", 16, 5), 0, held{"XYZ", 100_000_000, 10}))
+	in.Instruments["123456789"] = history.ValInstrument{ID: "123456789", Kind: "cusip", Symbol: "123456789", Multiplier: 1}
+	s := valued(t, in, "2026-06-03", "2026-06-09", at("2026-06-24", 12, 0), nil)
+	sameDays(t, "a reverse split's two rows", s, map[string]string{
+		"2026-06-03": "missing at S1 basis_unhandled", "2026-06-04": "missing forward S1 basis_unhandled", "2026-06-05..2026-06-09": "missing forward S1 unpriced",
+	})
+	want := Reason{
+		Code: "basis_unhandled", IDs: []string{"XYZ"}, Refs: []string{"C1.1"},
+		Text: "C1.1, a Reverse Split, moved XYZ on 2026-06-05: its quantities before then may be on another basis than its closes, " +
+			"which the series does not yet work out for a share event",
+	}
+	if r := reasonOf(t, s, "2026-06-03", "basis_unhandled"); !sameReason(r, want) || s.Accounts[0].Splits != nil {
+		t.Errorf("a reverse split's two rows: 2026-06-03's basis_unhandled is %+v, the splits %+v; want %+v and none", r, s.Accounts[0].Splits, want)
 	}
 }
 

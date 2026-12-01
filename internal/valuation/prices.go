@@ -24,14 +24,18 @@ const (
 // fund among them.
 const mutualFund = "MUTUAL_FUND"
 
-// shareActions are the actions of History's rows, in lower case, of the
-// share events of D23 that are no split: a stock dividend's. A split's
+// shareActions are the actions of History's rows, in lower case, that move
+// an instrument's shares onto another basis and that are no split's
+// credit: a stock dividend's, a share event of D23; and a reverse split's,
+// which History writes as two rows of two securities, the new shares under
+// the ticker and the old ones under their CUSIP, an identity change of
+// D24, whose chaining waits for a later version of the rules. A split's
 // credit is a row of splitActions, whose basis the series works out (D22);
 // a share event's it does not yet, which commit 8 of the design adds. A
 // spin-off is not among them: its row moves the new shares, a plain row
 // (D23), and the basis in doubt is the parent's, which the row does not
 // name (spinOff).
-var shareActions = []string{"stock div dist"}
+var shareActions = []string{"stock div dist", "reverse split"}
 
 // spinOff is the action of a History row of a spin-off, in lower case.
 const spinOff = "spin-off"
@@ -93,14 +97,14 @@ const everyDay nytime.Date = "9999-12-31"
 // check say. A day before the last share event of an instrument that
 // takes closes is left unpriced (basis_unhandled), mark or close, until
 // commit 8 of the design works out the basis of share events (D23): a
-// counted History row of a stock dividend, or a counted awaits_probe row
-// that moved its shares, of any account, unless you booked it a trade, a
-// transfer or a journal; and a counted History row of a spin-off from it,
-// of an account that held it at the end of the day before (R6). Every day
-// of it is left so too when such a row may not be in its basis read's
-// closes yet: no split of its closes shows a new basis from the row's day
-// or later, and the read was answered before the fifth session after that
-// day had closed.
+// counted History row of a stock dividend or of a reverse split (D24), or
+// a counted awaits_probe row that moved its shares, of any account, unless
+// you booked it a trade, a transfer or a journal; and a counted History
+// row of a spin-off from it, of an account that held it at the end of the
+// day before (R6). Every day of it is left so too when such a row may not
+// be in its basis read's closes yet: no split of its closes shows a new
+// basis from the row's day or later, and the read was answered before the
+// fifth session after that day had closed.
 //
 // Each observation that prices an instrument whose id is that of securities
 // that the store keeps apart is noted joined_by_id (D12).
