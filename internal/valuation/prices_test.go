@@ -584,13 +584,16 @@ func TestFutures(t *testing.T) {
 // row. The last of them counts. But while its basis read may not hold a
 // row that moved its shares, every day of it is unpriced: when the read was
 // answered before the fifth session after the row's day had closed, and no
-// split of its closes shows a new basis from that day or later. A
-// reverse split is one too: History writes it as two rows of two
-// securities, the new shares under the ticker and the old ones taken out
-// under their CUSIP (D24), so that the ticker's row adds 50 new shares to
-// its 100 old ones, which no split's credit would; with an anchor two
-// sessions before the rows and none after, no day before them is priced.
-// A split's credit is no share event: TestBasis holds it.
+// split of its closes shows a new basis from that day or later. A reverse
+// split is one too: History writes it as two rows of two securities, the
+// new shares under the ticker and the old ones taken out under their CUSIP
+// (D24), so that the ticker's row of a 1-for-2 split adds 50 new shares to
+// its 100 old ones, as a 3-for-2 split's credit would, though the split is
+// not of 3 for 2: taken for a credit, it would give the days before it B
+// 3/2, where it is 1/2 in truth. With an anchor two sessions before the
+// rows and none after, inside the window where no check is made, no day
+// before them is priced, and no split is listed. A split's credit is no
+// share event: TestBasis holds it.
 func TestBasisUnhandled(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	dividend := fileRow("C1.1", "2026-05-06", "2026-05-06", 0, vtiMove(500_000))

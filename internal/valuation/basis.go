@@ -33,7 +33,9 @@ import (
 // securities, the new shares under the ticker and the old ones taken out
 // under their CUSIP (D24), so that the ticker's row adds the new shares to
 // the old ones that the ticker already holds, and what it took the holding
-// from and to is no split's ratio. It is a share event (shareActions).
+// from and to is not the reverse split's ratio, though it may be another
+// split's: 50 new shares of a 1-for-2 split take 100 old ones to 150, as a
+// 3-for-2 split's credit would. It is a share event (shareActions).
 var splitActions = []string{"stock split"}
 
 // cashInLieu is the action of a History row, in lower case, that pays in
@@ -98,11 +100,13 @@ type credit struct {
 	// held says whether the basis read holds the split.
 	held inRead
 	// revision is the split of the closes that it joins, nil for none; and
-	// doubt is another change of every close before a day by one factor,
+	// doubt is any other change of every close before a day by one factor,
 	// from one read to the next, whose window meets its window, the first
-	// such, nil for none: the closes about its first day on the new basis
-	// changed otherwise than by its split, so that whether the basis read
-	// holds it is not known.
+	// such, nil for none: a change before or after the split that it joins,
+	// or a split of the closes whose ratio its rows do not fit, which it
+	// does not join, so that whether the basis read holds its split is not
+	// known, nor can a later read show it, since the store keeps both reads
+	// of the change.
 	revision, doubt *revision
 	// from and to are the sessions splitSessions before and after its day:
 	// its window, inside which the first day on the new basis lies.
@@ -372,17 +376,23 @@ func (f *facts) sessionOf(d nytime.Date) (nytime.Date, bool) {
 //     account's days of the instrument before the credit are not priced
 //     (split_ratio_unknown); so too when a split of the closes that its
 //     window meets has another ratio.
-//   - The basis read holds a credit's split when a split of the closes
+//   - Whether the basis read holds a credit's split is in doubt when a
+//     change of every close before a day by one factor, from one read to
+//     the next, meets the credit's window and is not the split of the
+//     closes that the credit joins: one before or after that split, as a
+//     later read that undoes the split would make, or a split of the
+//     closes whose ratio the credit's rows do not fit. The closes about its
+//     first day on the new basis are then on a basis that the series does
+//     not know, and every day of the instrument in the account is unpriced
+//     (split_not_in_prices), however late the read was answered, since the
+//     store keeps both reads of the change, so that no later read settles
+//     it. Else the basis read holds the split when a split of the closes
 //     joins it, or when it was answered after the fifth session after the
 //     credit's day had closed (inferred); else when a check of a price
 //     before the credit's window fits one choice, held or not, and no such
 //     check fits the other alone. Else every day of the instrument in the
-//     account is unpriced (split_not_in_prices) until a read answered
-//     after then. So too when any other change of every close before a day
-//     by one factor, from one read to the next, meets the credit's window,
-//     whether before or after the split that it joins, as a later read that
-//     undoes the split would: the closes about its first day on the new
-//     basis are then on a basis that the series does not know.
+//     account is unpriced (split_not_in_prices) until a read answered after
+//     then.
 //   - A read that lacks a credit's split, as a check shows, serves the
 //     closes of the sessions from the first day on the new basis on, which
 //     may be any session of the credit's window, on the new basis, as they
@@ -768,8 +778,10 @@ func (c *credit) unknownRatio(id, why string) Reason {
 
 // notInPrices returns the reason split_not_in_prices of c, a credit of the
 // instrument id whose split nothing shows the basis read, read, to hold or
-// to lack, or that another change of the closes about its day leaves in
-// doubt.
+// to lack, or that its doubt, a change of the closes about its day other
+// than the split of them that it joins, leaves in doubt. A later read
+// settles the first, but not the second, both of whose reads the store
+// keeps; its text says which, as the issue's fix asks.
 func (c *credit) notInPrices(id string, read *history.ValPriceRead) Reason {
 	fifth, _ := session(c.r.Day, splitSessions)
 	r := Reason{Code: "split_not_in_prices", IDs: []string{id}, Refs: []string{c.r.Ref}}
@@ -782,17 +794,24 @@ func (c *credit) notInPrices(id string, read *history.ValPriceRead) Reason {
 		if read != nil {
 			basis = read.Ref
 		}
-		if j := c.revision; j != nil {
+		change := "a change of them that may take effect within five sessions of it and that is no split"
+		switch j := c.revision; {
+		case j != nil:
 			r.Refs = append(r.Refs, j.Older, j.Newer)
 			what = fmt.Sprintf("%s, as %s", what, j.describe(id))
+			change = "another change of them that may take effect within five sessions of it"
+		case v.split():
+			change = "one that may take effect within five sessions of it and whose ratio does not take what the account held of it " +
+				"before the credit to what it held after"
 		}
 		for _, ref := range []string{v.Older, v.Newer, basis} {
 			if !slices.Contains(r.Refs, ref) {
 				r.Refs = append(r.Refs, ref)
 			}
 		}
-		r.Text = fmt.Sprintf("%s; but %s, a change of them that may take effect within five sessions of it and that is not its split, "+
-			"so that whether %s, the basis read of its prices, holds the split is not known: its days of %s are not priced", what, v.describe(id), basis, id)
+		r.Text = fmt.Sprintf("%s; but %s, %s, so that whether %s, the basis read of its prices, holds the credit's split is not known, "+
+			"and no later read of its prices can show it, since the store keeps both reads of that change: its days of %s are not priced",
+			what, v.describe(id), change, basis, id)
 		return r
 	}
 	if read == nil {

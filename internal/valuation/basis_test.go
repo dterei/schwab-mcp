@@ -159,6 +159,21 @@ func splitNotInPrices(read string, fifth nytime.Date) Reason {
 	}
 }
 
+// splitInDoubt returns the reason split_not_in_prices of the days of VTI of
+// an account whose credit, C1.1, a Stock Split of 2026-06-05, credited
+// what, and whose split change, a change of VTI's closes, leaves in doubt,
+// is saying what it is beside the split of the closes that shows the
+// credit's, if one does; refs are the reads that the reason names, the
+// basis read last.
+func splitInDoubt(what, change, is string, refs ...string) Reason {
+	return Reason{
+		Code: "split_not_in_prices", IDs: []string{"VTI"}, Refs: append([]string{"C1.1"}, refs...),
+		Text: "C1.1, a Stock Split of VTI on 2026-06-05, credited " + what + "; but " + change + ", " + is + ", so that whether " + refs[len(refs)-1] +
+			", the basis read of its prices, holds the credit's split is not known, and no later read of its prices can show it, " +
+			"since the store keeps both reads of that change: its days of VTI are not priced",
+	}
+}
+
 // accountDay returns the day d of the account of the id in s.
 func accountDay(t *testing.T, s *Series, id int64, d nytime.Date) Day {
 	t.Helper()
@@ -573,13 +588,16 @@ func TestBasis(t *testing.T) {
 // A split of the closes that the credit joins shows the read that it ends
 // in to hold the split, but not a later read that changes the closes about
 // it again: P2 halving the closes before the ex-date and P3, the basis
-// read, doubling them back leave every day unpriced, and another account
-// that holds the stock and no credit of it lists both splits of the closes
-// as not applied. P1 halving them and P2, the basis read, not, leave every
-// day unpriced too: the credit does not fit P2's split of 1 for 2, so that
-// its ratio is not known either (split_ratio_unknown), and the days before
-// it are not priced, though P2 was answered after the fifth session after
-// it.
+// read, doubling them back leave every day unpriced, the split in doubt,
+// which no later read can settle, and another account that holds the stock
+// and no credit of it lists both splits of the closes as not applied. P1
+// halving them and P2, the basis read, not, leave every day unpriced too,
+// though P2 was answered after the fifth session after the credit, which
+// alone would show it to hold the split: the credit does not fit P2's split
+// of 1 for 2, so that its ratio is not known either (split_ratio_unknown),
+// and that split of the closes, whose ratio is not the credit's, leaves
+// the split in doubt, as a split of 2 for 1 does of a credit of 3 for 1
+// (TestCreditRatio).
 //
 // A split of the closes whose newer read served no day after the last that
 // changed, P2 read on Saturday morning halving every close that P1, read
@@ -613,13 +631,15 @@ func TestBasisRead(t *testing.T) {
 		}
 	}
 	// doubt is the reason split_not_in_prices of a credit that joins the
-	// split of P1 to P2, which P3 doubles back.
-	doubt := Reason{
-		Code: "split_not_in_prices", IDs: []string{"VTI"}, Refs: []string{"C1.1", "P1", "P2", "P3"},
-		Text: "C1.1, a Stock Split of VTI on 2026-06-05, credited a 2-for-1 split, as P2's closes of VTI before 2026-06-08 are P1's times 1/2, as of a 2-for-1 split; " +
-			"but P3's closes of VTI before 2026-06-08 are P2's times 2/1, as of a 1-for-2 split, a change of them that may take effect within five sessions of it " +
-			"and that is not its split, so that whether P3, the basis read of its prices, holds the split is not known: its days of VTI are not priced",
-	}
+	// split of P1 to P2, which P3 doubles back; and refused that of a credit
+	// whose rows do not fit the split of P1 to P2, which undoes the halving
+	// of P1, a read that held the split.
+	doubt := splitInDoubt("a 2-for-1 split, as P2's closes of VTI before 2026-06-08 are P1's times 1/2, as of a 2-for-1 split",
+		"P3's closes of VTI before 2026-06-08 are P2's times 2/1, as of a 1-for-2 split", "another change of them that may take effect within five sessions of it",
+		"P1", "P2", "P3")
+	refused := splitInDoubt("a split", "P2's closes of VTI before 2026-06-08 are P1's times 2/1, as of a 1-for-2 split",
+		"one that may take effect within five sessions of it and whose ratio does not take what the account held of it before the credit to what it held after",
+		"P1", "P2")
 	everyDay := map[string]string{
 		"2026-06-03": "missing at S1 split_not_in_prices", "2026-06-04..2026-06-08": "missing forward S1 split_not_in_prices", "2026-06-09": "missing at S2 split_not_in_prices",
 	}
@@ -690,6 +710,8 @@ func TestBasisRead(t *testing.T) {
 				"2026-06-03": "missing at S1 split_ratio_unknown split_not_in_prices", "2026-06-04": "missing forward S1 split_ratio_unknown split_not_in_prices",
 				"2026-06-05..2026-06-08": "missing forward S1 split_not_in_prices", "2026-06-09": "missing at S2 split_not_in_prices",
 			},
+			reason: refused,
+			splits: []Split{{ID: "VTI", Credit: "2026-06-05", From: "credit", Refs: []string{"C1.1"}}},
 		},
 		{
 			what: "read on Saturday, every close that Friday's read served halved", rows: []history.ValRow{credit},
@@ -743,14 +765,17 @@ func TestBasisRead(t *testing.T) {
 // is known, and the stretch over the credit does not agree. A credit of 200
 // on 100 shares, 3 for 1 by the rows, whose window meets a split of the
 // closes of 2 for 1, has no ratio known, and whether the read holds the
-// split is not known either. A credit that joins a split of the closes
-// whose first day on the new basis is known only to lie from 2026-06-08 to
-// the day that its newer read was answered narrows it to the credit's
-// window, which ends on 2026-06-08: its Ex is that day, and another account
-// that holds the stock and no credit of it leaves its days unpriced only up
-// to it (split_without_row). An account that never holds the stock lists
-// no split of it, whether the split is known from the closes or from
-// another account's credit alone.
+// split is not known either, though the read was answered after the fifth
+// session after the credit: the rows and the closes contradict each other,
+// which no later read of the prices settles, so that the reason says so
+// and the issue's fix is none yet, a decision of the split. A credit that
+// joins a split of the closes whose first day on the new basis is known
+// only to lie from 2026-06-08 to the day that its newer read was answered
+// narrows it to the credit's window, which ends on 2026-06-08: its Ex is
+// that day, and another account that holds the stock and no credit of it
+// leaves its days unpriced only up to it (split_without_row). An account
+// that never holds the stock lists no split of it, whether the split is
+// known from the closes or from another account's credit alone.
 func TestCreditRatio(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
@@ -815,6 +840,19 @@ func TestCreditRatio(t *testing.T) {
 	}
 	if r := reasonOf(t, s, "2026-06-04", "split_ratio_unknown"); !sameReason(r, refused) {
 		t.Errorf("3 for 1 by the rows, 2 for 1 by the closes: the reason is\n%+v, want\n%+v", r, refused)
+	}
+	doubt := splitInDoubt("a split", "P2's closes of VTI before 2026-06-08 are P1's times 1/2, as of a 2-for-1 split",
+		"one that may take effect within five sessions of it and whose ratio does not take what the account held of it before the credit to what it held after",
+		"P1", "P2")
+	if r := reasonOf(t, s, "2026-06-06", "split_not_in_prices"); !sameReason(r, doubt) {
+		t.Errorf("3 for 1 by the rows, 2 for 1 by the closes: the doubt is\n%+v, want\n%+v", r, doubt)
+	}
+	fix := "schwabtx prices -symbols VTI, run after the fifth session after the split's credit has closed, when the issue's text names it; " +
+		"none yet when it says that no later read of its prices can show whether the basis read holds the credit's split: " +
+		"a decision of the split, which a later version of the series' rules adds"
+	if i := slices.IndexFunc(s.Issues, func(i Issue) bool { return i.Code == "split_not_in_prices" }); i < 0 ||
+		s.Issues[i].Text != doubt.Text || s.Issues[i].Fix != fix || !strings.Contains(s.Issues[i].Text, "no later read of its prices can show it") {
+		t.Errorf("3 for 1 by the rows, 2 for 1 by the closes: the issues are %+v; want one of split_not_in_prices saying\n%q\nand fixed by\n%q", s.Issues, doubt.Text, fix)
 	}
 	want = []Split{{ID: "VTI", Credit: "2026-06-05", From: "credit", Refs: []string{"C1.1"}}}
 	if got := s.Accounts[0].Splits; !reflect.DeepEqual(got, want) {
@@ -1181,10 +1219,11 @@ func TestChecks(t *testing.T) {
 // so does a trade at 26.00 after one at 25.00 that passes; and nothing
 // verifies the closes of a fund of which no trade and no anchor's mark is
 // of a session that its read served. Of a fund split 2 for 1 on
-// 2026-06-05, whose read holds the split, a buy at 25.00 three weeks
-// before, 12.50 times B, 2, verifies its closes of 12.50, and a buy at
-// 12.50 does not; a buy at 30.00 within five sessions of the credit, where
-// the first day on the new basis may lie either side of it, is not
+// 2026-06-05, whose read holds the split, a buy at 25.00 on 2026-05-26,
+// ten days before, outside the credit's window, which opens on 2026-05-29,
+// 12.50 times B, 2, verifies its closes of 12.50, and a buy at 12.50 does
+// not; a buy at 30.00 on 2026-06-02, within five sessions of the credit,
+// where the first day on the new basis may lie either side of it, is not
 // checked.
 func TestFundVerification(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }

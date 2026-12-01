@@ -255,8 +255,9 @@ func (s *Series) fix(i *Issue) string {
 		return "none yet: a decision of the split's ratio, which a later version of the series' rules adds; " +
 			"or, when the rows around the credit lack one, export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE"
 	case "split_not_in_prices":
-		return fmt.Sprintf("schwabtx prices -symbols %s, run after the fifth session after the split's credit has closed, as the issue's text says; "+
-			"none yet when it says that a later read changed the closes about the split again", id)
+		return fmt.Sprintf("schwabtx prices -symbols %s, run after the fifth session after the split's credit has closed, when the issue's text names it; "+
+			"none yet when it says that no later read of its prices can show whether the basis read holds the credit's split: "+
+			"a decision of the split, which a later version of the series' rules adds", id)
 	case "split_without_row":
 		return "export the account's History of the days around the split on schwab.com, of every type and no symbol, then " +
 			"schwabtx import -all-types FILE, which holds the row that credits the account's shares; none yet when the account held none of it " +

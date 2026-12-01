@@ -237,11 +237,12 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 // instrument, row or first day that it needs; or "none:" and why nothing
 // can; or "none yet:" and the open question that would. Of the basis of a
 // price, a read of the prices after the split's fifth session settles
-// split_not_in_prices, but for a later read's change of the closes about
-// the split, which nothing yet settles; an imported History export the row that
+// split_not_in_prices, but for a change of the closes about the split other
+// than the split of them that shows it, which no later read can settle,
+// and nothing yet does; an imported History export the row that
 // split_without_row and a failing check may lack, and an edit that keeps
-// two companies' keys apart a reused ticker. A stretch that does
-// not agree is settled by the commands of its candidates that explain it,
+// two companies' keys apart a reused ticker. A stretch that does not
+// agree is settled by the commands of its candidates that explain it,
 // or of every candidate when none does, or, with none, by an import of the
 // History of its days. Days that no carrier covers are filled by a History
 // export of them, or by a transactions -json file that holds a row from
@@ -333,8 +334,9 @@ func TestIssueFixes(t *testing.T) {
 		},
 		{
 			Issue{Code: "split_not_in_prices", IDs: []string{"VTI"}, Refs: []string{"C1.1", "P1"}},
-			"schwabtx prices -symbols VTI, run after the fifth session after the split's credit has closed, as the issue's text says; " +
-				"none yet when it says that a later read changed the closes about the split again",
+			"schwabtx prices -symbols VTI, run after the fifth session after the split's credit has closed, when the issue's text names it; " +
+				"none yet when it says that no later read of its prices can show whether the basis read holds the credit's split: " +
+				"a decision of the split, which a later version of the series' rules adds",
 		},
 		{
 			Issue{Code: "split_without_row", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"}},

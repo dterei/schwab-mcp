@@ -295,8 +295,11 @@ type Split struct {
 	Refs []string
 	// Applied says that the basis read of the instrument's prices holds it,
 	// as far as the series knows: false too when nothing shows whether it
-	// does, or a later read's change of the closes about it leaves that in
-	// doubt (split_not_in_prices).
+	// does, or when a change of the closes about it other than the split of
+	// them that shows it, if one does, leaves that in doubt, whether from
+	// earlier reads than that split's or later ones; of a credit, that may
+	// be a split of the closes whose ratio does not take what the account
+	// held before the credit to what it held after (split_not_in_prices).
 	Applied bool
 }
 
