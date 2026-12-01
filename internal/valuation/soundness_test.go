@@ -1974,103 +1974,105 @@ func TestSoundness(t *testing.T) {
 				t.Parallel()
 				rnd := rand.New(rand.NewPCG(seed, 5))
 				tr := newTruth(t, rnd)
+				// A seed that fails logs its truth once all of its checks
+				// have ended, those that beside runs apart among them, even
+				// when one of them stopped it.
+				defer func() {
+					if t.Failed() {
+						t.Logf("the truth: %d accounts from %s to %s, %s", len(tr.accounts), tr.from, tr.to, tr.describe())
+					}
+				}()
 				o := outcomeOf(t, tr, tr.render(t))
 				// What draws nothing from rnd is checked beside what does, in
 				// a subtest of its own, so that a seed's checks take the CPUs
 				// that the seeds that end first leave idle, and rnd draws for
 				// each perturbation what it drew before.
-				var apart sync.WaitGroup
-				apart.Go(func() {
-					t.Run("apart", func(t *testing.T) {
-						if again, err := Compute(o.input, o.options); err != nil || !reflect.DeepEqual(again, o.series) {
-							t.Errorf("the same input, valued again, gives another series (%v)", err)
-						}
-						based.Add(int64(rebased(o)))
-						withoutRow.Add(int64(dropCredit(t, tr)))
-						b, l := beforeOnly(t, tr, o)
-						notInPrices.Add(int64(b))
-						lacked.Add(int64(l))
-						undone.Add(int64(undoSplit(t, tr, o)))
-						unverified.Add(int64(fundOff(t, tr, o)))
-						mf, sy := mistaken(t, tr, o)
-						fundWrong.Add(int64(mf))
-						symbolWrong.Add(int64(sy))
-						sw, ex := parted(t, tr, o)
-						sweepDays.Add(int64(sw))
-						assignedDays.Add(int64(ex))
-						vo, to := unitWithheld(t, tr, o)
-						valuedOff.Add(int64(vo))
-						typedOff.Add(int64(to))
-						unseenDays.Add(int64(unseenFund(t, tr, o)))
-						restatedFunds.Add(int64(restatedFund(t, tr, o)))
-					})
+				beside(t, func(t *testing.T) {
+					if again, err := Compute(o.input, o.options); err != nil || !reflect.DeepEqual(again, o.series) {
+						t.Errorf("the same input, valued again, gives another series (%v)", err)
+					}
+					based.Add(int64(rebased(o)))
+					withoutRow.Add(int64(dropCredit(t, tr)))
+					b, l := beforeOnly(t, tr, o)
+					notInPrices.Add(int64(b))
+					lacked.Add(int64(l))
+					undone.Add(int64(undoSplit(t, tr, o)))
+					unverified.Add(int64(fundOff(t, tr, o)))
+					mf, sy := mistaken(t, tr, o)
+					fundWrong.Add(int64(mf))
+					symbolWrong.Add(int64(sy))
+					sw, ex := parted(t, tr, o)
+					sweepDays.Add(int64(sw))
+					assignedDays.Add(int64(ex))
+					vo, to := unitWithheld(t, tr, o)
+					valuedOff.Add(int64(vo))
+					typedOff.Add(int64(to))
+					unseenDays.Add(int64(unseenFund(t, tr, o)))
+					restatedFunds.Add(int64(restatedFund(t, tr, o)))
+				}, func() {
+					sm, nm, is, ws := checkSeries(t, o, "")
+					summed.Add(int64(sm))
+					named.Add(int64(nm))
+					issues.Add(int64(is))
+					windowed.Add(int64(ws))
+					misplaced.Add(int64(checkAnchors(t, tr, o)))
+					c, r, j := checkStretches(t, tr, o)
+					clean.Add(int64(c))
+					rounded.Add(int64(r))
+					joined.Add(int64(j))
+					live := checkDays(t, tr, o)
+					held.Add(int64(live.held))
+					empty.Add(int64(live.empty))
+					later.Add(int64(live.later))
+					unanchoredDays.Add(int64(live.unanchored))
+					sweepDays.Add(int64(live.paired["sweep_split"]))
+					assignedDays.Add(int64(live.paired["assignment_unaligned"]))
+					for _, k := range kinds {
+						kindDays[k].Add(int64(live.kinds[k]))
+					}
+					for i, p := range perturbations {
+						made[i].Add(int64(perturb(t, rnd, tr, o, p)))
+					}
+					cut.Add(int64(cutCoverage(t, rnd, tr, o, "")))
+					unknownFile.Add(int64(cutCoverage(t, rnd, tr, o, sourceFileUnknown)))
+					filteredFile.Add(int64(cutCoverage(t, rnd, tr, o, sourceFileFiltered)))
+					voided.Add(int64(dropInside(t, rnd, tr, o)))
+					unknownRows.Add(int64(unknownAmount(t, rnd, tr, o)))
+					m, c := dropCandle(t, rnd, tr, o)
+					halted.Add(int64(m))
+					noCandle.Add(int64(c))
+					zeroMarks.Add(int64(zeroMark(t, rnd, tr, o)))
+					unreadDays.Add(int64(unread(t, rnd, tr, o)))
+					provisional.Add(int64(provisionalCandle(t, rnd, tr, o)))
+					reused.Add(int64(reusedTicker(t, rnd, tr, o)))
+					m, st := flagged(t, rnd, tr, o)
+					doubted.Add(int64(m))
+					settled.Add(int64(st))
+					phantom.Add(int64(phantoms(t, rnd, tr, o)))
+					heldOutDays.Add(int64(heldOut(t, rnd, tr, o)))
+					signed.Add(int64(wrongSign(t, rnd, tr, o)))
+					f, b := endless(t, rnd, tr)
+					forwardEnd.Add(int64(f))
+					backEnd.Add(int64(b))
+					shareDays.Add(int64(shareEvent(t, rnd, tr, o)))
+					pd, wd := spunOff(t, rnd, tr)
+					parentDays.Add(int64(pd))
+					windowDays.Add(int64(wd))
+					conflicted.Add(int64(idConflict(t, rnd, tr, o)))
+					rf, na := refuseSnapshot(t, rnd, tr, o)
+					refused.Add(int64(rf))
+					noAnchorDays.Add(int64(na))
+					undatedDays.Add(int64(undated(t, rnd, tr, o)))
+					unconfirmedDays.Add(int64(unconfirmed(t, rnd, tr, o)))
+					ad, ss := adjusted(t, rnd, tr, o)
+					adjustedDays.Add(int64(ad))
+					smallSplitDays.Add(int64(ss))
+					restatedDays.Add(int64(restatedRow(t, rnd, tr, o)))
+					endSign.Add(int64(unsettledSign(t, rnd, tr, o)))
+					unitDays.Add(int64(unitOff(t, rnd, tr, o)))
+					soldDays.Add(int64(soldBefore(t, rnd, tr)))
+					renamedDays.Add(int64(renamed(t, rnd, tr, o)))
 				})
-				sm, nm, is, ws := checkSeries(t, o, "")
-				summed.Add(int64(sm))
-				named.Add(int64(nm))
-				issues.Add(int64(is))
-				windowed.Add(int64(ws))
-				misplaced.Add(int64(checkAnchors(t, tr, o)))
-				c, r, j := checkStretches(t, tr, o)
-				clean.Add(int64(c))
-				rounded.Add(int64(r))
-				joined.Add(int64(j))
-				live := checkDays(t, tr, o)
-				held.Add(int64(live.held))
-				empty.Add(int64(live.empty))
-				later.Add(int64(live.later))
-				unanchoredDays.Add(int64(live.unanchored))
-				sweepDays.Add(int64(live.paired["sweep_split"]))
-				assignedDays.Add(int64(live.paired["assignment_unaligned"]))
-				for _, k := range kinds {
-					kindDays[k].Add(int64(live.kinds[k]))
-				}
-				for i, p := range perturbations {
-					made[i].Add(int64(perturb(t, rnd, tr, o, p)))
-				}
-				cut.Add(int64(cutCoverage(t, rnd, tr, o, "")))
-				unknownFile.Add(int64(cutCoverage(t, rnd, tr, o, sourceFileUnknown)))
-				filteredFile.Add(int64(cutCoverage(t, rnd, tr, o, sourceFileFiltered)))
-				voided.Add(int64(dropInside(t, rnd, tr, o)))
-				unknownRows.Add(int64(unknownAmount(t, rnd, tr, o)))
-				m, c := dropCandle(t, rnd, tr, o)
-				halted.Add(int64(m))
-				noCandle.Add(int64(c))
-				zeroMarks.Add(int64(zeroMark(t, rnd, tr, o)))
-				unreadDays.Add(int64(unread(t, rnd, tr, o)))
-				provisional.Add(int64(provisionalCandle(t, rnd, tr, o)))
-				reused.Add(int64(reusedTicker(t, rnd, tr, o)))
-				m, st := flagged(t, rnd, tr, o)
-				doubted.Add(int64(m))
-				settled.Add(int64(st))
-				phantom.Add(int64(phantoms(t, rnd, tr, o)))
-				heldOutDays.Add(int64(heldOut(t, rnd, tr, o)))
-				signed.Add(int64(wrongSign(t, rnd, tr, o)))
-				f, b := endless(t, rnd, tr)
-				forwardEnd.Add(int64(f))
-				backEnd.Add(int64(b))
-				shareDays.Add(int64(shareEvent(t, rnd, tr, o)))
-				pd, wd := spunOff(t, rnd, tr)
-				parentDays.Add(int64(pd))
-				windowDays.Add(int64(wd))
-				conflicted.Add(int64(idConflict(t, rnd, tr, o)))
-				rf, na := refuseSnapshot(t, rnd, tr, o)
-				refused.Add(int64(rf))
-				noAnchorDays.Add(int64(na))
-				undatedDays.Add(int64(undated(t, rnd, tr, o)))
-				unconfirmedDays.Add(int64(unconfirmed(t, rnd, tr, o)))
-				ad, ss := adjusted(t, rnd, tr, o)
-				adjustedDays.Add(int64(ad))
-				smallSplitDays.Add(int64(ss))
-				restatedDays.Add(int64(restatedRow(t, rnd, tr, o)))
-				endSign.Add(int64(unsettledSign(t, rnd, tr, o)))
-				unitDays.Add(int64(unitOff(t, rnd, tr, o)))
-				soldDays.Add(int64(soldBefore(t, rnd, tr)))
-				renamedDays.Add(int64(renamed(t, rnd, tr, o)))
-				apart.Wait()
-				if t.Failed() {
-					t.Logf("the truth: %d accounts from %s to %s, %s", len(tr.accounts), tr.from, tr.to, tr.describe())
-				}
 			})
 		}
 	})
@@ -2154,6 +2156,46 @@ func TestSoundness(t *testing.T) {
 			t.Errorf("no seed made %s: draw more", p.name)
 		}
 	}
+}
+
+// beside runs apart in a subtest of t named "apart" while rest runs on t's
+// own goroutine, and returns once both have ended. Its wait is deferred, so
+// that it waits for apart even when rest stops t, as t.Fatal does, which
+// ends t's function, running only its deferred calls: testing requires
+// every call of t.Run to return before the function of the t it was called
+// on does, and a subtest that starts or fails after that panics the test
+// binary, which then reports the panic and no failure.
+func beside(t *testing.T, apart func(t *testing.T), rest func()) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { t.Run("apart", apart) })
+	rest()
+}
+
+// A seed that one of its own checks stops, as t.Fatal stops it, does not
+// end before the checks that beside runs apart have ended, so that a
+// failure of theirs reaches a seed still running. The rest stops the seed
+// with t.SkipNow, which ends it as t.FailNow does without failing the test,
+// and the checks apart then take a while, as slow ones would: a seed that
+// did not wait for them would end within it.
+func TestBeside(t *testing.T) {
+	stopped := make(chan struct{})
+	var ended atomic.Bool
+	t.Run("seed", func(t *testing.T) {
+		defer func() {
+			if !ended.Load() {
+				t.Error("the seed ended before the checks apart did")
+			}
+		}()
+		beside(t, func(*testing.T) {
+			<-stopped
+			time.Sleep(20 * time.Millisecond)
+			ended.Store(true)
+		}, func() {
+			defer close(stopped)
+			t.SkipNow()
+		})
+	})
 }
 
 // describe writes tr's accounts' events and snapshots, for a failure.
