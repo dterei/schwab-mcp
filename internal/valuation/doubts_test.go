@@ -384,7 +384,12 @@ func TestOffsettingDoubts(t *testing.T) {
 // settled; one of an anchor that holds 2 cents more than it explains is.
 // Nor is a History row of 0.0001 shares that Monday's anchor holds, which
 // posted after it would leave the stretch 100 millionths apart, within the
-// 50 of the row and 50 more of it taken otherwise.
+// 50 of the row and 50 more of it taken otherwise. A dividend "as of"
+// Monday, posted on Tuesday, is assumed alike, and rightly, by anchors at
+// 16:05 on Monday and at 00:05 on Tuesday: a stretch to an anchor outside
+// its window settles the doubt of the nearer one, and then their own
+// stretch the other's, whether that anchor is Friday's, before them, or
+// Wednesday's, after them, so that every day has a path.
 func TestPostingAssumed(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
@@ -475,6 +480,36 @@ func TestPostingAssumed(t *testing.T) {
 	sameDays(t, "a History row of 0.0001 shares that an anchor takes as posted before it", s, map[string]string{
 		"2026-05-01..2026-05-03": "exact at S0", "2026-05-04..2026-05-06": "missing posting_assumed",
 	})
+
+	// A dividend "as of" Monday, posted on Tuesday, which anchors at 16:05
+	// on Monday and at 00:05 on Tuesday both take, rightly, as posted after
+	// them: an anchor outside its window, Friday's before them or
+	// Wednesday's after them, settles one, and then their own stretch the
+	// other, whichever side of them it is on.
+	dividend := fileRow("C1.5", "2026-05-04", "2026-05-05", 1234)
+	dividend.Kind, dividend.Category = "Qualified Dividend", "dividend"
+	monday, tuesday := snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 100000), snapshotOf(t, "S2", 1, at("2026-05-05", 0, 5), 100000)
+	for _, c := range []struct {
+		what string
+		snap []history.ValSnapshot
+		want map[string]string
+	}{
+		{"two anchors inside a row's window, and Friday's before them", []history.ValSnapshot{
+			snapshotOf(t, "S0", 1, at("2026-05-01", 16, 5), 100000), monday, tuesday,
+		}, map[string]string{
+			"2026-04-30": "rebuilt back S0 one_sided", "2026-05-01..2026-05-03": "exact at S0", "2026-05-04": "exact at S1",
+			"2026-05-05..2026-05-07": "rebuilt forward S2 one_sided",
+		}},
+		{"two anchors inside a row's window, and Wednesday's after them", []history.ValSnapshot{
+			monday, tuesday, snapshotOf(t, "S3", 1, at("2026-05-06", 16, 5), 101234),
+		}, map[string]string{
+			"2026-04-30..2026-05-03": "rebuilt back S1 one_sided", "2026-05-04": "exact at S1", "2026-05-05": "rebuilt forward S2",
+			"2026-05-06": "exact at S3", "2026-05-07": "rebuilt forward S3 one_sided",
+		}},
+	} {
+		s = valued(t, cover(inputOf([]history.ValRow{dividend}, nil, c.snap...)), "2026-04-30", "2026-05-07", now, flat(nil))
+		sameDays(t, c.what, s, c.want)
+	}
 }
 
 // A History row that ends an option, Expired, Assigned or Exercised, takes

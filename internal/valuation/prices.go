@@ -100,9 +100,10 @@ const everyDay nytime.Date = "9999-12-31"
 //     holding it values at its quantity, within a cent, and that every
 //     counted row giving a price trades at 1.00.
 //   - Any other fund with a ticker takes closes, as a stock does, once its
-//     closes are verified (verify): every trade of it and every anchor's
-//     mark of it on a session that its basis read served a close of is
-//     within half a cent a share of that close times its basis, and one is.
+//     closes are verified (verify): every trade of it, but one by a row
+//     whose quantity may be restated, and every anchor's mark of it on a
+//     session that its basis read served a close of is within half a cent
+//     a share of that close times its basis, and one is.
 //   - An anchor's mark prices, on a day that the anchor stands for, the
 //     holding of an instrument that takes no close (an option, a bond, a
 //     security known by its CUSIP alone, one of no kind that the store
@@ -161,7 +162,6 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 			}
 		}
 	}
-
 	for _, id := range slices.Sorted(maps.Keys(pr.ids)) {
 		ip := pr.ids[id]
 		if ip.closes != nil {
@@ -182,6 +182,7 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 		}
 		f.spinOffs(ip, id)
 	}
+	f.restatedUnchecked(pr, accounts)
 	for i, a := range accounts {
 		for _, p := range places[i] {
 			if p.path != pathAt {

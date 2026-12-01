@@ -67,11 +67,13 @@
 // other. So two doubts that offset each other, as a sweep out and its
 // opposite back that the store does not pair, or two anchors that place one
 // row by assumption alike, settle nothing, nor does a stretch that may hold
-// a row in doubt whose amount is not known. A doubt that nothing settles
-// breaks each path that rests on it, as a row of unknown amount does, so
-// that a day of a one-sided path, or an anchor's own day, that it enters is
-// missing, while each day of a stretch that agrees has the path that it does
-// not enter.
+// a row in doubt whose amount is not known; but a doubt that one stretch
+// settles is no longer one of another, which may then settle what it
+// offset, and the stretches settle again until none settles more. A doubt
+// that nothing settles breaks each path that rests on it, as a row of
+// unknown amount does, so that a day of a one-sided path, or an anchor's
+// own day, that it enters is missing, while each day of a stretch that
+// agrees has the path that it does not enter.
 //
 // The holdings that a path gives are checked (D28), on every day that it
 // gives, whichever of them the series asks for: one below 0 by more than
@@ -178,7 +180,10 @@
 // (quantity_basis_unknown): its own price, checked against its day's close
 // times B, settles it, or a stretch whose snapshots agree, and else the days
 // it enters are unpriced, those whose path holds none of its instrument
-// too, since they may hold some. A History row linked to an API row never
+// too, since they may hold some. Of an instrument that takes no close, as
+// one of no read or a fund whose closes nothing else verifies, only a
+// stretch settles it, and its price, in doubt as its quantity is, verifies
+// no fund's closes. A History row linked to an API row never
 // counts, so that the API row's quantity is the one used, which RS §3.3
 // shows on its day's basis, though whether the API restates one is still
 // open (S2). A change of identity, as a reverse split, is two rows of two

@@ -385,24 +385,38 @@ func (r *row) idsOf() []string {
 
 // settleDoubts settles a's doubts by its stretches that a carrier covers
 // whole and whose snapshots agree (D27), each as the store counts it, all
-// of a stretch's together (settle).
+// of a stretch's together (settle). A doubt that one stretch settles is no
+// longer a doubt of the others, which may then settle what it offset: of
+// two anchors fetched inside one row's posting window that place it alike,
+// whose stretch settles neither, one is settled by a stretch to an anchor
+// fetched outside the window, and then the other by their own stretch,
+// whichever side of them that anchor is on. So the stretches settle again,
+// in turn, until none settles one more doubt; a doubt once settled stays
+// settled, so that each pass but the last settles one at least.
 func (a *account) settleDoubts() {
-	for k, s := range a.stretches {
-		if !s.Crossable || !s.Agrees {
-			continue
+	for more := true; more; {
+		more = false
+		for k, s := range a.stretches {
+			if !s.Crossable || !s.Agrees {
+				continue
+			}
+			x, y := a.chain[k], a.chain[k+1]
+			if a.settle(x, y, holdings{cash: s.CashCents, micros: s.Micros}, toleranceOf(x, y, a.postedIn(x.FetchedAt, y.FetchedAt))) {
+				more = true
+			}
 		}
-		x, y := a.chain[k], a.chain[k+1]
-		a.settle(x, y, holdings{cash: s.CashCents, micros: s.Micros}, toleranceOf(x, y, a.postedIn(x.FetchedAt, y.FetchedAt)))
 	}
 }
 
 // settle settles the doubts of the stretch from x to y, which a carrier
 // covers whole and which agrees, by what its rows do not explain, delta,
-// within tol. Its doubts are those that no stretch settles yet of the rows
-// that may have been posted between x's fetch and y's: a doubt of a row
-// whose posting window holds neither fetch, posted between them; one of a
-// row whose posting window holds either, which may be; and the rows that x
-// and y place by assumption. Each of them taken otherwise adds its alt to
+// within tol, and reports whether it settled one. Its doubts are those that
+// no stretch has settled of the rows that may have been posted between x's
+// fetch and y's: a doubt of a row whose posting window holds neither fetch,
+// posted between them; one of a row whose posting window holds either,
+// which may be; and the rows that x and y place by assumption, of which a
+// placement that a stretch has settled is no longer in doubt, so that it
+// offsets no other. Each of them taken otherwise adds its alt to
 // delta, and widens the tolerance by 50 millionths of each instrument that
 // it moves, of a History row: a row that the posting rule places at or
 // before its anchor's fetch, posted after it instead, takes what it moved
@@ -421,7 +435,7 @@ func (a *account) settleDoubts() {
 // of the doubts moves its instrument. No doubt is settled of a stretch that
 // holds more than maxFlips of them, or a doubt of a row whose amount or
 // quantity is not known, which may offset any of them.
-func (a *account) settle(x, y *anchor, delta holdings, tol tolerance) {
+func (a *account) settle(x, y *anchor, delta holdings, tol tolerance) bool {
 	// flips are the doubts, each with what taking it otherwise adds to delta
 	// and to the tolerance, and whether this stretch can settle it.
 	type flip struct {
@@ -440,7 +454,7 @@ func (a *account) settle(x, y *anchor, delta holdings, tol tolerance) {
 			continue
 		}
 		if d.open {
-			return
+			return false
 		}
 		flips = append(flips, flip{d: d, effect: d.alt, widen: tolerance{}.widened(r), settles: between})
 	}
@@ -460,7 +474,7 @@ func (a *account) settle(x, y *anchor, delta holdings, tol tolerance) {
 		}
 	}
 	if len(flips) == 0 || len(flips) > maxFlips {
-		return
+		return false
 	}
 	// The parts of delta that taking a doubt otherwise can change, cash
 	// first and then each instrument that one moves, or that its History
@@ -511,6 +525,7 @@ func (a *account) settle(x, y *anchor, delta holdings, tol tolerance) {
 			}
 		}
 	}
+	settled := false
 	for i, f := range flips {
 		if held[i] || !f.settles {
 			continue
@@ -520,8 +535,9 @@ func (a *account) settle(x, y *anchor, delta holdings, tol tolerance) {
 		}) {
 			continue
 		}
-		f.d.settled = true
+		f.d.settled, settled = true, true
 	}
+	return settled
 }
 
 // doubtsIn returns, of a's doubts that no stretch settles, the reasons of

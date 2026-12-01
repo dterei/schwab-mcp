@@ -569,6 +569,35 @@ func (f *facts) restatedCuts(ip *instrumentPrices, b *accountBasis, a *account, 
 	}
 }
 
+// restatedUnchecked adds to the observations pr, in each of accounts, the
+// cut of each counted row whose quantity may be restated that no stretch
+// settles, of an instrument that takes no close (restatedCuts adds those
+// of one that does): one that the store holds no read of, a fund whose
+// closes nothing has verified, or one that an anchor's mark prices. No
+// close checks the row's own price, so that its quantity may be on another
+// basis than its day's, and the days whose holdings it enters by their
+// path are not priced (quantity_basis_unknown), those that hold none of
+// the instrument as well (account.restatedIn).
+func (f *facts) restatedUnchecked(pr *prices, accounts []*account) {
+	for _, a := range accounts {
+		for _, d := range a.restated {
+			for _, id := range d.r.exact {
+				ip := pr.ids[id]
+				if d.settled || d.r.moved.micros[id] == 0 || ip == nil || ip.closes != nil {
+					continue
+				}
+				if ip.basis == nil {
+					ip.basis = map[int64]*accountBasis{}
+				}
+				if ip.basis[a.ID] == nil {
+					ip.basis[a.ID] = &accountBasis{}
+				}
+				ip.basis[a.ID].cuts = append(ip.basis[a.ID].cuts, cut{row: d.r, reason: d.reason})
+			}
+		}
+	}
+}
+
 // spinOffs adds to ip, the observations of the instrument id, the cuts of
 // its spin-offs in each account that it is of (R6): of a spin-off that may
 // have been from it, when it takes closes, the days before the spin-off,
@@ -1576,8 +1605,10 @@ func likelySplit(f float64) (Ratio, bool) {
 // cent a share of that close times B: a trade's price; or a mark's market
 // value within half a cent a share of the quantity at it, and half a cent
 // a position more, since Schwab rounds each position's value to the cent;
-// and there is one. It returns "" when they are, else why not, and the
-// refs that show it.
+// and there is one. A trade by a row whose quantity may be restated, which
+// no stretch settles, is no sighting: its price may be on another basis, as
+// its quantity may, which the closes, once verified, settle (restatedCuts).
+// It returns "" when they are, else why not, and the refs that show it.
 func (f *facts) verify(fund *instrumentPrices, id string, accounts []*account) (string, []string) {
 	n := 0
 	for _, a := range accounts {
@@ -1585,7 +1616,8 @@ func (f *facts) verify(fund *instrumentPrices, id string, accounts []*account) (
 		for _, s := range f.sightingsOf(a, id) {
 			served := fund.closeOf(s.session)
 			basis, ok := b.at(s.day)
-			if served == nil || !ok || b.inWindow(s.session) {
+			restated := s.anchor == nil && slices.ContainsFunc(a.restated, func(d *doubt) bool { return !d.settled && d.r.Ref == s.ref })
+			if served == nil || !ok || b.inWindow(s.session) || restated {
 				continue
 			}
 			e := new(big.Rat).Mul(served, big.NewRat(basis.Num, basis.Den))

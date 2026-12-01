@@ -262,7 +262,8 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 
 // restatedIn returns the reasons quantity_basis_unknown of a's rows whose
 // quantity may be restated, which neither a stretch nor their own price
-// settles (restatedCuts), that enter the day p by its path and move an
+// settles (restatedCuts), or a stretch alone, of an instrument that takes no
+// close (restatedUnchecked), that enter the day p by its path and move an
 // instrument that the day holds none of, as pr says: what the day holds of
 // it is not known, though the path holds none (D23), as a sale of every
 // share that a later split restates, twice as many at half the price,
@@ -288,7 +289,6 @@ func (a *account) restatedIn(p place, pr *prices) []Reason {
 }
 
 // schwabOf returns Schwab's figure of the day p, the anchor p.own's own
-
 // day, priced as pr says, beside ours, the day's value, nil when it is
 // missing; and, when the anchor stands for the day (at), what that
 // difference is made of (§8.3 of the design): day are the day's cash and

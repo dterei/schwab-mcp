@@ -1802,23 +1802,48 @@ func TestRestatedQuantity(t *testing.T) {
 // at 100.00, of closes of 200.00, which its own price does not settle, may
 // be a sale of 10 at 200.00 that a later split of 2 for 1 restates, so that
 // the days from it on, by the path forward from the anchor, holding no
-// VTI, are missing, quantity_basis_unknown, and not worth the cash alone.
-// A sale of 20 at 200.00, which its price settles, leaves them rebuilt.
+// VTI, are missing, quantity_basis_unknown, and not worth the cash alone,
+// and the days before it, whose closes its price, half of them, checks
+// against (D26), basis_mismatch. A sale of 20 at 200.00, which its price
+// settles, leaves them all rebuilt. So it is of an instrument whose close
+// cannot check the row's price: a stock that the store holds no read of,
+// whose days before the sale are missing too, no_price_read, or a fund
+// whose closes the anchor's mark of 201.00 does not verify, whose days
+// before it are fund_unverified. The sale's own price, being in doubt,
+// takes no part in a fund's verification: a fund that the anchor's mark of
+// 200.00 verifies takes its closes, which a stock's check then holds to the
+// sale's price, and which settle a sale at 200.00 and not one at 100.00.
 func TestRestatedToNone(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	for _, c := range []struct {
-		what  string
-		price float64
-		want  string
+		what         string
+		price, mark  float64
+		unread       bool
+		asset        string
+		before, want string
 	}{
-		{"its price unsettled", 100, "missing forward S0 quantity_basis_unknown"},
-		{"its price settled", 200, "rebuilt forward S0 one_sided"},
+		{"its price unsettled", 100, 200, false, "EQUITY", "missing forward S0 basis_mismatch", "missing forward S0 quantity_basis_unknown"},
+		{"its price settled", 200, 200, false, "EQUITY", "rebuilt forward S0 one_sided", "rebuilt forward S0 one_sided"},
+		{"of a stock of no read", 200, 200, true, "EQUITY", "missing forward S0 no_price_read", "missing forward S0 quantity_basis_unknown"},
+		{
+			"of a fund that the anchor verifies, its price unsettled", 100, 200, false, mutualFund, "missing forward S0 basis_mismatch",
+			"missing forward S0 quantity_basis_unknown",
+		},
+		{
+			"of a fund that the anchor verifies, its price settled", 200, 200, false, mutualFund, "rebuilt forward S0 one_sided",
+			"rebuilt forward S0 one_sided",
+		},
+		{"of a fund that nothing verifies", 200, 201, false, mutualFund, "missing forward S0 fund_unverified", "missing forward S0 quantity_basis_unknown"},
 	} {
 		x := fileRow("C1.1", "2026-06-03", "2026-06-03", 400000, history.ValMove{Instrument: "VTI", Micros: new(int64(-20_000_000)), Price: new(c.price)})
 		x.Kind, x.Category, x.Flags = "Sell", "sell", []string{"restated_quantity"}
 		in := basisInput([]history.ValRow{x}, nil, map[string]*history.ValPrices{"VTI": flatRead(t, 200)},
-			snapshotOf(t, "S0", 1, at("2026-05-20", 16, 5), 0, held{"VTI", 20_000_000, 200}))
-		s := valued(t, in, "2026-06-03", "2026-06-05", at("2026-06-24", 12, 0), nil)
-		sameDays(t, "a sale of every share, restated, "+c.what, s, map[string]string{"2026-06-03..2026-06-05": c.want})
+			typed(snapshotOf(t, "S0", 1, at("2026-05-20", 16, 5), 0, held{"VTI", 20_000_000, c.mark}), "VTI", c.asset))
+		in.Instruments["VTI"] = history.ValInstrument{ID: "VTI", Kind: "stock", Symbol: "VTI", AssetType: c.asset, Multiplier: 1}
+		if c.unread {
+			delete(in.Prices, "VTI")
+		}
+		s := valued(t, in, "2026-06-01", "2026-06-05", at("2026-06-24", 12, 0), nil)
+		sameDays(t, "a sale of every share, restated, "+c.what, s, map[string]string{"2026-06-01..2026-06-02": c.before, "2026-06-03..2026-06-05": c.want})
 	}
 }
