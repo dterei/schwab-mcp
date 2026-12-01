@@ -156,9 +156,13 @@
 // settled to the basis before it, the days of its window are unpriced,
 // however late its read was answered; settled to the basis after it, it is a
 // split's credit (D21), which another account that held the instrument
-// across it must credit too (split_without_row); and not settled, it leaves
-// such an account's days of the instrument before the end of its window
-// unpriced too. Into a holding of 0 it has no question of basis (R1). The
+// across it must credit too, by a credit or a share event so settled of its
+// own (split_without_row); and not settled, it leaves such an account's days
+// of the instrument before the end of its window unpriced too. Into a
+// holding of 0 it has no question of basis (R1), and credits none of the
+// shares held before it; nor does one that is not settled to the basis
+// after it credit a split whose window it meets, since it may be another
+// event, as a stock dividend of a few percent would be. The
 // band cannot see a missing row of a ratio below 1.25, as a split of 5 for 4
 // or a stock dividend of a few percent is: a check of a price fits both
 // bases, or neither by a day's move, so that such an event is never settled,

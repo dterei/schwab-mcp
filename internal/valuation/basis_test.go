@@ -948,11 +948,19 @@ func TestCreditRatio(t *testing.T) {
 // split of the closes from P1, read on Saturday 2026-06-06, to P2, read on
 // the next Saturday, that day is 2026-06-13, and an anchor of 100 shares on
 // Friday 2026-06-12 leaves the weekend that it stands for unpriced too,
-// though the weekend is not before then. An account that journaled its 100 old shares out before
-// the split, its anchor of nothing fetched after the fifth session, has its
-// days before then unpriced. Another account's credit, with one read and no
-// split of the closes, is such a split; and a credit of the account two
-// weeks before a split of the closes is no credit of it.
+// though the weekend is not before then. An account that journaled its 100
+// old shares out before the split, its anchor of nothing fetched after the
+// fifth session, has its days before then unpriced; and so it has when 50
+// shares come to it inside the split's window by a row that the probes
+// have not settled, a share event into its holding of 0, which credits
+// none of the shares that it held before (R1). Nor is a stock dividend of
+// 5 shares to 100 inside the split's window, which no check settles (R8),
+// a credit of it: the days after its window whose holdings come from an
+// anchor before the split are unpriced, where its rows give 105 shares,
+// 10,972.50 on 2026-06-15, of the 210 that the account held. Another
+// account's credit, with one read and no split of the closes, is such a
+// split; and a credit of the account two weeks before a split of the
+// closes is no credit of it.
 //
 // A split of the closes of 5 for 4 or of 4 for 5, the band's edges, with no
 // credit row, is such a split too; one of 6 for 5, inside the band, is
@@ -969,6 +977,10 @@ func TestSplitWithoutRow(t *testing.T) {
 	byCloses := revised(splitRead(t, "P1", saturday), splitRead(t, "P2", wednesday))
 	journal := apiRow("T1", "2026-06-04", at("2026-06-04", 10, 0), 0, vtiMove(-100_000_000))
 	journal.Kind, journal.Category = "JOURNAL", "journal"
+	received := apiRow("T2", "2026-06-09", at("2026-06-09", 10, 0), 0, vtiMove(50_000_000))
+	received.Kind, received.Category, received.Rule, received.Flags = "RECEIVE_AND_DELIVER", "other", "awaits_probe", []string{"awaits_probe"}
+	dividend := fileRow("C1.1", "2026-06-05", "2026-06-05", 0, vtiMove(5_000_000))
+	dividend.Kind, dividend.Category = "Stock Div Dist", "other"
 	early := splitRow("2026-05-19", "VTI", 100_000_000)
 	other := splitRow("2026-06-05", "VTI", 100_000_000)
 	other.AccountID, other.Ref = 2, "C2.1"
@@ -995,6 +1007,24 @@ func TestSplitWithoutRow(t *testing.T) {
 			what: "old shares journaled out before the split", rows: []history.ValRow{journal}, prices: byCloses,
 			snapshots: []history.ValSnapshot{snapshotOf(t, "S2", 1, at("2026-06-19", 16, 5), 0)}, from: "2026-06-01", to: "2026-06-05",
 			want: map[string]string{"2026-06-01..2026-06-03": "missing back S2 split_without_row", "2026-06-04..2026-06-05": "rebuilt back S2 one_sided"},
+		},
+		{
+			what: "old shares journaled out before the split, and shares received into the holding of 0 in its window", rows: []history.ValRow{journal, received},
+			prices: byCloses, snapshots: []history.ValSnapshot{snapshotOf(t, "S2", 1, at("2026-06-19", 16, 5), 0, held{"VTI", 50_000_000, 106})},
+			from: "2026-06-01", to: "2026-06-09",
+			want: map[string]string{
+				"2026-06-01..2026-06-03": "missing back S2 split_without_row", "2026-06-04..2026-06-08": "rebuilt back S2 one_sided",
+				"2026-06-09": "missing back S2 split_without_row",
+			},
+		},
+		{
+			what: "a stock dividend of 5% in the split's window", rows: []history.ValRow{dividend},
+			prices:    revised(splitRead(t, "P1", saturday), splitRead(t, "P2", wednesday), splitRead(t, "P3", at("2026-06-24", 7, 0))),
+			snapshots: []history.ValSnapshot{snapshotOf(t, "S1", 1, at("2026-06-03", 16, 5), 0, held{"VTI", 100_000_000, 199.5})}, from: "2026-06-03", to: "2026-06-23",
+			want: map[string]string{
+				"2026-06-03": "missing at S1 share_event split_without_row", "2026-06-04..2026-06-14": "missing forward S1 share_event split_without_row",
+				"2026-06-15..2026-06-23": "missing forward S1 split_without_row",
+			},
 		},
 		{
 			what: "another account's credit", rows: []history.ValRow{other}, prices: splitRead(t, "P1", at("2026-06-15", 7, 0)),
@@ -1393,7 +1423,9 @@ func TestFundVerification(t *testing.T) {
 // basis after it is a split that another account holding the stock across
 // it must credit (split_without_row), and one that nothing settles leaves
 // that account's days of it before the end of its window unpriced too
-// (share_event).
+// (share_event), though that account receives shares inside the window
+// into its holding of 0, a share event that credits none of the shares
+// that it held before.
 func TestShareEvents(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
@@ -1592,10 +1624,15 @@ func TestShareEvents(t *testing.T) {
 
 	// A second account that transfers its 100 shares out on 2026-06-01,
 	// before a stock dividend of 100% of the first account's that the checks
-	// settle on the basis after it, and before one that nothing settles.
+	// settle on the basis after it, and before one that nothing settles; and
+	// the same account receiving 50 shares into its holding of 0 on
+	// 2026-06-09, inside the dividend's window, by a row that the probes have
+	// not settled, a share event that credits none of the shares that it
+	// held before (R1).
 	out := apiRow("T2", "2026-06-01", at("2026-06-01", 10, 0), 0, vtiMove(-100_000_000))
 	out.AccountID, out.Kind, out.Category, out.Rule = 2, "RECEIVE_AND_DELIVER", "transfer_out", "user"
-	s2 := snapshotOf(t, "S2", 2, at("2026-06-16", 16, 5), 0)
+	into := apiRow("T3", "2026-06-09", at("2026-06-09", 10, 0), 0, vtiMove(50_000_000))
+	into.AccountID, into.Kind, into.Category, into.Rule, into.Flags = 2, probe.Kind, probe.Category, probe.Rule, probe.Flags
 	for _, c := range []struct {
 		what      string
 		snapshots []history.ValSnapshot
@@ -1616,20 +1653,27 @@ func TestShareEvents(t *testing.T) {
 				"be on the basis before it and the closes on the basis after it, so that those days of VTI are not priced",
 		}},
 	} {
-		in := coveringOf(basisInput([]history.ValRow{dividend(100_000_000), out}, nil, map[string]*history.ValPrices{"VTI": flatRead(t, 100)},
-			append(c.snapshots, s2)...), 2, "api", dayRun{"2026-05-01", "2026-06-30"})
-		s := valued(t, in, "2026-05-20", "2026-06-10", now, nil)
-		for d := nytime.Date("2026-05-20"); d <= "2026-06-10"; d = mustDays(t, d, 1) {
-			day, want := accountDay(t, s, 2, d), "rebuilt back S2 one_sided"
-			if d < "2026-06-01" {
-				want = "missing back S2 " + c.want.Code
+		for _, received := range []bool{false, true} {
+			what, rows, s2 := c.what, []history.ValRow{dividend(100_000_000), out}, snapshotOf(t, "S2", 2, at("2026-06-16", 16, 5), 0)
+			if received {
+				what, rows = what+", account 2 receiving shares into its holding of 0", append(rows, into)
+				s2 = snapshotOf(t, "S2", 2, at("2026-06-16", 16, 5), 0, held{"VTI", 50_000_000, 100})
 			}
-			if summary(day) != want {
-				t.Errorf("%s: account 2's %s is %q, want %q", c.what, d, summary(day), want)
+			in := coveringOf(basisInput(rows, nil, map[string]*history.ValPrices{"VTI": flatRead(t, 100)}, append(slices.Clone(c.snapshots), s2)...),
+				2, "api", dayRun{"2026-05-01", "2026-06-30"})
+			s := valued(t, in, "2026-05-20", "2026-06-10", now, nil)
+			for d := nytime.Date("2026-05-20"); d <= "2026-06-10"; d = mustDays(t, d, 1) {
+				day, want := accountDay(t, s, 2, d), "rebuilt back S2 one_sided"
+				if d < "2026-06-01" || received && d >= "2026-06-09" {
+					want = "missing back S2 " + c.want.Code
+				}
+				if summary(day) != want {
+					t.Errorf("%s: account 2's %s is %q, want %q", what, d, summary(day), want)
+				}
 			}
-		}
-		if day := accountDay(t, s, 2, "2026-05-29"); len(day.Reasons) != 1 || !sameReason(day.Reasons[0], c.want) {
-			t.Errorf("%s: account 2's 2026-05-29 is missing for\n%+v, want\n%+v", c.what, day.Reasons, c.want)
+			if day := accountDay(t, s, 2, "2026-05-29"); len(day.Reasons) != 1 || !sameReason(day.Reasons[0], c.want) {
+				t.Errorf("%s: account 2's 2026-05-29 is missing for\n%+v, want\n%+v", what, day.Reasons, c.want)
+			}
 		}
 	}
 }
