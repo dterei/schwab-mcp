@@ -83,9 +83,9 @@ func issuesOf(s *Series) []Issue {
 
 // instrumentCauses are the codes of reasons whose cause is an instrument's
 // price, which a fix, where there is one, acts on: a snapshot of each day,
-// the worthless decision of U5, a read of its prices, or a later version
-// of the rules.
-var instrumentCauses = []string{"zero_mark", "no_candle", "no_price_read", "unpriced", "fund_unverified", "future", "basis_unhandled"}
+// the worthless decision of U5, a read of its prices, or the securities
+// that share its id.
+var instrumentCauses = []string{"zero_mark", "no_candle", "no_price_read", "unpriced", "fund_unverified", "future", "id_conflict"}
 
 // causeOf returns a key that names r's cause, by which its issue groups
 // the reasons of an account's days (§8.2 step 12 of the design: by code
@@ -248,9 +248,60 @@ func (s *Series) fix(i *Issue) string {
 		return fmt.Sprintf("schwabtx prices -symbols %s -from %s", id, i.Runs[0][0])
 	case "no_candle":
 		return fmt.Sprintf("schwabtx prices -symbols %s -from %s, which reads the sessions of its days again; none for a halt", id, i.Runs[0][0])
-	case "basis_unhandled":
-		return fmt.Sprintf("none yet: a later version of the series' rules works out the basis of %s's closes across a share event; "+
-			"when its read of prices may not hold one yet, schwabtx prices -symbols %s, run after the fifth session after it", id, id)
+	case "share_event":
+		return fmt.Sprintf("schwabtx prices -symbols %s, run after the fifth session after the event has closed, when the issue's text names a read "+
+			"answered before then; else none yet: a decision of the event's basis, which a later version of the series' rules adds, or probe S6, "+
+			"whether Schwab adjusts its daily closes for a stock dividend", id)
+	case "spin_off_parent":
+		return "a probe of S6 (MMM's daily bars around 2024-04-01)"
+	case "spin_off_window":
+		return "none yet: the spin-off's ex-date, which no row of the store gives (S6)"
+	case "quantity_basis_unknown":
+		return fmt.Sprintf("none yet: a decision of the quantity of %s, which a later version of the series' rules adds; "+
+			"schwabtx status -review names the export or the API row that gives it another", ref)
+	case "id_conflict":
+		return fmt.Sprintf("schwabtx edit K:… -same K:…, of two keys of %s that are one security; if they are two, none yet: "+
+			"the series joins securities by their ids (U3)", id)
+	case "waiting_row":
+		return fmt.Sprintf("schwabtx edit %s -link T… with the API row that is it, or -link none to count it from the file; "+
+			"schwabtx status -review lists it", ref)
+	case "linked_api_uncounted":
+		return fmt.Sprintf("schwabtx edit %s -link none, which counts it from the file; or schwabtx edit T… -count yes, "+
+			"of the API row that it is linked to, if that stands", ref)
+	case "doubtful_row":
+		return fmt.Sprintf("schwabtx status -review, then the edit of %s that the issue's text names", ref)
+	case "pending_row":
+		return fmt.Sprintf(settles["pending"]+"; else a stretch over it whose snapshots agree, as one to a snapshot taken after it, "+
+			"schwabtx snapshot, then schwabtx import, when it is posted after the account's last snapshot", ref)
+	case "sweep_unpaired":
+		return fmt.Sprintf(settles["unpaired_sweep"]+"; else none yet: probe S7, where a swept balance sits in a snapshot", ref)
+	case "money_market_cash":
+		return "none yet: probe S8, whether a MONEY_MARKET row moves a money market fund's shares"
+	case "option_end_sign":
+		return "export the account's History of the days of the option's opening trade on schwab.com, of every type and no symbol, then " +
+			"schwabtx import -all-types FILE, whose opening row settles its sign; else none yet: probe S3, the sign that History writes of an option's end"
+	case "tda_trade":
+		return fmt.Sprintf("schwabtx status -review, which lists %s; none yet for the shares that it traded, which no row of the store moves (S12)", ref)
+	case "symbol_unsure":
+		return "nothing, if one security changed its ticker; else schwabtx edit K:… -differ K:…, as schwabtx status -review names the keys"
+	case "posting_assumed":
+		row := ""
+		if len(i.Refs) > 1 {
+			row = i.Refs[1]
+		}
+		return fmt.Sprintf("none: the store does not know when %s was posted, and only a stretch from %s whose snapshots agree, to a snapshot "+
+			"whose own rows are placed with certainty, shows it", row, ref)
+	case "negative_holding":
+		return "export the account's History on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE, for a row that the " +
+			"store lacks; schwabtx edit K:… -same K:…, for a key of the same security that a row moves; or, of the event that the issue's text names, " +
+			"none yet: an option's end, or a change of identity, which a later version of the series' rules chains"
+	case "option_without_end":
+		return "export the account's History of the days of the option's end on schwab.com, of every type and no symbol, then " +
+			"schwabtx import -all-types FILE, which holds its Expired, Assigned or Exercised row; else none yet: probe S10, whether every option's end has a row"
+	case "assignment_unaligned":
+		return "none yet: aligning an assignment's or an exercise's trade with its option's end waits for a later version of the series' rules (S4)"
+	case "sweep_split":
+		return "none yet: probe S7, where a swept balance sits in a snapshot"
 	case "split_ratio_unknown":
 		return "none yet: a decision of the split's ratio, which a later version of the series' rules adds; " +
 			"or, when the rows around the credit lack one, export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE"

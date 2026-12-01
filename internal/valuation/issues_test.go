@@ -241,7 +241,14 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 // than the split of them that shows it, which no later read can settle,
 // and nothing yet does; an imported History export the row that
 // split_without_row and a failing check may lack, and an edit that keeps
-// two companies' keys apart a reused ticker. A stretch that does not
+// two companies' keys apart a reused ticker. A share event's basis is
+// settled by a read of the prices after its fifth session when an early
+// read leaves it in doubt, else by nothing yet; a spin-off's parent by a
+// probe of S6. A doubt is settled by the edit that counts its row as it
+// should, and of what the store cannot know, the sign of an option's end
+// or when a row was posted, by an export that holds the opening row, or
+// by nothing; a check of a path's holdings by the export of the row that
+// the store lacks, or by nothing yet, for what a probe must settle. A stretch that does not
 // agree is settled by the commands of its candidates that explain it,
 // or of every candidate when none does, or, with none, by an import of the
 // History of its days. Days that no carrier covers are filled by a History
@@ -323,10 +330,75 @@ func TestIssueFixes(t *testing.T) {
 			"schwabtx prices -symbols AAPL -from 2026-05-08, which reads the sessions of its days again; none for a halt",
 		},
 		{
-			Issue{Code: "basis_unhandled", IDs: []string{"VTI"}},
-			"none yet: a later version of the series' rules works out the basis of VTI's closes across a share event; " +
-				"when its read of prices may not hold one yet, schwabtx prices -symbols VTI, run after the fifth session after it",
+			Issue{Code: "share_event", IDs: []string{"VTI"}, Refs: []string{"C1.1"}},
+			"schwabtx prices -symbols VTI, run after the fifth session after the event has closed, when the issue's text names a read answered " +
+				"before then; else none yet: a decision of the event's basis, which a later version of the series' rules adds, or probe S6, " +
+				"whether Schwab adjusts its daily closes for a stock dividend",
 		},
+		{Issue{Code: "spin_off_parent", IDs: []string{"MMM"}, Refs: []string{"C1.1"}}, "a probe of S6 (MMM's daily bars around 2024-04-01)"},
+		{Issue{Code: "spin_off_window", IDs: []string{"SOLV"}, Refs: []string{"C1.1"}}, "none yet: the spin-off's ex-date, which no row of the store gives (S6)"},
+		{
+			Issue{Code: "quantity_basis_unknown", IDs: []string{"VTI"}, Refs: []string{"C1.2"}},
+			"none yet: a decision of the quantity of C1.2, which a later version of the series' rules adds; " +
+				"schwabtx status -review names the export or the API row that gives it another",
+		},
+		{
+			Issue{Code: "id_conflict", IDs: []string{"XYZ"}},
+			"schwabtx edit K:… -same K:…, of two keys of XYZ that are one security; if they are two, none yet: the series joins securities by their ids (U3)",
+		},
+		{
+			Issue{Code: "waiting_row", Refs: []string{"C1.3"}},
+			"schwabtx edit C1.3 -link T… with the API row that is it, or -link none to count it from the file; schwabtx status -review lists it",
+		},
+		{
+			Issue{Code: "linked_api_uncounted", Refs: []string{"C1.4"}},
+			"schwabtx edit C1.4 -link none, which counts it from the file; or schwabtx edit T… -count yes, of the API row that it is linked to, if that stands",
+		},
+		{Issue{Code: "doubtful_row", Refs: []string{"C1.5"}}, "schwabtx status -review, then the edit of C1.5 that the issue's text names"},
+		{
+			Issue{Code: "pending_row", Refs: []string{"T6"}},
+			"schwabtx edit T6 -count no, if Schwab did not book it; else a stretch over it whose snapshots agree, as one to a snapshot taken after it, " +
+				"schwabtx snapshot, then schwabtx import, when it is posted after the account's last snapshot",
+		},
+		{
+			Issue{Code: "sweep_unpaired", Refs: []string{"T7"}},
+			"schwabtx edit T7 -pair REF2, REF2 its opposite; else none yet: probe S7, where a swept balance sits in a snapshot",
+		},
+		{Issue{Code: "money_market_cash", Refs: []string{"T8"}}, "none yet: probe S8, whether a MONEY_MARKET row moves a money market fund's shares"},
+		{
+			Issue{Code: "option_end_sign", IDs: []string{"XYZ260619P00045000"}, Refs: []string{"C1.6"}},
+			"export the account's History of the days of the option's opening trade on schwab.com, of every type and no symbol, then " +
+				"schwabtx import -all-types FILE, whose opening row settles its sign; else none yet: probe S3, the sign that History writes of an option's end",
+		},
+		{
+			Issue{Code: "tda_trade", Refs: []string{"C1.7"}},
+			"schwabtx status -review, which lists C1.7; none yet for the shares that it traded, which no row of the store moves (S12)",
+		},
+		{
+			Issue{Code: "symbol_unsure", Refs: []string{"C1.8"}},
+			"nothing, if one security changed its ticker; else schwabtx edit K:… -differ K:…, as schwabtx status -review names the keys",
+		},
+		{
+			Issue{Code: "posting_assumed", Refs: []string{"S2", "C1.9"}},
+			"none: the store does not know when C1.9 was posted, and only a stretch from S2 whose snapshots agree, to a snapshot whose own rows " +
+				"are placed with certainty, shows it",
+		},
+		{
+			Issue{Code: "negative_holding", IDs: []string{"XYZ"}},
+			"export the account's History on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE, for a row that the store " +
+				"lacks; schwabtx edit K:… -same K:…, for a key of the same security that a row moves; or, of the event that the issue's text names, " +
+				"none yet: an option's end, or a change of identity, which a later version of the series' rules chains",
+		},
+		{
+			Issue{Code: "option_without_end", IDs: []string{"XYZ260619P00045000"}},
+			"export the account's History of the days of the option's end on schwab.com, of every type and no symbol, then schwabtx import " +
+				"-all-types FILE, which holds its Expired, Assigned or Exercised row; else none yet: probe S10, whether every option's end has a row",
+		},
+		{
+			Issue{Code: "assignment_unaligned", IDs: []string{"XYZ220218P00045000", "XYZ"}, Refs: []string{"C2.10", "C2.11"}},
+			"none yet: aligning an assignment's or an exercise's trade with its option's end waits for a later version of the series' rules (S4)",
+		},
+		{Issue{Code: "sweep_split", Refs: []string{"T9", "T10"}}, "none yet: probe S7, where a swept balance sits in a snapshot"},
 		{
 			Issue{Code: "split_ratio_unknown", IDs: []string{"VTI"}, Refs: []string{"C1.1"}},
 			"none yet: a decision of the split's ratio, which a later version of the series' rules adds; " +

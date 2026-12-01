@@ -3,6 +3,7 @@ package valuation
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"math/big"
 	"slices"
 	"strings"
@@ -112,6 +113,19 @@ type credit struct {
 	// from and to are the sessions splitSessions before and after its day:
 	// its window, inside which the first day on the new basis lies.
 	from, to nytime.Date
+	// event says that it is a share event's row (D23), not a split's credit:
+	// whether the closes before its day are on the basis of the shares
+	// before it, B 1, which held readLacks says, or of those after it, B its
+	// ratio, which held readHolds says, is what the checks of prices before
+	// it settle (eventOf, decide), and none of the rules of a split's credit
+	// that follow from the time a read was answered applies to it. empty
+	// says that the account held none of the instrument before it, so that
+	// it has no question of basis (R1); and rho is what it took the
+	// account's holding from and to, by its first rebuild, its ratio taken
+	// exactly, which a check of a price tries; nil when not known.
+	event bool
+	empty bool
+	rho   *big.Rat
 }
 
 // A rebuild is what an account held of an instrument by the rows from
@@ -167,11 +181,14 @@ func (v *revision) meets(from, to nytime.Date) bool {
 }
 
 // An accountBasis is what the series knows of the basis of an instrument's
-// closes in an account: the account's credits of it, in order of day; the
-// windows of its split and share events, inside which no check is made and
-// no mark prices a halt; and the cuts that leave days of it unpriced.
+// closes in an account: the account's credits of it, in order of day, and
+// its share events of it (D23), each a credit of an event (credit.event);
+// the windows of its split and share events and its spin-offs, inside
+// which no check is made and no mark prices a halt; and the cuts that
+// leave days of it unpriced.
 type accountBasis struct {
 	credits []*credit
+	events  []*credit
 	windows []dayRun
 	cuts    []cut
 	// splits are the splits of the instrument that the account's days
@@ -181,42 +198,57 @@ type accountBasis struct {
 
 // A cut leaves days of an instrument unpriced in an account, for a reason:
 // those before a day, before, everyDay for every day; those from a day on,
-// since, "" for none; and those whose holdings come from an anchor fetched
-// before an instant, fetched, the zero time for none.
+// since, "" for none, to the day before until, "" for no end; those whose
+// holdings come from an anchor fetched before an instant, fetched, the zero
+// time for none; or, of a row, those whose holdings it enters by their
+// path (row.enters), and no other.
 type cut struct {
-	before, since nytime.Date
-	fetched       time.Time
-	reason        Reason
+	before, since, until nytime.Date
+	fetched              time.Time
+	row                  *row
+	reason               Reason
 }
 
 // holds reports whether k leaves the day d unpriced, its holdings coming
 // from the anchor from, nil for none.
 func (k cut) holds(d nytime.Date, from *anchor) bool {
-	return d < k.before || k.since != "" && d >= k.since || from != nil && from.FetchedAt.Before(k.fetched)
+	if k.row != nil {
+		return from != nil && k.row.enters(from, d)
+	}
+	return d < k.before || k.since != "" && d >= k.since && (k.until == "" || d < k.until) || from != nil && from.FetchedAt.Before(k.fetched)
 }
 
 // at returns B of the day d (D21), and whether it is known: the ratios of
-// the credits after d whose split the basis read holds, over those of the
-// credits on or before it whose split it lacks. It is not known when a
-// credit's split may or may not be in the read, when a ratio that it needs
-// is not known, or when it does not fit in an int64 over an int64.
+// the credits after d whose split the basis read holds, and of the share
+// events after it whose closes before them are on the basis after them,
+// over those of the credits on or before it whose split it lacks. It is
+// not known when a credit's split may or may not be in the read, or a
+// share event after d has either basis, when a ratio that it needs is not
+// known, or when it does not fit in an int64 over an int64.
 func (b *accountBasis) at(d nytime.Date) (Ratio, bool) {
 	return b.assuming(d, nil, readUnknown)
 }
 
 // assuming returns B of the day d, as at does, with the read taken to hold
-// the split of the credit c, or to lack it, as held says.
+// the split of the credit c, or to lack it, as held says; or, of a share
+// event, its closes before it taken on the basis after it, or before it.
 func (b *accountBasis) assuming(d nytime.Date, c *credit, held inRead) (Ratio, bool) {
 	if b == nil {
 		return Ratio{1, 1}, true
 	}
 	v := big.NewRat(1, 1)
-	for _, x := range b.credits {
+	for _, x := range slices.Concat(b.credits, b.events) {
 		h := x.held
 		if x == c {
 			h = held
 		}
 		after := x.r.Day > d
+		if x.event && !after {
+			// On or after a share event, the quantity and the closes are
+			// on its basis after it, whichever basis the closes before it
+			// are on.
+			continue
+		}
 		switch {
 		case h == readUnknown:
 			return Ratio{}, false
@@ -420,11 +452,14 @@ func (f *facts) basisOf(ip *instrumentPrices, id string, accounts []*account) {
 	for _, a := range accounts {
 		b := &accountBasis{}
 		for _, r := range f.byID[a.ID][id] {
-			if r.Source == "file" && slices.Contains(splitActions, strings.ToLower(r.Kind)) && slices.Contains(r.exact, id) {
+			switch {
+			case r.Source == "file" && slices.Contains(splitActions, strings.ToLower(r.Kind)) && slices.Contains(r.exact, id):
 				c := f.creditOf(a, r, id)
 				b.credits = append(b.credits, c)
 				b.windows = append(b.windows, dayRun{c.from, c.to})
 				credits = append(credits, c)
+			case isShareEvent(r.ValRow) && r.moved.micros[id] != 0:
+				b.events = append(b.events, f.eventOf(a, r, id))
 			}
 		}
 		for _, e := range f.events[id] {
@@ -477,8 +512,91 @@ func (f *facts) basisOf(ip *instrumentPrices, id string, accounts []*account) {
 			}
 			b.splits = append(b.splits, c.split(id))
 		}
+		for _, c := range b.events {
+			if k, ok := c.eventCut(id, read); ok {
+				b.cuts = append(b.cuts, k)
+			}
+		}
+		f.restatedCuts(ip, b, a, id)
 	}
 	f.withoutRows(ip, id, accounts, splits, credits)
+}
+
+// restatedCuts adds to b, the basis of the instrument id, whose closes ip
+// prices, in the account a, the cut of each of a's counted rows of it whose
+// quantity may be restated (doubtsOf) that no stretch settles, and that its
+// own price does not settle: a trade's price of it, checked against the
+// close of its day's session as the basis read served it times B of its
+// day (sighting.inBand), within the band. A row whose price checks has its
+// quantity on its day's basis; else the days whose holdings it enters by
+// their path are not priced (quantity_basis_unknown), since its quantity
+// may be on another.
+func (f *facts) restatedCuts(ip *instrumentPrices, b *accountBasis, a *account, id string) {
+	for _, d := range a.restated {
+		r := d.r
+		if d.settled || r.moved.micros[id] == 0 {
+			continue
+		}
+		if s, ok := f.sessionOf(r.Day); ok {
+			served, basis, known := ip.closeOf(s), Ratio{}, false
+			if served != nil {
+				basis, known = b.at(r.Day)
+			}
+			i := slices.IndexFunc(r.Moves, func(m history.ValMove) bool { return m.Instrument == id && m.Price != nil && *m.Price > 0 })
+			if known && i >= 0 {
+				if price := new(big.Rat).SetFloat64(*r.Moves[i].Price); price != nil && (sighting{price: price}).inBand(served, basis) {
+					continue
+				}
+			}
+		}
+		b.cuts = append(b.cuts, cut{row: r, reason: d.reason})
+	}
+}
+
+// spinOffs adds to ip, the observations of the instrument id, the cuts of
+// its spin-offs in each account that it is of (R6): of a spin-off that may
+// have been from it, when it takes closes, the days before the spin-off,
+// since whether Schwab adjusts a parent's closes for it is not known (S6,
+// spin_off_parent), unless spinOffParentsUnadjusted says that it does not;
+// and of a spin-off of it, its new shares, the days whose last session is
+// within five sessions either side of the spin-off's day, since the
+// parent's drop and the new shares' arrival may fall on different days
+// (spin_off_window, inferred), whatever prices it.
+func (f *facts) spinOffs(ip *instrumentPrices, id string) {
+	for _, e := range f.events[id] {
+		r := e.r
+		var k cut
+		switch {
+		case e.kind == eventParent && ip.closes != nil && !spinOffParentsUnadjusted:
+			k = cut{before: e.day, reason: Reason{
+				Code: "spin_off_parent", IDs: []string{id}, Refs: []string{r.Ref},
+				Text: fmt.Sprintf("%s, a %s on %s, may have spun shares off %s, which the account held across it, and whether Schwab adjusts "+
+					"the closes of a spin-off's parent before it is not known (S6): its days of %s before then are not priced", r.Ref, r.Kind, e.day, id, id),
+			}}
+		case e.kind == eventSpun:
+			from, okFrom := session(e.day, -splitSessions)
+			to, okTo := session(e.day, splitSessions)
+			next, okNext := session(to, 1)
+			if !okFrom || !okTo || !okNext {
+				continue
+			}
+			k = cut{since: from, until: next, reason: Reason{
+				Code: "spin_off_window", IDs: []string{id}, Refs: []string{r.Ref},
+				Text: fmt.Sprintf("%s, a %s on %s, gave the account %s, and the parent's drop and the new shares' arrival may fall on different "+
+					"days within five sessions either side of it: its days of %s from %s to the day before %s are not priced", r.Ref, r.Kind, e.day,
+					id, id, from, next),
+			}}
+		default:
+			continue
+		}
+		if ip.basis == nil {
+			ip.basis = map[int64]*accountBasis{}
+		}
+		if ip.basis[e.account] == nil {
+			ip.basis[e.account] = &accountBasis{}
+		}
+		ip.basis[e.account].cuts = append(ip.basis[e.account].cuts, k)
+	}
 }
 
 // revisions returns the changes of every close of the instrument id, whose
@@ -619,9 +737,34 @@ func (f *facts) creditOf(a *account, r *row, id string) *credit {
 			c.lieu = true
 		}
 	}
-	if len(a.chain) == 0 {
-		c.unknown = c.unknownRatio(id, "no snapshot anchors the account, so that what it held is not known")
+	if why := c.rebuild(a, id); why != "" {
+		c.unknown = c.unknownRatio(id, why)
 		return c
+	}
+	for i, b := range c.rebuilds {
+		ratio, why := c.fit(b)
+		if why == "" {
+			c.ratio, c.unknown = ratio, Reason{}
+			break
+		}
+		if i == 0 {
+			c.unknown = c.unknownRatio(id, why)
+		}
+	}
+	return c
+}
+
+// rebuild finds c's rebuilds, of the instrument id in the account a: what
+// a held of it before and after c's row, by the rows from the latest
+// admitted anchor of a that places the row with certainty of a market date
+// on or before its day, and from the first such of a market date after it
+// (creditOf). It returns why there are none, "" when there are: no anchor
+// of a, none that places the row with certainty, or two either side of it
+// whose rows do not explain what they held of id.
+func (c *credit) rebuild(a *account, id string) string {
+	r := c.r
+	if len(a.chain) == 0 {
+		return "no snapshot anchors the account, so that what it held is not known"
 	}
 	// before and after are the latest anchor that places r with certainty
 	// of a market date on or before its day, and the first after it.
@@ -636,14 +779,11 @@ func (f *facts) creditOf(a *account, r *row, id string) *credit {
 		}
 	}
 	if before == nil && after == nil {
-		c.unknown = c.unknownRatio(id, "every snapshot that anchors the account was fetched inside its posting window, "+
-			"so that what the account held before and after it is not known")
-		return c
+		return "every snapshot that anchors the account was fetched inside its posting window, so that what the account held before and after it is not known"
 	}
 	if before != nil && after != nil && !a.explains(before, after, id) {
-		c.unknown = c.unknownRatio(id, fmt.Sprintf("the rows between %s and %s, either side of it, do not explain what they held of it, "+
-			"so that what the account held before and after it is not known", before.Snapshot, after.Snapshot))
-		return c
+		return fmt.Sprintf("the rows between %s and %s, either side of it, do not explain what they held of it, "+
+			"so that what the account held before and after it is not known", before.Snapshot, after.Snapshot)
 	}
 	for _, x := range []*anchor{before, after} {
 		if x == nil {
@@ -659,17 +799,118 @@ func (f *facts) creditOf(a *account, r *row, id string) *credit {
 		}
 		c.rebuilds = append(c.rebuilds, b)
 	}
-	for i, b := range c.rebuilds {
-		ratio, why := c.fit(b)
-		if why == "" {
-			c.ratio, c.unknown = ratio, Reason{}
-			break
-		}
-		if i == 0 {
-			c.unknown = c.unknownRatio(id, why)
+	return ""
+}
+
+// eventOf returns r, a counted row of a share event of the account a that
+// moved the instrument id (D23), as a credit of an event: by what a held
+// of id before and after it, by its rebuilds (credit.rebuild), empty when
+// a held none of it before, within History's places, so that its basis is
+// 1 (R1); else with rho, what it took the holding from and to, and its
+// ratio, the one split of p for q, each from 1 to maxRatio, that does so
+// within History's places, {0, 0} when there is none or more than one.
+// Whether the closes before it are on the basis before it or after it is
+// for the checks to settle (decide); unknown says why nothing does yet.
+func (f *facts) eventOf(a *account, r *row, id string) *credit {
+	c := &credit{r: r, added: r.moved.micros[id], event: true}
+	c.from, _ = session(r.Day, -splitSessions)
+	c.to, _ = session(r.Day, splitSessions)
+	if why := c.rebuild(a, id); why != "" {
+		c.unknown = c.shareEvent(id, why)
+		return c
+	}
+	b := c.rebuilds[0]
+	if abs(b.before) <= historyTolerance*int64(b.rows) {
+		c.empty, c.held = true, readLacks
+		return c
+	}
+	if b.after == 0 || (b.before > 0) != (b.after > 0) {
+		c.unknown = c.shareEvent(id, fmt.Sprintf("it took what the account held of it, by the rows from %s, from %s to %s, which leaves no basis "+
+			"that one of the two may be on", b.anchor.Snapshot, formatMicros(b.before), formatMicros(b.after)))
+		return c
+	}
+	c.rho = big.NewRat(b.after, b.before)
+	var fits []Ratio
+	for q := int64(1); q <= maxRatio; q++ {
+		for p := int64(1); p <= maxRatio; p++ {
+			if p != q && gcd(p, q) == 1 && b.fits(p, q, false) {
+				fits = append(fits, Ratio{p, q})
+			}
 		}
 	}
+	if len(fits) == 1 {
+		c.ratio = fits[0]
+	}
 	return c
+}
+
+// within25 reports whether rho, a share event's ratio, is within the width
+// of a check's band of 1, from 16/25 to 25/16 both included: a check of a
+// price that one of its two bases puts in the band, 0.8 to 1.25, may put
+// the other there too, or not by a day's move alone, so that no check
+// settles it (R8). A split of 5 for 4, or a stock dividend of a few
+// percent, is such.
+func within25(rho *big.Rat) bool {
+	return rho.Cmp(big.NewRat(16, 25)) >= 0 && rho.Cmp(big.NewRat(25, 16)) <= 0
+}
+
+// shareEvent returns the reason share_event of c, a share event of the
+// instrument id, whose basis is not known, why.
+func (c *credit) shareEvent(id, why string) Reason {
+	return Reason{
+		Code: "share_event", IDs: []string{id}, Refs: []string{c.r.Ref},
+		Text: fmt.Sprintf("%s, a %s of %s on %s, moved its shares without cash, so that the closes before it may be on the basis of the shares "+
+			"before it or after it: %s; its days of %s before then are not priced", c.r.Ref, c.r.Kind, id, c.r.Day, why, id),
+	}
+}
+
+// eventCut returns the cut of c, a share event of the instrument id, of
+// the days that its basis leaves unpriced, and whether there is one: when
+// no check settles its basis, every day before it (share_event, why
+// unknown or eventOf says); when a check settles that the closes before it
+// are on the basis before it, as read, the basis read, serves them, but
+// read was answered before the fifth session after its day had closed, the
+// days from its window's first session to the day before it, since read
+// may serve the closes of the sessions from the first on the new basis as
+// they happened, which may be any of the window's, while the account held
+// the shares before it. An event into a holding of 0 leaves none (R1).
+func (c *credit) eventCut(id string, read *history.ValPriceRead) (cut, bool) {
+	switch {
+	case c.empty:
+		return cut{}, false
+	case c.held == readUnknown:
+		why := c.unknown
+		if why.Code == "" {
+			b := c.rebuilds[0]
+			took := fmt.Sprintf("it took what the account held of it, by the rows from %s, from %s to %s", b.anchor.Snapshot, formatMicros(b.before),
+				formatMicros(b.after))
+			f, _ := c.rho.Float64()
+			why = c.shareEvent(id, fmt.Sprintf("%s, a ratio of %s, and no check of a price before it that one basis alone fits shows which it is, "+
+				"or two such checks disagree", took, formatFactor(f)))
+			if within25(c.rho) {
+				why = c.shareEvent(id, fmt.Sprintf("%s, a ratio of %s, too near 1 for a check of a price, whose band is 0.8 to 1.25, to tell "+
+					"the two bases apart from a day's move (R8)", took, formatFactor(f)))
+			}
+		}
+		return cut{before: c.r.Day, reason: why}, true
+	case c.held == readLacks && read != nil:
+		fifth, ok := session(c.r.Day, splitSessions)
+		if !ok {
+			return cut{}, false
+		}
+		if s, _, err := nyse.On(fifth); err != nil || !read.AnsweredAt.Before(s.Close) {
+			return cut{}, false
+		}
+		return cut{since: c.from, until: c.r.Day, reason: Reason{
+			Code: "share_event", IDs: []string{id}, Refs: []string{c.r.Ref, read.Ref},
+			Text: fmt.Sprintf("%s, a %s of %s on %s, moved its shares without cash, and a check of a price before %s, the fifth session before it, "+
+				"shows the closes before it on the basis of the shares before it; but %s, the basis read of its prices, was answered before "+
+				"%s's session, the fifth after it, had closed, so that it may serve the closes from the first session on the new basis on as "+
+				"they happened: its days of %s from %s to the day before it are not priced until schwabtx prices -symbols %s reads them after then",
+				c.r.Ref, c.r.Kind, id, c.r.Day, c.from, read.Ref, fifth, id, c.from, id),
+		}}, true
+	}
+	return cut{}, false
 }
 
 // explains reports whether the rows between x and y, admitted anchors of
@@ -910,23 +1151,30 @@ func (f *facts) join(revisions []*revision, credits []*credit, id string) {
 // whose split nothing yet shows the basis read of ip to hold or to lack,
 // and that no other change of the closes about its day leaves in doubt,
 // whether it does, by the checks of its account's prices before the
-// credit's window (D22): a sighting whose session the read served a close
-// of, outside every window of its account, on or after the day from which
-// share events leave the instrument's closes to price, and not before the
-// first day of a change of the closes that is not used, whose B is known
-// were the read to hold the split and were it to lack it, and that one of
-// the two alone puts within the band. When every such sighting that one
-// alone fits fits the same, and one does, that is so. Deciding one credit
-// may let the sightings of another be checked, so it goes on until no more
-// is decided.
+// credit's window (D22); and, of each share event (D23) whose basis is not
+// settled, whether the closes before it are on the basis of the shares
+// before it or after it, which the read is taken to hold or to lack as of
+// a split of its ratio. The checks are of a sighting whose session the
+// read served a close of, outside every window of its account, and not
+// before the first day of a change of the closes that is not used, whose
+// B is known either way, and that one of the two alone puts within the
+// band. When every such sighting that one alone fits fits the same, and
+// one does, that is so. A share event's two bases are settled so only when
+// their ratio is farther from 1 than the band is wide, below 16/25 or
+// above 25/16, so that a day's move cannot take one sighting from one into
+// the other (R8); and to the basis after it only when one split of p for q
+// up to 50 gives its ratio within History's places, which B then takes.
+// Deciding one may let the sightings of another be checked, so it goes on
+// until no more is decided.
 func (f *facts) decide(ip *instrumentPrices, id string, accounts []*account) {
 	for changed := true; changed; {
 		changed = false
 		for _, a := range accounts {
 			b := ip.basis[a.ID]
 			var sightings []sighting
-			for _, c := range b.credits {
-				if c.held != readUnknown || c.ratio.Num == 0 || c.doubt != nil {
+			for _, c := range slices.Concat(b.credits, b.events) {
+				if c.held != readUnknown || !c.event && (c.ratio.Num == 0 || c.doubt != nil) ||
+					c.event && (c.rho == nil || within25(c.rho) || c.unknown.Code != "") {
 					continue
 				}
 				if sightings == nil {
@@ -939,12 +1187,21 @@ func (f *facts) decide(ip *instrumentPrices, id string, accounts []*account) {
 						continue
 					}
 					served := ip.closeOf(s.session)
-					yes, okYes := b.assuming(s.day, c, readHolds)
 					no, okNo := b.assuming(s.day, c, readLacks)
-					if served == nil || !okYes || !okNo {
+					if served == nil || !okNo {
 						continue
 					}
-					inYes, inNo := s.inBand(served, yes), s.inBand(served, no)
+					var yes *big.Rat
+					if c.event {
+						yes = new(big.Rat).Mul(big.NewRat(no.Num, no.Den), c.rho)
+					} else {
+						r, okYes := b.assuming(s.day, c, readHolds)
+						if !okYes {
+							continue
+						}
+						yes = big.NewRat(r.Num, r.Den)
+					}
+					inYes, inNo := s.inBandRat(served, yes), s.inBand(served, no)
 					if inYes == inNo {
 						continue
 					}
@@ -957,7 +1214,16 @@ func (f *facts) decide(ip *instrumentPrices, id string, accounts []*account) {
 					}
 					vote = v
 				}
-				if vote != readUnknown && agreed {
+				switch {
+				case vote == readUnknown || !agreed:
+				case c.event && vote == readHolds && c.ratio.Num == 0:
+					rf, _ := c.rho.Float64()
+					bd := c.rebuilds[0]
+					c.unknown = c.shareEvent(id, fmt.Sprintf("it took what the account held of it, by the rows from %s, from %s to %s, a ratio of %s, "+
+						"and the checks of prices before it show the closes before it on the basis of the shares after it, but no one split of p for q, "+
+						"each from 1 to %d, gives that ratio within History's places, which B would take", bd.anchor.Snapshot, formatMicros(bd.before),
+						formatMicros(bd.after), formatFactor(rf), maxRatio))
+				default:
 					c.held, changed = vote, true
 				}
 			}
@@ -1034,11 +1300,10 @@ func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account
 
 // checkable reports whether the sighting s of an instrument, in the
 // account whose basis of it is b, is checked (D26): outside every window
-// of b's split and share events, on or after the day from which share
-// events leave ip's closes to price, and on no day of a change of the
-// closes that is not used.
+// of b's split and share events and spin-offs, and on no day of a change
+// of the closes that is not used.
 func (ip *instrumentPrices) checkable(b *accountBasis, s sighting) bool {
-	return !b.inWindow(s.session) && s.day >= ip.unhandled && !slices.ContainsFunc(ip.cuts, func(k cut) bool { return k.holds(s.day, nil) })
+	return !b.inWindow(s.session) && !slices.ContainsFunc(ip.cuts, func(k cut) bool { return k.holds(s.day, nil) })
 }
 
 // closeOf returns the close of the session s as ip's basis read served it,
@@ -1057,7 +1322,61 @@ func (ip *instrumentPrices) closeOf(s nytime.Date) *big.Rat {
 // the cent, may have been, over its quantity, since a cent of a small
 // quantity is a large part of a share's price.
 func (s sighting) inBand(served *big.Rat, basis Ratio) bool {
-	e := new(big.Rat).Mul(served, big.NewRat(basis.Num, basis.Den))
+	if in, sure := s.inBandFloat(served, float64(basis.Num)/float64(basis.Den)); sure {
+		return in
+	}
+	return s.inBandExact(served, big.NewRat(basis.Num, basis.Den))
+}
+
+// inBandRat reports whether s is within the band of served times basis,
+// as inBand does, of a basis that may be no ratio of int64s, such as what
+// a share event took a holding from and to.
+func (s sighting) inBandRat(served, basis *big.Rat) bool {
+	b, _ := basis.Float64()
+	if in, sure := s.inBandFloat(served, b); sure {
+		return in
+	}
+	return s.inBandExact(served, basis)
+}
+
+// inBandFloat reports whether s is within the band of served times basis,
+// basis being a float near the exact one, as floats find it, and whether
+// they are sure of it. Each figure is a float within a few parts in 2^52
+// of its exact value, when it is no larger than 10^100 nor nearer 0 than
+// 10^-100, so that floats are sure of every sighting that is farther from
+// an edge of the band than a billionth of its figures, which the exact
+// test settles.
+func (s sighting) inBandFloat(served *big.Rat, basis float64) (in, sure bool) {
+	p, _ := s.price.Float64()
+	c, _ := served.Float64()
+	slack := 0.0
+	if s.room != nil {
+		r, _ := s.room.Float64()
+		slack = r * 1e6 / math.Abs(float64(s.micros))
+	}
+	for _, v := range []float64{p, c, basis, slack} {
+		if a := math.Abs(v); a > 1e100 || a < 1e-100 && v != 0 || math.IsNaN(v) {
+			return false, false
+		}
+	}
+	e := c * basis
+	lo, hi := e*0.8, e*1.25
+	up, down := p+slack, p-slack
+	margin := 1e-9 * (math.Abs(p) + slack + math.Abs(hi))
+	upSure, downSure := math.Abs(up-lo) > margin, math.Abs(down-hi) > margin
+	switch {
+	case upSure && up < lo, downSure && down > hi:
+		return false, true
+	case upSure && downSure:
+		return true, true
+	}
+	return false, false
+}
+
+// inBandExact reports whether s is within the band of served times basis,
+// as inBandRat does, exactly.
+func (s sighting) inBandExact(served, basis *big.Rat) bool {
+	e := new(big.Rat).Mul(served, basis)
 	lo, hi := new(big.Rat).Mul(e, bandLow), new(big.Rat).Mul(e, bandHigh)
 	if s.room == nil {
 		return s.price.Cmp(lo) >= 0 && s.price.Cmp(hi) <= 0
@@ -1183,7 +1502,7 @@ func (f *facts) verify(fund *instrumentPrices, id string, accounts []*account) (
 		for _, s := range f.sightingsOf(a, id) {
 			served := fund.closeOf(s.session)
 			basis, ok := b.at(s.day)
-			if served == nil || !ok || b.inWindow(s.session) || s.day < fund.unhandled {
+			if served == nil || !ok || b.inWindow(s.session) {
 				continue
 			}
 			e := new(big.Rat).Mul(served, big.NewRat(basis.Num, basis.Den))

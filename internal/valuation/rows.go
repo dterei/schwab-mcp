@@ -70,6 +70,10 @@ type row struct {
 	idsUnknown  []string
 	// undated says that it has no day, so that nothing places it.
 	undated bool
+	// endUnsettled says that it is a History row that ends an option whose
+	// sign nothing settles, which keeps the sign that History wrote
+	// (settleEnds); a settled one moves the option by the settled sign.
+	endUnsettled bool
 	// at is when, by the posting rule, it was posted: an anchor fetched
 	// at or after at holds it (postedBy). from and to bound its posting
 	// window, which is empty for a row with a time: a fetch in [from, to)
@@ -172,6 +176,15 @@ func (r *row) enters(x *anchor, d nytime.Date) bool {
 	}
 	before, _ := r.postedBy(x.FetchedAt)
 	return before && r.Day > d || !before && r.Day <= d
+}
+
+// mayEnter reports whether r may enter what an account held at the end of
+// d by the path of x, an anchor of it: when it enters it (enters), or when
+// x was fetched inside r's posting window, so that r may have been posted
+// on either side of the fetch, and enter it either way.
+func (r *row) mayEnter(x *anchor, d nytime.Date) bool {
+	_, assumed := r.postedBy(x.FetchedAt)
+	return assumed || r.enters(x, d)
 }
 
 // clock returns the instant hour o'clock in New York on d; at hour 24, the
@@ -285,10 +298,18 @@ type account struct {
 	stretches []Stretch
 	// carriers are what covers its days.
 	carriers carriers
+	// doubts are the doubts of its rows (D27), uncounted and counted, by
+	// row; and restated those of its counted rows whose quantity may be
+	// restated, which the prices step settles when no stretch does
+	// (doubtsOf). An anchor's doubts of the rows it places by assumption
+	// are the anchor's.
+	doubts, restated []*doubt
 }
 
 // accountsOf returns the accounts of in, in its order: each with its rows,
-// their sums, and its anchors with their opening holdings.
+// the signs of its History rows that end an option settled (D29), their
+// sums, its anchors with their opening holdings, its stretches, and its
+// doubts, settled by its stretches where they can be (D27).
 func accountsOf(in *history.ValuationInput) ([]*account, error) {
 	var out []*account
 	byID := map[int64]*account{}
@@ -336,7 +357,6 @@ func accountsOf(in *history.ValuationInput) ([]*account, error) {
 			}
 		}
 		a.byPosting = slices.SortedStableFunc(slices.Values(a.rows), func(x, y *row) int { return x.at.Compare(y.at) })
-		a.sums = sumsOf(a.rows)
 	}
 	for i := range in.Snapshots {
 		v := &in.Snapshots[i]
@@ -349,6 +369,8 @@ func accountsOf(in *history.ValuationInput) ([]*account, error) {
 	for _, a := range out {
 		slices.SortStableFunc(a.anchors, func(x, y *anchor) int { return x.FetchedAt.Compare(y.FetchedAt) })
 		conflicts(a.anchors)
+		a.settleEnds(in.Instruments)
+		a.sums = sumsOf(a.rows)
 		a.open()
 		for _, x := range a.anchors {
 			if x.Admitted && (len(a.chain) == 0 || x.FetchedAt.After(a.chain[len(a.chain)-1].FetchedAt)) {
@@ -357,6 +379,7 @@ func accountsOf(in *history.ValuationInput) ([]*account, error) {
 			}
 		}
 		a.stretches = a.stretchesOf()
+		a.doubtsOf()
 	}
 	return out, nil
 }

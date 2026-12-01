@@ -573,208 +573,6 @@ func TestFutures(t *testing.T) {
 	}
 }
 
-// Of an instrument that takes closes, a day before its last share event is
-// unpriced, basis_unhandled, until commit 8 of the design works out the
-// basis of share events (D23), even a day that an anchor stands for; the
-// days from it are priced. Such an event is a History row of a stock
-// dividend; a row that moves its shares as a share event, one of
-// RECEIVE_AND_DELIVER that the probes have not settled, but not once you
-// book it a transfer; and a History row of a spin-off from it, of an
-// account that held it across the row's day, whose new shares are a plain
-// row. The last of them counts. But while its basis read may not hold a
-// row that moved its shares, every day of it is unpriced: when the read was
-// answered before the fifth session after the row's day had closed, and no
-// split of its closes shows a new basis from that day or later. A reverse
-// split is one too: History writes it as two rows of two securities, the
-// new shares under the ticker and the old ones taken out under their CUSIP
-// (D24), so that the ticker's row of a 1-for-2 split adds 50 new shares to
-// its 100 old ones, as a 3-for-2 split's credit would, though the split is
-// not of 3 for 2: taken for a credit, it would give the days before it B
-// 3/2, where it is 1/2 in truth. With an anchor two sessions before the
-// rows and none after, inside the window where no check is made, no day
-// before them is priced, and no split is listed. A split's credit is no
-// share event: TestBasis holds it.
-func TestBasisUnhandled(t *testing.T) {
-	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
-	dividend := fileRow("C1.1", "2026-05-06", "2026-05-06", 0, vtiMove(500_000))
-	dividend.Kind, dividend.Category = "Stock Div Dist", "other"
-	probe := apiRow("T1", "2026-05-05", at("2026-05-05", 10, 0), 0, vtiMove(1_000_000))
-	probe.Kind, probe.Category, probe.Flags = "RECEIVE_AND_DELIVER", "other", []string{"awaits_probe"}
-	transfer := probe
-	transfer.Category = "transfer_in"
-	// notInRead is the reason of every day while P2 may not hold the row
-	// ref yet, what saying what the row did, and fifth being the fifth
-	// session after its day.
-	notInRead := func(ref, what string, fifth nytime.Date) Reason {
-		return Reason{
-			Code: "basis_unhandled", IDs: []string{"VTI"}, Refs: []string{ref, "P2"},
-			Text: what + ", and P2 was answered before " + string(fifth) + "'s session, the fifth after it, had closed, so that P2's closes may not hold it yet: " +
-				"VTI's quantities on any day may be on another basis than its closes, which the series does not yet work out for a share event; " +
-				"schwabtx prices -symbols VTI, run after then, reads them again",
-		}
-	}
-	closes := map[nytime.Date]float64{"2026-05-05": 251, "2026-05-06": 252, "2026-05-07": 253, "2026-05-08": 254}
-	everyDayCut := map[string]string{"2026-05-04": "missing at S1 basis_unhandled", "2026-05-05..2026-05-08": "missing forward S1 basis_unhandled"}
-	for _, c := range []struct {
-		what string
-		rows []history.ValRow
-		// answered is when P2 was answered, the zero time for 2026-05-14 at
-		// 07:00, after the fifth session after each row's day had closed.
-		answered time.Time
-		want     map[string]string
-		reason   Reason
-	}{
-		{
-			what: "a stock dividend's row", rows: []history.ValRow{dividend},
-			want: map[string]string{
-				"2026-05-04":             "missing at S1 basis_unhandled",
-				"2026-05-05":             "missing forward S1 basis_unhandled",
-				"2026-05-06..2026-05-08": "rebuilt forward S1 one_sided",
-			},
-			reason: Reason{
-				Code: "basis_unhandled", IDs: []string{"VTI"}, Refs: []string{"C1.1"},
-				Text: "C1.1, a Stock Div Dist, moved VTI on 2026-05-06: its quantities before then may be on another basis than its closes, " +
-					"which the series does not yet work out for a share event",
-			},
-		},
-		{
-			what: "a share event", rows: []history.ValRow{probe},
-			want: map[string]string{
-				"2026-05-04":             "missing at S1 basis_unhandled",
-				"2026-05-05..2026-05-08": "rebuilt forward S1 one_sided",
-			},
-			reason: Reason{
-				Code: "basis_unhandled", IDs: []string{"VTI"}, Refs: []string{"T1"},
-				Text: "T1, a RECEIVE_AND_DELIVER, moved VTI on 2026-05-05: its quantities before then may be on another basis than its closes, " +
-					"which the series does not yet work out for a share event",
-			},
-		},
-		{
-			what: "a transfer", rows: []history.ValRow{transfer},
-			want: map[string]string{"2026-05-04": "exact at S1", "2026-05-05..2026-05-08": "rebuilt forward S1 one_sided"},
-		},
-		{
-			what: "the later of two", rows: []history.ValRow{probe, dividend},
-			want: map[string]string{
-				"2026-05-04":             "missing at S1 basis_unhandled",
-				"2026-05-05":             "missing forward S1 basis_unhandled",
-				"2026-05-06..2026-05-08": "rebuilt forward S1 one_sided",
-			},
-		},
-		{
-			what: "a stock dividend's row that the read may not hold", rows: []history.ValRow{dividend}, answered: at("2026-05-09", 7, 0),
-			want:   everyDayCut,
-			reason: notInRead("C1.1", "C1.1, a Stock Div Dist, moved VTI on 2026-05-06", "2026-05-13"),
-		},
-		{
-			what: "a share event, the read answered a minute before the fifth session after it closed", rows: []history.ValRow{probe},
-			answered: at("2026-05-12", 15, 59),
-			want:     everyDayCut,
-			reason:   notInRead("T1", "T1, a RECEIVE_AND_DELIVER, moved VTI on 2026-05-05", "2026-05-12"),
-		},
-		{
-			what: "a share event, the read answered as the fifth session after it closed", rows: []history.ValRow{probe},
-			answered: at("2026-05-12", 16, 0),
-			want: map[string]string{
-				"2026-05-04":             "missing at S1 basis_unhandled",
-				"2026-05-05..2026-05-08": "rebuilt forward S1 one_sided",
-			},
-		},
-	} {
-		answered := c.answered
-		if answered.IsZero() {
-			answered = at("2026-05-14", 7, 0)
-		}
-		v := readOf(t, "P2", "2026-04-27", "2026-05-08", answered, closes)
-		// S1, of a halt's day, holds 10 VTI before the events: its mark would
-		// price its day, but for an event after it.
-		in := pricedInput(c.rows, map[string]history.ValInstrument{"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI"}}, map[string]*history.ValPrices{"VTI": v},
-			snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 0, held{"VTI", 10_000_000, 250}))
-		s := valued(t, in, "2026-05-04", "2026-05-08", at("2026-05-14", 12, 0), nil)
-		sameDays(t, c.what, s, c.want)
-		if c.reason.Code == "" {
-			continue
-		}
-		days := []nytime.Date{"2026-05-04"}
-		if maps.Equal(c.want, everyDayCut) {
-			days = append(days, "2026-05-08")
-		}
-		for _, d := range days {
-			if r := reasonOf(t, s, d, "basis_unhandled"); !sameReason(r, c.reason) {
-				t.Errorf("%s: %s's basis_unhandled is %+v, want %+v", c.what, d, r, c.reason)
-			}
-		}
-	}
-
-	// C1.1 gives the account 2.5 SOLV, spun off MMM, on 2026-05-06.
-	spin := fileRow("C1.1", "2026-05-06", "2026-05-06", 0, history.ValMove{Instrument: "SOLV", Micros: new(int64(2_500_000))})
-	spin.Kind, spin.Category = "Spin-off", "other"
-	instruments := map[string]history.ValInstrument{"MMM": {ID: "MMM", Kind: "stock", Symbol: "MMM"}, "SOLV": {ID: "SOLV", Kind: "stock", Symbol: "SOLV"}}
-	prices := map[string]*history.ValPrices{
-		"MMM": readOf(t, "P1", "2026-04-27", "2026-05-08", at("2026-05-14", 7, 0), map[nytime.Date]float64{
-			"2026-05-04": 100, "2026-05-05": 101, "2026-05-06": 80, "2026-05-07": 81, "2026-05-08": 82,
-		}),
-		"SOLV": readOf(t, "P2", "2026-04-27", "2026-05-08", at("2026-05-14", 7, 0), map[nytime.Date]float64{
-			"2026-05-04": 20, "2026-05-05": 20.5, "2026-05-06": 21, "2026-05-07": 21.5, "2026-05-08": 22,
-		}),
-	}
-	for _, c := range []struct {
-		what   string
-		held   held
-		want   map[string]string
-		reason Reason
-	}{
-		{
-			what: "a spin-off from a holding", held: held{"MMM", 10_000_000, 100},
-			want: map[string]string{
-				"2026-05-04":             "missing at S1 basis_unhandled",
-				"2026-05-05":             "missing forward S1 basis_unhandled",
-				"2026-05-06..2026-05-08": "rebuilt forward S1 one_sided",
-			},
-			reason: Reason{
-				Code: "basis_unhandled", IDs: []string{"MMM"}, Refs: []string{"C1.1"},
-				Text: "C1.1, a Spin-off on 2026-05-06, may have spun shares off MMM, which the account held across it: its quantities before then " +
-					"may be on another basis than its closes, which the series does not yet work out for a share event",
-			},
-		},
-		{
-			what: "a spin-off's new shares, held before it, as bought when issued", held: held{"SOLV", 1_000_000, 20},
-			want: map[string]string{"2026-05-04": "exact at S1", "2026-05-05..2026-05-08": "rebuilt forward S1 one_sided"},
-		},
-	} {
-		in := pricedInput([]history.ValRow{spin}, instruments, prices, snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 0, c.held))
-		s := valued(t, in, "2026-05-04", "2026-05-08", at("2026-05-14", 12, 0), nil)
-		sameDays(t, c.what, s, c.want)
-		if c.reason.Code != "" {
-			if r := reasonOf(t, s, "2026-05-04", "basis_unhandled"); !sameReason(r, c.reason) {
-				t.Errorf("%s: 2026-05-04's basis_unhandled is %+v, want %+v", c.what, r, c.reason)
-			}
-		}
-	}
-
-	// A reverse split of 1 for 2 of XYZ on 2026-06-05, its old shares, at
-	// 10.00, under their CUSIP, 123456789; its read, 20.00 every day, holds
-	// it.
-	reverse := fileRow("C1.1", "2026-06-05", "2026-06-05", 0, history.ValMove{Instrument: "XYZ", Micros: new(int64(50_000_000))})
-	old := fileRow("C1.2", "2026-06-05", "2026-06-05", 0, history.ValMove{Instrument: "123456789", Micros: new(int64(-100_000_000))})
-	reverse.Kind, reverse.Category, old.Kind, old.Category = "Reverse Split", "other", "Reverse Split", "other"
-	in := basisInput([]history.ValRow{reverse, old}, nil, map[string]*history.ValPrices{"XYZ": flatRead(t, 20)},
-		snapshotOf(t, "S1", 1, at("2026-06-03", 16, 5), 0, held{"XYZ", 100_000_000, 10}))
-	in.Instruments["123456789"] = history.ValInstrument{ID: "123456789", Kind: "cusip", Symbol: "123456789", Multiplier: 1}
-	s := valued(t, in, "2026-06-03", "2026-06-09", at("2026-06-24", 12, 0), nil)
-	sameDays(t, "a reverse split's two rows", s, map[string]string{
-		"2026-06-03": "missing at S1 basis_unhandled", "2026-06-04": "missing forward S1 basis_unhandled", "2026-06-05..2026-06-09": "missing forward S1 unpriced",
-	})
-	want := Reason{
-		Code: "basis_unhandled", IDs: []string{"XYZ"}, Refs: []string{"C1.1"},
-		Text: "C1.1, a Reverse Split, moved XYZ on 2026-06-05: its quantities before then may be on another basis than its closes, " +
-			"which the series does not yet work out for a share event",
-	}
-	if r := reasonOf(t, s, "2026-06-03", "basis_unhandled"); !sameReason(r, want) || s.Accounts[0].Splits != nil {
-		t.Errorf("a reverse split's two rows: 2026-06-03's basis_unhandled is %+v, the splits %+v; want %+v and none", r, s.Accounts[0].Splits, want)
-	}
-}
-
 // A holding is worth its quantity times its price, signed, so that a short
 // position, or a negative holding, is worth less than nothing; taken
 // exactly and rounded half away from zero to the cent once per holding
@@ -820,9 +618,9 @@ func TestDayValueFits(t *testing.T) {
 		}
 	}
 	// Each row moves 6e12 shares, worth 6e18 cents at 10,000 a share, in or
-	// out as sign says.
+	// out as sign says, out as a short sale, which opens the short position.
 	move := func(ref, id string, sign int64) history.ValRow {
-		return apiRow(ref, "2026-05-06", at("2026-05-06", 10, 0), 0, history.ValMove{Instrument: id, Micros: new(sign * 6_000_000_000_000_000_000)})
+		return apiRow(ref, "2026-05-06", at("2026-05-06", 10, 0), 0, history.ValMove{Instrument: id, Micros: new(sign * 6_000_000_000_000_000_000), OpensShort: sign < 0})
 	}
 	unfit := Reason{Code: "unpriced", Text: "the value of the day, its cash and the values of its holdings, does not fit"}
 	for _, c := range []struct {
@@ -915,5 +713,44 @@ func TestJoinedByID(t *testing.T) {
 		Text: "VTI is the id of K:c:922908769 and K:s:FILE:VTI@2022-11-01, which the store keeps apart as 2 securities and the series takes as one",
 	}) {
 		t.Errorf("2026-05-04's joined_by_id is %+v", r)
+	}
+}
+
+// Two keys that give one id but that your decision says differ, or that
+// hold two CUSIPs, may be two securities (D12): every day that holds the id
+// is missing (id_conflict), an anchor's day too, whatever prices it, and
+// the days that hold it are one issue of the instrument; a day that does
+// not hold it is priced.
+func TestIDConflict(t *testing.T) {
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	conflict := "your decision says that K:c:922908769 and K:s:FILE:VTI@2022-11-01 are two securities"
+	instruments := map[string]history.ValInstrument{
+		"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI", Keys: []string{"c:922908769", "s:FILE:VTI@2022-11-01"}, Conflict: conflict},
+		"AAA": {ID: "AAA", Kind: "stock", Symbol: "AAA"},
+	}
+	prices := map[string]*history.ValPrices{
+		"VTI": readOf(t, "P1", "2026-04-27", "2026-05-08", at("2026-05-09", 7, 0), map[nytime.Date]float64{"2026-05-04": 250, "2026-05-05": 251, "2026-05-06": 252}),
+		"AAA": readOf(t, "P2", "2026-04-27", "2026-05-08", at("2026-05-09", 7, 0), map[nytime.Date]float64{"2026-05-04": 10, "2026-05-05": 10, "2026-05-06": 10}),
+	}
+	sell := apiRow("T1", "2026-05-06", at("2026-05-06", 10, 0), 252000, vtiMove(-10_000_000))
+	in := pricedInput([]history.ValRow{sell}, instruments, prices,
+		snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 0, held{"VTI", 10_000_000, 250}, held{"AAA", 5_000_000, 10}))
+	s := valued(t, in, "2026-05-04", "2026-05-06", at("2026-05-07", 12, 0), nil)
+	sameDays(t, "an id of two securities", s, map[string]string{
+		"2026-05-04": "missing at S1 id_conflict", "2026-05-05": "missing forward S1 id_conflict", "2026-05-06": "rebuilt forward S1 one_sided",
+	})
+	want := Reason{
+		Code: "id_conflict", IDs: []string{"VTI"},
+		Text: "VTI is the id of K:c:922908769 and K:s:FILE:VTI@2022-11-01, which may be two securities, since " + conflict +
+			": the series, which joins securities by their ids, cannot tell what the account held of each",
+	}
+	if r := reasonOf(t, s, "2026-05-04", "id_conflict"); !sameReason(r, want) {
+		t.Errorf("the reason is\n%+v, want\n%+v", r, want)
+	}
+	if len(s.Issues) != 1 || s.Issues[0].Code != "id_conflict" || s.Issues[0].Days != 2 || !slices.Equal(s.Issues[0].IDs, []string{"VTI"}) {
+		t.Errorf("the issues are %+v, want one of id_conflict of VTI, of two days", s.Issues)
+	}
+	if d := dayOf(t, s, "2026-05-04"); !sameCents(d.KnownCents, new(int64(5000))) {
+		t.Errorf("2026-05-04's known part is %s, want 50.00, AAA's", worth(d.KnownCents))
 	}
 }

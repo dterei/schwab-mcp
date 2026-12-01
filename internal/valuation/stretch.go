@@ -46,6 +46,14 @@ func (t *tolerance) widen(r *row) {
 	}
 }
 
+// widened returns t widened by r, as widen widens it, and leaves t as it
+// is.
+func (t tolerance) widened(r *row) tolerance {
+	out := tolerance{cash: t.cash, micros: maps.Clone(t.micros)}
+	out.widen(r)
+	return out
+}
+
 // toleranceOf returns the tolerance of the stretch from x to y, whose
 // counted rows posted between the anchors' fetches are posted (D17): a
 // cent a position of each anchor whose cash is its liquidation value less

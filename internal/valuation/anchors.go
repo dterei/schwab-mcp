@@ -40,8 +40,12 @@ type anchor struct {
 	// read exactly.
 	open holdings
 	// assumed are the counted rows whose posting window its fetch falls
-	// inside, which it places by assumption, in order.
+	// inside, which it places by assumption, in order; and doubts, of an
+	// anchor of its account's chain, the doubts of those that moved
+	// something (posting_assumed, R4), which leave its opening holdings in
+	// doubt until a stretch settles them (doubtsOf).
 	assumed []*row
+	doubts  []*doubt
 	// through is the last day whose rows its holdings may hold: its market
 	// date, or, when it was fetched on a later session's day from 04:00,
 	// before that session opened, that day, whose rows posted before the

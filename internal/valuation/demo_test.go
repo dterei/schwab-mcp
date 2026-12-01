@@ -222,8 +222,8 @@ func demoInput(t *testing.T) *history.ValuationInput {
 //     may bring other reasons of its days to light, as the put and
 //     00507V109 would here, which only their anchors' marks price.
 //
-// None of it waits for commit 8, nor does the basis of commit 7 change it.
-// No split or share event of what the anchors hold is on or after
+// Neither the basis of commit 7 nor the doubts and checks of commit 8
+// change it. No split or share event of what the anchors hold is on or after
 // 2022-04-29, VTI's Stock Split in ...783, whose ratio no anchor of ...783
 // gives, and which another account holding VTI then with no credit of it
 // would take for a split that it lacks a row of, leaving its days to

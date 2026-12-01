@@ -127,9 +127,10 @@ type Holding struct {
 	Micros int64
 	// Basis is B, by which a quantity as held is multiplied to be on the
 	// basis of the price's read: the splits credited after the day and
-	// applied in the read, divided by those credited on or before it and
-	// not applied; 1 of a mark, which is of the quantity as held, of a unit,
-	// and of a holding not priced.
+	// applied in the read, and the share events after it whose closes
+	// before them are on the basis after them, divided by the splits
+	// credited on or before it and not applied; 1 of a mark, which is of the
+	// quantity as held, of a unit, and of a holding not priced.
 	Basis Ratio
 	// Price is its price, nil when it is not priced, and Cents its value,
 	// nil then too.
@@ -371,14 +372,15 @@ type Reason struct {
 // makes missing and what fixes it. The cause is a reason's code and what
 // its fix acts on (§8.2 step 12 of the design): of an instrument's price
 // (zero_mark, no_candle, no_price_read, unpriced, fund_unverified, future,
-// basis_unhandled), the instrument, whichever anchors, reads or sessions
-// its days' reasons name, so that Schwab's marks of 0 of one instrument at
+// id_conflict), the instrument, whichever anchors, reads or sessions its
+// days' reasons name, so that Schwab's marks of 0 of one instrument at
 // each anchor are one issue, as are the sessions of a halt; of a run of
 // days that no carrier covers (not_whole, before_history), the run that
 // the reason's text names, so that two runs are two issues; and of any
-// other, the reason's IDs and Refs, such as the row of unknown_row, the
-// anchors of disagrees, the snapshots of no_anchor, or none, of
-// before_calendar.
+// other, the reason's IDs and Refs, such as the row of unknown_row or of a
+// doubt, the anchor and the row of posting_assumed, the instrument of
+// negative_holding, the anchors of disagrees, the snapshots of no_anchor,
+// or none, of before_calendar.
 type Issue struct {
 	AccountID int64
 	Code      string

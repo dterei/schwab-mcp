@@ -3,6 +3,7 @@ package valuation
 import (
 	"math"
 	"math/big"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -92,6 +93,61 @@ func TestCents(t *testing.T) {
 	for m, want := range map[int64]string{0: "0", 33: "0.000033", -33: "-0.000033", 1_234_600: "1.2346", 12_000_000: "12", -2_500_000: "-2.5"} {
 		if got := formatMicros(m); got != want {
 			t.Errorf("formatMicros(%d) = %q, want %q", m, got, want)
+		}
+	}
+}
+
+// The float shortcuts give what exact arithmetic gives: dollarCents of
+// amounts at, just off and far from half a cent, up to and past 2^40
+// cents, is the exact float's value rounded half away from zero; and a
+// sighting, a trade's price or a mark with its room, at, just inside and
+// just outside each edge of the band, and anywhere else, is within the
+// band exactly when the exact test finds it so.
+func TestFastPaths(t *testing.T) {
+	rnd := rand.New(rand.NewPCG(1, 2))
+	offsets := []float64{0, 0.5, 0.5 - 1e-9, 0.5 + 1e-9, 0.4999, 0.5001, 0.999999, 0.000001}
+	for range 1_000 {
+		k := rnd.Int64N(1 << 41)
+		if rnd.IntN(2) == 0 {
+			k = rnd.Int64N(1_000_000)
+		}
+		frac := offsets[rnd.IntN(len(offsets))]
+		if rnd.IntN(3) == 0 {
+			frac = rnd.Float64()
+		}
+		v := (float64(k) + frac) / 100
+		if rnd.IntN(2) == 0 {
+			v = -v
+		}
+		want, wantOK := roundCents(new(big.Rat).SetFloat64(v))
+		if got, ok := dollarCents(v); got != want || ok != wantOK {
+			t.Fatalf("dollarCents(%v) = %d, %v; exactly %d, %v", v, got, ok, want, wantOK)
+		}
+	}
+	edges := []float64{0.8, 1.25, 0.8 - 1e-12, 0.8 + 1e-12, 1.25 - 1e-12, 1.25 + 1e-12, 0.79, 1.26, 1}
+	for range 1_000 {
+		served := new(big.Rat).SetFloat64(math.Round(rnd.Float64()*1e7) / 100)
+		if served.Sign() == 0 {
+			continue
+		}
+		basis := Ratio{1 + rnd.Int64N(50), 1 + rnd.Int64N(10)}
+		factor := edges[rnd.IntN(len(edges))]
+		if rnd.IntN(3) == 0 {
+			factor = 0.5 + rnd.Float64()
+		}
+		e := new(big.Rat).Mul(served, big.NewRat(basis.Num, basis.Den))
+		s := sighting{price: new(big.Rat).Mul(e, new(big.Rat).SetFloat64(factor))}
+		if rnd.IntN(2) == 0 {
+			s.micros = 1 + rnd.Int64N(1_000_000_000)
+			s.room = new(big.Rat).Mul(halfCent, big.NewRat(1+rnd.Int64N(3), 1))
+			if rnd.IntN(2) == 0 {
+				// A mark whose room reaches just to the band's low edge.
+				slack := new(big.Rat).Quo(s.room, big.NewRat(s.micros, 1_000_000))
+				s.price = new(big.Rat).Sub(new(big.Rat).Mul(e, bandLow), slack)
+			}
+		}
+		if got, want := s.inBand(served, basis), s.inBandExact(served, big.NewRat(basis.Num, basis.Den)); got != want {
+			t.Fatalf("inBand of %s against %s times %v = %v; exactly %v", s.price.RatString(), served.RatString(), basis, got, want)
 		}
 	}
 }

@@ -65,14 +65,6 @@ type instrumentPrices struct {
 	// why; or a price that every day takes, of the day's last session, as
 	// a money market fund's unit.
 	otherwise observation
-	// unhandled is, when the instrument has a share event (D23), the first
-	// day whose holding of it an observation may price, and unhandledWhy
-	// the reason basis_unhandled of each day before it, whose quantities
-	// may be on another basis than its closes: the day of its last event;
-	// or everyDay, no day, when its basis read may not yet hold an event
-	// whose row moved its shares; "" when it has none.
-	unhandled    nytime.Date
-	unhandledWhy Reason
 	// read is, of an instrument that takes closes, its basis read, and
 	// closes the closes above 0 of every session that the read served, by
 	// session, which the checks of its prices compare with (D26); nil when
@@ -103,16 +95,13 @@ type instrumentPrices struct {
 
 // observe returns the observation of a holding of the instrument id in the
 // account of the id account at the end of the day c, whose holdings come
-// from the anchor from, nil for none: none, when its share events or its
-// basis (basisOf, check) leave the day unpriced, with every reason that
-// does; else a mark, a close or a unit, a close with the day's B.
+// from the anchor from, nil for none: none, when its basis (basisOf,
+// check) leaves the day unpriced, with every reason that does; else a
+// mark, a close or a unit, a close with the day's B.
 func (p *prices) observe(account int64, id string, c calendarDay, from *anchor) observation {
 	ip := p.ids[id]
 	if ip == nil {
 		return observation{reasons: []Reason{{Code: "unpriced", IDs: []string{id}, Text: "nothing prices " + id}}}
-	}
-	if c.day < ip.unhandled {
-		return observation{reasons: []Reason{ip.unhandledWhy}}
 	}
 	b := ip.basis[account]
 	var cuts []Reason
@@ -188,10 +177,12 @@ func (p *prices) observe(account int64, id string, c calendarDay, from *anchor) 
 // A holding is valued at its observation's price, exactly, times its
 // quantity and Basis, B of D21, rounded once (D35): of a close, the ratios
 // of the splits credited after the day that its read holds, over those
-// credited on or before it that its read lacks; 1 of a mark or a unit, and
-// of a holding not priced. The prices step leaves a day whose B is in
-// doubt to no observation (basisOf, check), and each day before an
-// instrument's last share event (basis_unhandled).
+// credited on or before it that its read lacks, and of the share events
+// after the day whose closes before them are on the basis after them; 1 of
+// a mark or a unit, and of a holding not priced. The prices step leaves a
+// day whose B is in doubt to no observation (basisOf, check). An exact or
+// rebuilt day of a CASH account whose cash is below 0 is noted
+// negative_cash.
 func (a *account) mark(p place, pr *prices, instruments map[string]history.ValInstrument, keep bool) Day {
 	d := Day{Day: p.day, Mark: Missing, Covered: p.covered}
 	if p.from == nil {
@@ -255,6 +246,11 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 			d.Mark = Exact
 		}
 		d.Cents, d.Notes = new(value), slices.Concat(p.notes, notes)
+		if a.Type == "CASH" && p.held.cash < 0 {
+			d.Notes = append(d.Notes, Reason{
+				Code: "negative_cash", Text: "the account is a CASH account, and its cash at the end of the day is below 0, which Schwab is not known to allow",
+			})
+		}
 	}
 	if p.own != nil {
 		d.Schwab = a.schwabOf(p, pr, d.Cents, known, valued)
@@ -446,6 +442,7 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, error)
 		for j, c := range days {
 			places[i][j] = a.place(c)
 		}
+		a.check(places[i], in.Instruments)
 		a.windows(places[i])
 	}
 	if pr == nil {

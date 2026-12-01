@@ -141,18 +141,25 @@ type place struct {
 //     that a Friday evening's, or one taken at 00:05 on Saturday or on
 //     Monday before the open, stands for Friday, Saturday and Sunday, the
 //     first by fetch whose holdings at the end of the day no row of
-//     unknown amount, quantity or day enters, and whose path to the day
-//     crosses only covered days (standing);
+//     unknown amount, quantity or day may enter, nor a doubt that no
+//     stretch settles, and whose path to the day crosses only covered days
+//     (standing);
 //   - else along the rows, H(D) = O + L(D), from A, the latest anchor
 //     whose market date is on or before the day, forward, or from B, the
 //     next, back: from A when both paths reach it, whose stretch then
-//     agrees; from the one that reaches it when one does (one_sided);
+//     agrees; from the one that reaches it when one does (one_sided). A
+//     row in doubt posted between A's fetch and B's enters the day by one
+//     of the two paths only, so that when the stretch that it is posted in
+//     agrees, within a tolerance that it would not, it is settled, and
+//     else the other path, which it does not enter, gives the day;
 //   - else nowhere, with what keeps each anchor that might stand for the
 //     day from it, and what breaks each path: the days no carrier covers,
 //     the first of them going forward and the last going back (not_whole,
 //     or before_history going back past the first day that a carrier
-//     covers), and each row of unknown amount, quantity or day that enters
-//     the day's holdings by the anchor or the path (unknown_row).
+//     covers), each row of unknown amount, quantity or day that may enter
+//     the day's holdings by the anchor or the path (unknown_row,
+//     row.mayEnter), and each doubt that they rest on and no stretch
+//     settles (D27, doubtsIn).
 //
 // A path forward from A crosses every day from its market date to the
 // day, that day's rows among them; a path back from B every day after the
@@ -289,10 +296,11 @@ func (a *account) inDoubt(k int, c calendarDay) []Reason {
 // the day c, -1 for none (D18, D19): of the anchors fetched outside a
 // session whose market date is the day's last session, the first, by
 // fetch, whose holdings at the end of the day no row of unknown amount,
-// quantity or day enters, and whose path to the day crosses only covered
-// days: every day after it to the last day whose rows the anchor may hold.
-// When none does, it returns what keeps each of them from it: each such
-// row (unknown_row), and the first of those days that no carrier covers
+// quantity or day may enter, nor a doubt that no stretch settles (doubtsIn),
+// and whose path to the day crosses only covered days: every day after it
+// to the last day whose rows the anchor may hold. When none does, it
+// returns what keeps each of them from it: each such row (unknown_row),
+// each such doubt, and the first of those days that no carrier covers
 // (not_whole). A crossable stretch from one of them that does not agree
 // leaves the day to no anchor, as inDoubt says first.
 func (a *account) standing(c calendarDay) (int, []Reason) {
@@ -302,7 +310,7 @@ func (a *account) standing(c calendarDay) (int, []Reason) {
 		if x.InSession {
 			continue
 		}
-		unknown := a.unknownIn(x, c.day)
+		unknown := append(a.unknownIn(x, c.day), a.doubtsIn(x, c.day)...)
 		g, gapped := a.carriers.covered.firstOut(mustAddDays(c.day, 1), x.through)
 		if len(unknown) == 0 && !gapped {
 			return i, nil
@@ -340,18 +348,20 @@ func (a *account) firstOf(d nytime.Date) int {
 // e of a's chain, which stands for it, is confirmed (D19): the rows posted
 // between the anchor's fetch and the end of the day, which its holdings
 // are taken with. It is when (a) the anchor was fetched at or after the
-// end of the day, so that the window holds no time; (b) a carrier covers
-// every day from its market date to the day, so that the store holds
-// their rows whole; or (c) every stretch from it to the first admitted
-// anchor fetched at or after the end of the day agrees, crossable or not,
-// so that what the rows do not explain is within the tolerance.
+// end of the day, so that the window holds no time, and it places no row
+// that moved something by assumption, which (a) does not confirm (R4);
+// (b) a carrier covers every day from its market date to the day, so that
+// the store holds their rows whole; or (c) every stretch from it to the
+// first admitted anchor fetched at or after the end of the day agrees,
+// crossable or not, so that what the rows do not explain is within the
+// tolerance.
 func (a *account) confirmed(e int, d nytime.Date) bool {
 	x := a.chain[e]
 	end, err := clock(d, 24)
 	if err != nil {
 		return false
 	}
-	if !x.FetchedAt.Before(end) || a.carriers.covered.every(x.MarketDate, d) {
+	if !x.FetchedAt.Before(end) && len(x.doubts) == 0 || a.carriers.covered.every(x.MarketDate, d) {
 		return true
 	}
 	for k := e; k < len(a.stretches); k++ {
@@ -368,38 +378,41 @@ func (a *account) confirmed(e int, d nytime.Date) bool {
 // forward returns what breaks the path forward from x, an anchor whose
 // market date is on or before d, to d: the first day that no carrier
 // covers from x's market date to d, or, when it is later, to the last day
-// whose rows x may hold, whose rows booked after d the path undoes; and
-// each row of unknown amount, quantity or day that enters what the account
-// held at the end of d by x's path. None when the path reaches d.
+// whose rows x may hold, whose rows booked after d the path undoes; each
+// row of unknown amount, quantity or day that may enter what the account
+// held at the end of d by x's path; and each doubt that no stretch settles
+// that it rests on (doubtsIn). None when the path reaches d.
 func (a *account) forward(x *anchor, d nytime.Date) []Reason {
 	var out []Reason
 	if g, ok := a.carriers.covered.firstOut(x.MarketDate, max(d, x.through)); ok {
 		out = append(out, a.carriers.gapAt(g, false))
 	}
-	return append(out, a.unknownIn(x, d)...)
+	return slices.Concat(out, a.unknownIn(x, d), a.doubtsIn(x, d))
 }
 
 // back returns what breaks the path back from y, an anchor whose market
 // date is after d, to d: the last day that no carrier covers after d to
 // the last day whose rows y may hold, its market date or the day of a
-// fetch before a session opened; and each row of unknown amount, quantity
-// or day that enters what the account held at the end of d by y's path.
-// None when the path reaches d.
+// fetch before a session opened; each row of unknown amount, quantity or
+// day that may enter what the account held at the end of d by y's path;
+// and each doubt that no stretch settles that it rests on (doubtsIn). None
+// when the path reaches d.
 func (a *account) back(y *anchor, d nytime.Date) []Reason {
 	var out []Reason
 	if g, ok := a.carriers.covered.lastOut(mustAddDays(d, 1), y.through); ok {
 		out = append(out, a.carriers.gapAt(g, true))
 	}
-	return append(out, a.unknownIn(y, d)...)
+	return slices.Concat(out, a.unknownIn(y, d), a.doubtsIn(y, d))
 }
 
 // unknownIn returns, as the reason unknown_row, each of a's counted rows of
-// unknown amount, quantity or day that enters what a held at the end of d
-// by x's path.
+// unknown amount, quantity or day that may enter what a held at the end of
+// d by x's path (row.mayEnter): one that x places by assumption may enter
+// it whichever day d is.
 func (a *account) unknownIn(x *anchor, d nytime.Date) []Reason {
 	var out []Reason
 	for _, r := range a.unknown {
-		if r.enters(x, d) {
+		if r.mayEnter(x, d) {
 			out = append(out, r.unknownRow())
 		}
 	}

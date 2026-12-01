@@ -2,6 +2,7 @@ package valuation
 
 import (
 	"fmt"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -18,9 +19,14 @@ var million = big.NewRat(1_000_000, 1)
 // roundCents returns r, an amount in dollars, in cents, rounded half away
 // from zero, and whether that fits in an int64.
 func roundCents(r *big.Rat) (int64, bool) {
-	n := new(big.Int).Mul(r.Num(), big.NewInt(100))
-	q, m := new(big.Int).QuoRem(n, r.Denom(), new(big.Int))
-	if m.Abs(m).Lsh(m, 1).Cmp(r.Denom()) >= 0 {
+	return roundQuo(new(big.Int).Mul(r.Num(), big.NewInt(100)), r.Denom())
+}
+
+// roundQuo returns n over d, which is above 0, rounded half away from
+// zero, and whether that fits in an int64.
+func roundQuo(n, d *big.Int) (int64, bool) {
+	q, m := new(big.Int).QuoRem(n, d, new(big.Int))
+	if m.Abs(m).Lsh(m, 1).Cmp(d) >= 0 {
 		q.Add(q, big.NewInt(int64(n.Sign())))
 	}
 	return q.Int64(), q.IsInt64()
@@ -30,6 +36,13 @@ func roundCents(r *big.Rat) (int64, bool) {
 // half away from zero from the exact value of the float, and whether it
 // is a number that fits.
 func dollarCents(v float64) (int64, bool) {
+	// Below 2^40 cents, v times 100 as a float is within 2^-14 of the
+	// exact product, so that the two round to the same cent unless they are
+	// near half a cent, which the exact value below rounds.
+	x := v * 100
+	if a := math.Abs(x); a < 1<<40 && math.Abs(a-math.Floor(a)-0.5) > 1e-3 {
+		return int64(math.Round(x)), true
+	}
 	r := new(big.Rat).SetFloat64(v)
 	if r == nil {
 		return 0, false
@@ -55,9 +68,12 @@ func valueCents(micros int64, price *big.Rat, basis Ratio) (int64, bool) {
 	if basis.Num <= 0 || basis.Den <= 0 {
 		return 0, false
 	}
-	v := new(big.Rat).SetFrac64(micros, 1)
-	v.Quo(v, million).Mul(v, price).Mul(v, big.NewRat(basis.Num, basis.Den))
-	return roundCents(v)
+	// The value in cents is micros times price times basis over 10,000,
+	// one quotient of integers.
+	n := new(big.Int).Mul(big.NewInt(micros), price.Num())
+	n.Mul(n, big.NewInt(basis.Num))
+	d := new(big.Int).Mul(price.Denom(), big.NewInt(basis.Den))
+	return roundQuo(n, d.Mul(d, big.NewInt(10_000)))
 }
 
 // sumCents returns the sum of amounts, in cents, and whether it fits in an
