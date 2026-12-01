@@ -441,14 +441,16 @@ func (p *portable) instrumentOf(key, symbol string) (instrument, bool) {
 
 // instrumentID returns the id of the instrument that a security key, or
 // failing that a symbol, names (instrumentOf), the same however a row or a
-// position names it; for a security of the store that has neither a
-// symbol nor a CUSIP, its key; "" when neither names one.
+// position names it: its id as the exports give it; or, for a security of
+// the store that has no symbol, and so no such id, its CUSIP, which a
+// History row that names it by its CUSIP gives too, or its key when it has
+// no CUSIP either; "" when neither names one.
 func (p *portable) instrumentID(key, symbol string) string {
 	in, ok := p.instrumentOf(key, symbol)
 	if !ok {
 		return ""
 	}
-	return cmp.Or(in.id(), key)
+	return cmp.Or(in.id(), in.cusip, key)
 }
 
 // isOptionSymbol reports whether s is an option's symbol as Schwab's API

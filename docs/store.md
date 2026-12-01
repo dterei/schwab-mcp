@@ -1651,9 +1651,12 @@ Each flow also says the cash it moved besides its shares, before its own
 fees: all of a cash row's flow, and the cash that came or went with shares,
 so that a flow of shares can be valued at another price of them; `-json`
 writes it as `cash`, null when the row's amount is not known. Each of its
-shares says the id of its instrument, as the exports name it: a ticker, an
-option's OCC symbol or a CUSIP, the same however a row or a position names
-the security; `-json` writes it as `instrument`. The table does not change.
+shares says the id of its instrument, the same however a row or a position
+names the security: a ticker, an option's OCC symbol or a CUSIP, as the
+exports name them; for a security that the store knows by no symbol, which
+the exports name by nothing, its CUSIP, or its key, such as `i:…`, when it
+has no CUSIP either; `-json` writes it as `instrument`. The table does not
+change.
 
 The return math itself is `internal/returns`: the time-weighted return,
 daily as Portfolio Performance's TTWROR, `(V_t + O_t) / (V_{t−1} + I_t)` with
@@ -2513,7 +2516,7 @@ budget on CI's 4-CPU runners, under `-race`:
 
 | Package | Budget | Measured (4 vCPU, `-race`, go1.26.0 and go1.27.3) |
 | --- | --- | --- |
-| `internal/history` | 45 s of wall time | 35 to 43 s; 45 to 48 s on a busy 4-vCPU machine both before and after `ValuationInput`'s tests, run in turn, since the demo store, made once and copied, no longer costs each of its tests 3.5 s |
+| `internal/history` | 45 s of wall time | 44 to 48 s, over the budget, on a 4-vCPU machine running nothing else; the same before `ValuationInput`'s tests, run in turn with it, since the demo store, made once and copied, no longer costs each of its tests 3.5 s. Until the package is back under 45 s, a store test added to it must save as much time elsewhere in it |
 | `internal/history`'s `Reader` tests (`reader_test.go`, and the `Reader`'s reads in `TestViewsHoldNoAccountNumber`) | within the package's 45 s | about 4.5 s more CPU time, 62 s against 58 s, a second of it making their store; the package took 26 to 31 s with them and 22 to 27 s without, back to back on a busy 4-vCPU machine |
 | `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices` so far) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine; its two runs of an empty answer and a 404, and of a 403 and a cut connection, took it from 1.9 to 2.1 s to 2.4 to 2.7 s on a quiet one |
 | `internal/nytime`, `internal/nyse`, `internal/mask`, `internal/history/schwabfile` | 5 s together | 1.0 to 2.8 s each, 6.7 to 7.0 s together, run side by side |

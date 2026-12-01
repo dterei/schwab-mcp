@@ -19,9 +19,10 @@ import (
 // one read transaction, so that its rows, snapshots, coverage, prices and
 // flows are of one commit; the valuation itself is a pure function of it,
 // in internal/valuation. Every security that a row, a leg or a position
-// names is named here by its instrument's id, as the exports name it
-// (instrumentOf), so that a position and the rows that moved it join
-// however each of them names it.
+// names is named here by its instrument's id (instrumentID), so that a
+// position and the rows that moved it join however each of them names it;
+// and an instrument is what every row and position of the store that names
+// its id says of it, so that it is the same whatever accounts are read.
 
 // A ValuationQuery says whose valuation to read.
 type ValuationQuery struct {
@@ -43,8 +44,10 @@ type ValuationInput struct {
 	ReadAt time.Time
 	// Accounts are the set's accounts, by id, from the accounts view.
 	Accounts []ValAccount
-	// Instruments are what the moves of Rows and Uncounted and the
-	// positions of Snapshots name, by id.
+	// Instruments are what the rows of Rows and Uncounted, their moves and
+	// the positions of Snapshots name, by id. Each is the same whatever
+	// accounts are read: what the rows, the moves and the positions of
+	// every account that name its id say of it.
 	Instruments map[string]ValInstrument
 	// Rows are the set's counted rows, the ledger view's, of every day, in
 	// the ledger's order: by day, time, account and ref.
@@ -87,24 +90,27 @@ type ValAccount struct {
 // or a row names it: what instrumentOf gives each security key, or symbol,
 // whose id is its id.
 type ValInstrument struct {
-	// ID is its id, as the exports name it: a stock's, a fund's or a
-	// future's symbol, in upper case; an option's OCC symbol without its
-	// padding, such as XYZ260619P00045000; the CUSIP of a bond, or of a
-	// security known only by its CUSIP; or, for a security of the store
-	// that has neither a symbol nor a CUSIP, its key.
+	// ID is its id (instrumentID): as the exports name it, a stock's, a
+	// fund's or a future's symbol, in upper case; an option's OCC symbol
+	// without its padding, such as XYZ260619P00045000; the CUSIP of a bond,
+	// or of a security whose symbol is its CUSIP. A security of the store
+	// that has no symbol, which the exports name by nothing, is named by its
+	// CUSIP, or by its key when it has no CUSIP either.
 	ID string
 	// Kind is stock (a stock, an ETF or a fund), option, future,
-	// future_option, bond, cusip (a stock or a fund known only by its
-	// CUSIP) or unknown.
+	// future_option, bond, cusip (a stock or a fund whose symbol is its
+	// CUSIP, as a delisted one's) or unknown, as of a security that has no
+	// symbol.
 	Kind string
 	// Symbol is its symbol, its security's latest or else the row's that
 	// names it; AssetType its security's asset type, "" when the store has
 	// none.
 	Symbol, AssetType string
-	// Keys are the keys of the securities whose instrument it is, in the
-	// store's order of keys (i: before c: before x: before s:); none when
-	// only a symbol names it. Its other fields are what instrumentOf gives
-	// the first of them, or its symbol when there is none.
+	// Keys are the keys of the securities whose instrument it is that a
+	// row, a move or a position of any account names, in the store's order
+	// of keys (i: before c: before x: before s:); none when only a symbol
+	// names it. Its other fields are what instrumentOf gives the first of
+	// them, or its symbol when there is none.
 	Keys []string
 	// CUSIPs are the CUSIPs that its securities hold, or that a symbol
 	// naming it is, in order.
@@ -134,6 +140,11 @@ type ValRow struct {
 	// AccountID is its account's id, and Ref its ref.
 	AccountID int64
 	Ref       string
+	// Instrument is the security that the row itself names, by its
+	// instrument's id, a key of ValuationInput.Instruments, such as a
+	// dividend's or a Cash In Lieu's, which moves none of it; "" when it
+	// names none.
+	Instrument string
 	// Source is api for an API transaction and file for a file
 	// transaction; Kind is Schwab's type or the file's action, and
 	// Description its description, each masked as free text when it was
@@ -230,8 +241,11 @@ type ValPosition struct {
 	// MarketValue is its market value in dollars, as Schwab sent it; nil
 	// for none.
 	MarketValue *float64
-	// Problems says that the store found it differ from what Schwab has
-	// sent before, as a figure off the grid.
+	// Problems says that Schwab sent something in it that the record could
+	// not read, which differs from what Schwab has sent before, such as a
+	// string where a number belongs: its problems in snapshot_position. A
+	// quantity off the grid is not among them: it leaves that quantity nil,
+	// and its snapshot's problems name it.
 	Problems bool
 }
 
@@ -375,6 +389,10 @@ func readValuationInput(r *rtx, q ValuationQuery, now time.Time) (*ValuationInpu
 	}
 	listed := mustJSON(accounts)
 
+	// Every row and position of the store that the input of every account
+	// would hold names its ids, the set's or not, in one order, so that an
+	// instrument is the same whatever accounts are read; the set's are
+	// kept.
 	ids := &valIDs{p: p, ids: map[string]*valID{}}
 	offGrid := map[portableKey]bool{}
 	if err := queryEach(w, func(rows *sql.Rows) error {
@@ -386,9 +404,11 @@ func readValuationInput(r *rtx, q ValuationQuery, now time.Time) (*ValuationInpu
 		return nil, err
 	}
 	for i := range p.rows {
-		if x := &p.rows[i]; set[x.AccountID] {
-			k := portableKey{x.AccountID, x.Ref}
-			in.Rows = append(in.Rows, valRow(x, valMoves(x, p.legs[k], offGrid[k], ids)))
+		x := &p.rows[i]
+		k := portableKey{x.AccountID, x.Ref}
+		row := valRow(x, valMoves(x, p.legs[k], offGrid[k], ids), ids)
+		if set[x.AccountID] {
+			in.Rows = append(in.Rows, row)
 		}
 	}
 	uncountedLegs := map[portableKey][]LegRow{}
@@ -396,7 +416,7 @@ func readValuationInput(r *rtx, q ValuationQuery, now time.Time) (*ValuationInpu
 		k, l, err := scanLeg(rows)
 		uncountedLegs[k] = append(uncountedLegs[k], l)
 		return err
-	}, legSelect+` WHERE v.counted = 0 AND v.account_id IN (SELECT value FROM json_each(?)) ORDER BY v.account_id, v.ref, v.leg`, listed); err != nil {
+	}, legSelect+` WHERE v.counted = 0 ORDER BY v.account_id, v.ref, v.leg`); err != nil {
 		return nil, err
 	}
 	if err := queryEach(w, func(rows *sql.Rows) error {
@@ -407,11 +427,13 @@ func readValuationInput(r *rtx, q ValuationQuery, now time.Time) (*ValuationInpu
 		k := portableKey{x.AccountID, x.Ref}
 		moves := valMoves(&x, uncountedLegs[k], offGrid[k], ids)
 		if x.AmountCents == nil || *x.AmountCents != 0 || len(moves) > 0 {
-			in.Uncounted = append(in.Uncounted, valRow(&x, moves))
+			row := valRow(&x, moves, ids)
+			if set[x.AccountID] {
+				in.Uncounted = append(in.Uncounted, row)
+			}
 		}
 		return nil
-	}, entrySelect+` WHERE e.counted = 0 AND e.account_id IN (SELECT value FROM json_each(?))
-		ORDER BY e.day, e.time, e.account_id, e.ref`, listed); err != nil {
+	}, entrySelect+` WHERE e.counted = 0 ORDER BY e.day, e.time, e.account_id, e.ref`); err != nil {
 		return nil, err
 	}
 	if in.Snapshots, err = readValSnapshots(w, listed, ids); err != nil {
@@ -443,7 +465,7 @@ func readValuationInput(r *rtx, q ValuationQuery, now time.Time) (*ValuationInpu
 			return nil, err
 		}
 	}
-	in.Instruments = ids.instruments(links, keys)
+	in.Instruments = ids.instruments(namedIDs(in), links, keys)
 	var tickers []string
 	for id, v := range in.Instruments {
 		if v.Kind == kindStock.name() && IsPriceSymbol(id) {
@@ -457,11 +479,12 @@ func readValuationInput(r *rtx, q ValuationQuery, now time.Time) (*ValuationInpu
 	return in, nil
 }
 
-// valRow returns x, a row of the ledger, with moves, what it moved.
-func valRow(x *LedgerRow, moves []ValMove) ValRow {
+// valRow returns x, a row of the ledger, with moves, what it moved; ids
+// names the security that x itself names.
+func valRow(x *LedgerRow, moves []ValMove, ids *valIDs) ValRow {
 	return ValRow{
-		AccountID: x.AccountID, Ref: x.Ref, Source: x.Source, Kind: x.Kind, Description: x.Description,
-		Category: x.Category, Rule: x.Rule, Status: x.Status, CountedWhy: x.CountedWhy,
+		AccountID: x.AccountID, Ref: x.Ref, Instrument: ids.of(x.SecurityKey, x.Symbol), Source: x.Source, Kind: x.Kind,
+		Description: x.Description, Category: x.Category, Rule: x.Rule, Status: x.Status, CountedWhy: x.CountedWhy,
 		Day: x.Day, PostedDay: x.PostedDate, QuantityAsOf: x.QuantityAsOf, Time: x.Time, AmountCents: x.AmountCents,
 		Moves: moves, PairKind: x.PairKind, PairRef: x.PairRef, PairAccountID: x.PairAccountID, Flags: x.Flags,
 	}
@@ -493,7 +516,8 @@ func valMoves(x *LedgerRow, legs []LegRow, offGrid bool, ids *valIDs) []ValMove 
 // readValSnapshots returns the attributed snapshots of the accounts
 // listed, a JSON list of ids, by account and then by when they were
 // fetched, each with its positions and the figures of its current and
-// initial balances. ids names each position's security.
+// initial balances. ids names each position's security, of every
+// attributed snapshot of the store, whatever account, in order.
 func readValSnapshots(w *wtx, listed string, ids *valIDs) ([]ValSnapshot, error) {
 	var out []ValSnapshot
 	at := map[int64]int{}
@@ -554,19 +578,43 @@ func readValSnapshots(w *wtx, listed string, ids *valIDs) ([]ValSnapshot, error)
 		v.Instrument, v.Symbol, v.AssetType = ids.of(key.String, symbol.String), symbol.String, asset.String
 		v.LongMicros, v.ShortMicros, v.PrevLongMicros, v.PrevShortMicros = nullInt(long), nullInt(short), nullInt(prevLong), nullInt(prevShort)
 		v.MarketValue = nullFloat(value)
-		s := &out[at[id]]
-		s.Positions = append(s.Positions, v)
+		if i, ok := at[id]; ok {
+			out[i].Positions = append(out[i].Positions, v)
+		}
 		return nil
 	}, `SELECT p.snapshot_id, k.canonical_key, p.asset_type, p.symbol, p.long_micros, p.short_micros, p.prev_long_micros,
 		p.prev_short_micros, p.market_value, json_array_length(p.problems) > 0
 		FROM snapshot_fields f JOIN snapshot_position p ON p.snapshot_id = f.snapshot_id
 		LEFT JOIN security k ON k.security_id = p.security_id
-		WHERE f.account_id IN (SELECT value FROM json_each(?)) ORDER BY p.snapshot_id, p.position`, listed)
+		WHERE f.account_id IS NOT NULL ORDER BY p.snapshot_id, p.position`)
 	return out, err
 }
 
-// valIDs names the securities that an input's rows and positions name by
-// their instruments' ids (instrumentID), and keeps what named each id.
+// namedIDs returns the ids that in's rows, their moves and the positions
+// of its snapshots name.
+func namedIDs(in *ValuationInput) map[string]bool {
+	named := map[string]bool{}
+	for _, rows := range [][]ValRow{in.Rows, in.Uncounted} {
+		for _, x := range rows {
+			named[x.Instrument] = true
+			for _, m := range x.Moves {
+				named[m.Instrument] = true
+			}
+		}
+	}
+	for _, v := range in.Snapshots {
+		for _, p := range v.Positions {
+			named[p.Instrument] = true
+		}
+	}
+	delete(named, "")
+	return named
+}
+
+// valIDs names the securities that the store's rows and positions name by
+// their instruments' ids (instrumentID), and keeps what named each id, so
+// that an instrument is what every row and position that names its id
+// says of it.
 type valIDs struct {
 	p   *portable
 	ids map[string]*valID
@@ -603,14 +651,16 @@ func (v *valIDs) of(key, symbol string) string {
 	return id
 }
 
-// instruments returns the instruments of the ids named, by id, each with
+// instruments returns the instruments of the ids that named holds, each of
+// what every row and position that names it said of it, by id, each with
 // the conflict that D12 of the valuation's design guards against: links,
 // your decisions about keys, say that two of its securities differ, keys
 // giving the security of each key that the decisions name; or its
 // securities hold different CUSIPs.
-func (v *valIDs) instruments(links []keyLink, keys map[string]string) map[string]ValInstrument {
-	out := make(map[string]ValInstrument, len(v.ids))
-	for id, x := range v.ids {
+func (v *valIDs) instruments(named map[string]bool, links []keyLink, keys map[string]string) map[string]ValInstrument {
+	out := make(map[string]ValInstrument, len(named))
+	for id := range named {
+		x := v.ids[id]
 		held := slices.SortedFunc(maps.Keys(x.keys), keyRank)
 		var in instrument
 		if len(held) > 0 {

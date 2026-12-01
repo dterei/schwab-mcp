@@ -188,35 +188,57 @@ func valSQL(t *testing.T, s *Store, symbols []string) map[string][]string {
 	out["keys"] = joinedRows(t, s, `SELECT l.security_key FROM legs l JOIN entries e ON e.account_id = l.account_id AND e.ref = l.ref
 		WHERE (`+valCounted+` OR `+valUncounted+`) AND l.asset_type IS NOT 'CURRENCY' AND l.quantity_micros IS NOT 0
 		  AND l.security_key IS NOT NULL
-		UNION SELECT e.security_key FROM entries e WHERE (`+valCounted+` OR `+valUncounted+`) AND `+valOffGrid+`
-		  AND e.security_key IS NOT NULL
+		UNION SELECT e.security_key FROM entries e WHERE (`+valCounted+` OR `+valUncounted+`) AND e.security_key IS NOT NULL
 		UNION SELECT security_key FROM positions WHERE security_key IS NOT NULL
 		ORDER BY 1`)
 	return out
 }
 
+// sameInstruments checks that part, the input of some of whole's accounts,
+// holds the instruments that its rows and positions name, each as whole
+// holds it, and the prices of its tickers as whole holds them.
+func sameInstruments(t *testing.T, what string, part, whole *ValuationInput) {
+	t.Helper()
+	if got, want := slices.Sorted(maps.Keys(part.Instruments)), slices.Sorted(maps.Keys(namedIDs(part))); !slices.Equal(got, want) {
+		t.Errorf("%s holds the instruments %q, want those that its rows and positions name, %q", what, got, want)
+	}
+	for id, v := range part.Instruments {
+		if !reflect.DeepEqual(v, whole.Instruments[id]) {
+			t.Errorf("%s holds %s as\n%+v\nnot as the whole input holds it\n%+v", what, id, v, whole.Instruments[id])
+		}
+	}
+	for symbol, v := range part.Prices {
+		if !reflect.DeepEqual(v, whole.Prices[symbol]) {
+			t.Errorf("%s holds the prices of %s as\n%+v\nnot as the whole input holds them\n%+v", what, symbol, v, whole.Prices[symbol])
+		}
+	}
+}
+
 // A ValuationInput holds what the store's tables and views hold, of one
 // read. On a copy of readerStore with ...398's History of July 2026, whose
 // buy no API row is and waits for you, and of September, whose buy's
-// quantity is off the grid, and with reads of XYZ's and AAPL's prices
-// (XYZ's twice alike, then split 2-for-1 before its fourth day with its
-// fifth left out, then refused, then one answered between the first two
-// with two closes revised): its counted rows, and its uncounted rows
-// that move cash or shares, are the entries view's, with their legs of a
-// security, never cash, and the buy off the grid moving VTI of a quantity
-// nil (R9); its snapshots, their positions with the previous session's
-// quantities and their current and initial balances, and its coverage are
-// the views' and tables'; each ticker's reads, candles and revisions are
-// the price_reads view's, the prices view's and price_bar's, and its
-// adjustments are what CompareCloses gives of what each answered read
-// served and the next by when Schwab answered, the split that
-// RecordPriceHistory found among them; a ticker read of none is empty; and
-// every key that a leg or a position names is that of one instrument, as
-// AAPL's trades' i:1973757747 and its position's c:037833100, two
-// securities here, are AAPL's. The input of ...135 and ...398 is the whole
-// input's rows, snapshots and coverage of those two accounts. A Reader
-// reads what the Store reads, and the input's flows are what Store.Flows
-// gives of the same accounts.
+// quantity is off the grid and whose Cash In Lieu of NEWCO moves no
+// shares, and with reads of XYZ's and AAPL's prices (XYZ's twice alike,
+// then split 2-for-1 before its fourth day with its fifth left out, then
+// refused, then one answered between the first two with two closes
+// revised): its counted rows, and its uncounted rows that move cash or
+// shares, are the entries view's, with their legs of a security, never
+// cash, and the buy off the grid moving VTI of a quantity nil (R9); the
+// Cash In Lieu names NEWCO, its own security, which no move names; its
+// snapshots, their positions with the previous session's quantities and
+// their current and initial balances, and its coverage are the views' and
+// tables'; each ticker's reads, candles and revisions are the price_reads
+// view's, the prices view's and price_bar's, and its adjustments are what
+// CompareCloses gives of what each answered read served and the next by
+// when Schwab answered, the split that RecordPriceHistory found among
+// them; a ticker read of none is empty; and every key that a row, a leg or
+// a position names is that of one instrument, as AAPL's trades'
+// i:1973757747 and its position's c:037833100, two securities here, are
+// AAPL's. The input of ...135 and ...398 is the whole input's rows,
+// snapshots and coverage of those two accounts, and holds the instruments
+// that they name, and their prices, as the whole input holds them. A
+// Reader reads what the Store reads, and the input's flows are what
+// Store.Flows gives of the same accounts.
 func TestValuationInput(t *testing.T) {
 	t.Parallel()
 	s := openStoreAt(t, readerCopy(t))
@@ -224,7 +246,8 @@ func TestValuationInput(t *testing.T) {
 		exportName("20260801-090000", "json"), historyJSON("07/01/2026", "07/31/2026", nil,
 			csvRow{"07/20/2026", "Buy", "SPYG", "SPDR PORTFOLIO S&P 500 GROWTH ETF", "2", "$80.00", "", "-$160.00"}),
 		exportName("20261001-090000", "json"), historyJSON("09/01/2026", "09/30/2026", nil,
-			csvRow{"09/15/2026", "Buy", "VTI", "VANGUARD TOTAL STOCK MARKET ETF", "1.2345678", "$300.00", "", "-$370.37"}))
+			csvRow{"09/15/2026", "Buy", "VTI", "VANGUARD TOTAL STOCK MARKET ETF", "1.2345678", "$300.00", "", "-$370.37"},
+			csvRow{"09/16/2026", "Cash In Lieu", "NEWCO", "NEWCO INC", "", "", "", "$3.12"}))
 	ny := nytime.NewYork()
 	at := func(day, hour int) time.Time { return time.Date(2026, time.November, day, hour, 0, 0, 0, ny) }
 	days := []nytime.Date{"2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"}
@@ -320,9 +343,22 @@ func TestValuationInput(t *testing.T) {
 	if len(offGrid) != 1 || offGrid[0].Instrument != "VTI" || offGrid[0].Micros != nil {
 		t.Errorf("the buy of VTI off the grid moves %+v, want VTI of a quantity nil", offGrid)
 	}
+	var inLieu []ValRow
+	for _, x := range in.Rows {
+		if x.Kind == "Cash In Lieu" {
+			inLieu = append(inLieu, x)
+		}
+	}
+	if len(inLieu) != 1 || inLieu[0].Instrument != "NEWCO" || len(inLieu[0].Moves) != 0 {
+		t.Errorf("the Cash In Lieu rows are %+v, want one of NEWCO that moves no shares", inLieu)
+	}
+	if v, ok := in.Instruments["NEWCO"]; !ok || !slices.Equal(v.Keys, []string{"s:FILE:NEWCO@2026-10-01"}) || in.Prices["NEWCO"] == nil {
+		t.Errorf("NEWCO, which only the Cash In Lieu names: %+v, its prices %v", v, in.Prices["NEWCO"])
+	}
 	if v := in.Instruments["AAPL"]; !slices.Equal(v.Keys, []string{"i:1973757747", "c:037833100"}) {
 		t.Errorf("AAPL's keys are %q, want its trades' and its position's", v.Keys)
 	}
+	sameInstruments(t, "the whole input", in, in)
 
 	two := ValuationQuery{Accounts: []string{"...135", "...398"}}
 	part := valuationInput(t, s, two)
@@ -347,6 +383,7 @@ func TestValuationInput(t *testing.T) {
 		t.Errorf("the input of ...135 and ...398 holds every one of the store's %d rows or %d runs of coverage, ...783's too",
 			len(in.Rows), len(in.Coverage))
 	}
+	sameInstruments(t, "the input of ...135 and ...398", part, in)
 
 	r := openReader(t, s.Path())
 	for _, q := range []ValuationQuery{{}, two} {
@@ -380,7 +417,13 @@ func TestValuationInput(t *testing.T) {
 // cash besides, and the rows that move the shares and ...398's position of
 // META join it by that id (F6). Two keys of one id that your decision says
 // differ, or whose securities hold two CUSIPs, are a conflict that the
-// instrument says.
+// instrument says; and the input of ...135 alone, and that of ...783
+// alone, holds each instrument as the whole input does, AAPL with its
+// conflict, though each account holds one of AAPL's two securities. A
+// fund that a snapshot holds with a CUSIP and no symbol, and that a History
+// row buys by that CUSIP, is one instrument of that id. A position whose
+// quantity is off the grid has none, and no problems; one sent a string
+// for its quantity has none, and problems.
 func TestValuationInputJoinsByID(t *testing.T) {
 	t.Parallel()
 	s := portableDemo(t)
@@ -450,8 +493,14 @@ func TestValuationInputJoinsByID(t *testing.T) {
 	}
 
 	decide(t, s, Decision{Kind: "security", Subject: "k:i:1973757747", Value: "differ k:s:FILE:AAPL@2022-11-01"})
-	importFile(t, s, "snapshots.jsonl", snapshotLine(t, time.Date(2026, time.November, 11, 21, 5, 0, 0, time.UTC),
-		fixtureAccount(t, individual, `"cusip": "922908769"`, `"cusip": "921937835"`)))
+	at := time.Date(2026, time.November, 11, 21, 5, 0, 0, time.UTC)
+	importFile(t, s, "snapshots.jsonl", snapshotLine(t, at,
+		fixtureAccount(t, individual, `"cusip": "922908769"`, `"cusip": "921937835"`,
+			`"longQuantity": 2.1788`, `"longQuantity": 2.17880001`, `"longQuantity": 10.0`, `"longQuantity": "10"`,
+			`"cusip": "808515779"`, `"cusip": "922908710"`, `"symbol": "SWVXX"`, `"symbol": ""`)))
+	importFiles(t, s, ImportOptions{Account: individual}, "Individual_XXX135_Transactions_20261112-090000.json",
+		historyJSON("11/09/2026", "11/09/2026", nil,
+			csvRow{"11/09/2026", "Buy", "922908710", "VANGUARD 500 INDEX ADMIRAL", "2", "$60.00", "", "-$120.00"}))
 	in = valuationInput(t, s, ValuationQuery{})
 	for id, want := range map[string]string{
 		"AAPL": "your decision says that K:i:1973757747 and K:s:FILE:AAPL@2022-11-01 are two securities",
@@ -460,5 +509,74 @@ func TestValuationInputJoinsByID(t *testing.T) {
 		if got := in.Instruments[id].Conflict; got != want {
 			t.Errorf("%s's conflict is %q, want %q", id, got, want)
 		}
+	}
+
+	positions = map[string]ValPosition{}
+	for _, v := range in.Snapshots {
+		if v.FetchedAt.Equal(at) {
+			for _, p := range v.Positions {
+				positions[p.Symbol] = p
+			}
+		}
+	}
+	if p := positions["AAPL"]; p.Instrument != "AAPL" || p.LongMicros != nil || p.Problems {
+		t.Errorf("the position of AAPL off the grid is %+v, want a quantity nil and no problems", p)
+	}
+	if p := positions["00507V109"]; p.LongMicros != nil || !p.Problems {
+		t.Errorf("the position of 00507V109 of a string for a quantity is %+v, want a quantity nil and problems", p)
+	}
+	var bought []ValMove
+	for _, x := range slices.Concat(in.Rows, in.Uncounted) {
+		if x.Kind == "Buy" && x.Day == "2026-11-09" {
+			bought = append(bought, x.Moves...)
+		}
+	}
+	fund := in.Instruments["922908710"]
+	if p := positions[""]; p.Instrument != "922908710" || len(bought) != 1 || bought[0].Instrument != "922908710" ||
+		!slices.Equal(fund.Keys, []string{"c:922908710", "s:FILE:922908710@2026-11-12"}) {
+		t.Errorf("the fund of no symbol is held as %+v and bought as %+v, and is %+v", p, bought, fund)
+	}
+
+	for _, masked := range []string{"...135", "...783"} {
+		part := valuationInput(t, s, ValuationQuery{Accounts: []string{masked}})
+		sameInstruments(t, "the input of "+masked, part, in)
+		if v := part.Instruments["AAPL"]; v.Conflict != in.Instruments["AAPL"].Conflict {
+			t.Errorf("the input of %s alone holds AAPL as %+v, not with its conflict", masked, v)
+		}
+	}
+}
+
+// An instrument's id is the same however a row or a position names it: a
+// ticker, an option's OCC symbol without its padding, or a CUSIP, which is
+// also the id of a security of the store that has a CUSIP and no symbol,
+// whatever its asset type; a security of the store that has neither keeps
+// its key, which a flow's shares then name; and nothing names no id.
+func TestInstrumentIDs(t *testing.T) {
+	t.Parallel()
+	p := &portable{securities: map[string]portableSecurity{
+		"i:1973757747": {key: "i:1973757747", assetType: "EQUITY", symbol: "AAPL", cusip: "037833100"},
+		"c:037833100":  {key: "c:037833100", assetType: "EQUITY", cusip: "037833100"},
+		"c:808515779":  {key: "c:808515779", assetType: "MUTUAL_FUND", cusip: "808515779"},
+		"c:912828ZT0":  {key: "c:912828ZT0", assetType: "FIXED_INCOME", cusip: "912828ZT0"},
+		"i:42":         {key: "i:42", assetType: "EQUITY"},
+	}}
+	for _, c := range []struct{ key, symbol, want string }{
+		{"i:1973757747", "", "AAPL"},
+		{"", "aapl", "AAPL"},
+		{"", "XYZ   260619P00045000", "XYZ260619P00045000"},
+		{"", "037833100", "037833100"},
+		{"c:037833100", "", "037833100"},
+		{"c:808515779", "", "808515779"},
+		{"c:912828ZT0", "", "912828ZT0"},
+		{"i:42", "", "i:42"},
+		{"", "", ""},
+	} {
+		if got := p.instrumentID(c.key, c.symbol); got != c.want {
+			t.Errorf("the id of key %q and symbol %q is %q, want %q", c.key, c.symbol, got, c.want)
+		}
+	}
+	five := int64(5_000_000)
+	if shares := sharesOf(p, &LedgerRow{SecurityKey: "i:42", QuantityMicros: &five}); len(shares) != 1 || shares[0].Instrument != "i:42" {
+		t.Errorf("the shares of i:42 are %+v, want those of the instrument i:42", shares)
 	}
 }
