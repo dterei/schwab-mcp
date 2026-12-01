@@ -102,7 +102,8 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                   money_market_cash, symbol_unsure         mistaken; flagged, of rows that the store counts rightly
 //	                   option_end_sign                          unsettledSign
 //	D28 checks         negative_holding                         soldBefore, dropCredit, renamed
-//	                   option_without_end, R2                   endless
+//	                   option_without_end, R2                   endless; heldOut, of an option's end held out, which the
+//	                                                            path's holding rests on and its days name
 //	                   assignment_unaligned                     liveness: drawn, and parted, where the truth holds what
 //	                                                            the rows say (TestAssignmentWindow)
 //	                   sweep_split                              liveness: drawn, and parted, where the swept cash leaves

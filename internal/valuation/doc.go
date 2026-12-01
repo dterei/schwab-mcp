@@ -86,12 +86,14 @@
 // leaves that day missing, as does, of every day of a path to the
 // expiration, an opening sale of it while the path holds it long, or an
 // opening buy while short, as a row of its end missing leaves a path back
-// from after it (option_without_end, R2); and a day that one of two rows
-// that should move the account together enters and the other does not is
-// missing: an option's end and its underlying's trade at the strike that
-// History books days later (assignment_unaligned), or a sweep and its
-// opposite booked on two days (sweep_split). Cash below 0 at the end of a
-// day of a CASH account is noted (negative_cash).
+// from after it (option_without_end, R2), naming each row of it in doubt or
+// of an unknown quantity that what the path holds rests on, which may be
+// that row; and a day that one of two rows that should move the account
+// together enters and the other does not is missing: an option's end and
+// its underlying's trade at the strike that History books days later
+// (assignment_unaligned), or a sweep and its opposite booked on two days
+// (sweep_split). Cash below 0 at the end of a day of a CASH account is
+// noted (negative_cash).
 //
 // A holding is priced by an observation of its day, and by nothing else: a
 // stock's or an ETF's close of the day's last session, as the latest read

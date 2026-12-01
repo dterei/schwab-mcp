@@ -108,7 +108,8 @@ func (a *account) reaches(pc piece, d nytime.Date) bool {
 //     the end of that day contradicts, an opening sale while long or an
 //     opening buy while short, leaves every day of the piece to the
 //     option's expiration to no path (option_without_end, R2): a row of the
-//     option's end is missing;
+//     option's end is missing, or is a row that the holding rests on, in
+//     doubt or of an unknown quantity, which each day names too (restsOn);
 //   - an option held on a day after its expiration, back or forward, leaves
 //     that day to no path (option_without_end); an anchor's own day is not
 //     checked, since Schwab's snapshots may hold an option after its
@@ -129,12 +130,12 @@ func (a *account) check(places []place, instruments map[string]history.ValInstru
 	}
 	// voids are the reasons negative_holding of each piece, by its anchor
 	// and way, and ends the options that an opening row on it contradicts,
-	// each worked out once.
+	// with what that rests on, each worked out once.
 	type key struct {
 		x    *anchor
 		path string
 	}
-	voids, ends := map[key][]Reason{}, map[key][]string{}
+	voids, ends := map[key][]Reason{}, map[key][]contradiction{}
 	checked := map[key]bool{}
 	index := map[*anchor]int{}
 	for k, x := range a.chain {
@@ -170,8 +171,11 @@ func (a *account) check(places []place, instruments map[string]history.ValInstru
 			add(i, r)
 		}
 		for _, c := range ends[k] {
-			if v := instruments[c]; v.Expiration == "" || p.day <= v.Expiration {
-				add(i, withoutEnd(c, v, true))
+			if v := instruments[c.id]; v.Expiration == "" || p.day <= v.Expiration {
+				add(i, withoutEnd(c.id, v, true))
+				for _, r := range c.rests {
+					add(i, r)
+				}
 			}
 		}
 		if p.path == pathAt {
@@ -428,6 +432,15 @@ func (a *account) negative(id string, v history.ValInstrument) Reason {
 	}
 }
 
+// A contradiction is an option of which an opening row goes against what
+// a path holds of it just before the row (R2), and the reasons of the rows
+// that the holding rests on that may be the row of the option's end
+// (restsOn).
+type contradiction struct {
+	id    string
+	rests []Reason
+}
+
 // contradictions returns the options of which an opening row goes against
 // what the path of pc, a piece back or forward, holds of the option at the
 // end of the day before the row's, one of the piece's days (R2): an opening
@@ -441,9 +454,11 @@ func (a *account) negative(id string, v history.ValInstrument) Reason {
 // may lack it all the same. That an opening row of a written option comes
 // while the path holds it long is what a row of the option's end missing
 // leaves on a path back from after its expiration, as of a covered call
-// that expired with no row of it.
-func (a *account) contradictions(pc piece, instruments map[string]history.ValInstrument) []string {
-	var out []string
+// that expired with no row of it; or a row of its end that may count and
+// does not, or whose quantity is not known, which the path takes as moving
+// none of it, and which is named with it.
+func (a *account) contradictions(pc piece, instruments map[string]history.ValInstrument) []contradiction {
+	var out []contradiction
 	i := 0
 	if pc.from != "" {
 		i, _ = slices.BinarySearchFunc(a.rows, pc.from, func(r *row, d nytime.Date) int {
@@ -459,7 +474,7 @@ func (a *account) contradictions(pc piece, instruments map[string]history.ValIns
 			break
 		}
 		for _, id := range slices.Sorted(maps.Keys(r.moved.micros)) {
-			if instruments[id].Kind != "option" || slices.Contains(out, id) || !opens(r, id) {
+			if instruments[id].Kind != "option" || slices.ContainsFunc(out, func(c contradiction) bool { return c.id == id }) || !opens(r, id) {
 				continue
 			}
 			held := pc.x.open.micros[id]
@@ -468,8 +483,29 @@ func (a *account) contradictions(pc piece, instruments map[string]history.ValIns
 			}
 			tol := historyTolerance * int64(a.historyRows(pc.x, before, id))
 			if q := r.moved.micros[id]; q < 0 && held > tol || q > 0 && held < -tol {
-				out = append(out, id)
+				out = append(out, contradiction{id, a.restsOn(pc.x, before, id)})
 			}
+		}
+	}
+	return out
+}
+
+// restsOn returns the reasons of the rows of the option id that what a
+// held of it at the end of d by x's path rests on, each of which may be
+// the row of its end: each row in doubt that moves it, as the store counts
+// it or taken otherwise, that no stretch settles (doubtsIn), and each
+// counted row of an unknown quantity of it (unknownIn), that may enter that
+// day by the path.
+func (a *account) restsOn(x *anchor, d nytime.Date, id string) []Reason {
+	var out []Reason
+	for _, o := range a.doubts {
+		if !o.settled && (o.r.moved.micros[id] != 0 || o.alt.micros[id] != 0 || slices.Contains(o.r.idsUnknown, id)) && o.r.mayEnter(x, d) {
+			out = append(out, o.reason)
+		}
+	}
+	for _, r := range a.unknown {
+		if slices.Contains(r.idsUnknown, id) && r.mayEnter(x, d) {
+			out = append(out, r.unknownRow())
 		}
 	}
 	return out

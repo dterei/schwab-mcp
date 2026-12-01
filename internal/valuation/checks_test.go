@@ -179,26 +179,30 @@ func TestReverseSplitRows(t *testing.T) {
 	}
 }
 
-// An option held on a rebuilt day after its expiration lacks the row of
-// its end (D28): a call bought before the history, which an anchor holds
-// on Friday 2026-05-01, expiring the Friday after, is held on the path
-// forward to 2026-05-09 on, which are missing option_without_end, and
-// unpriced before, where no mark prices it. An anchor's own day is not
-// checked: an anchor of 2026-05-12 that holds a put expired on 2026-05-08,
-// as Schwab's snapshots may, stands for its day, priced by its mark, and
-// the path back from it holds the put after its expiration. An opening sale
-// while the path holds the option long, of a covered call written on
-// Monday and expired without a row by Friday, which the path back from an
-// anchor after it holds long before Monday, means that a row of its end is
-// missing (R2): every day of the path to its expiration is missing
-// option_without_end, and the days after it, which hold none, are not;
-// however few of them the series asks for, and though a day that no
-// carrier covers, Tuesday, keeps the path from the day before the opening
-// sale. So too forward, of an anchor before Monday that holds the call long,
-// and of an opening buy of a put on Wednesday while the path forward from
-// an anchor holds the put short, written on Monday and its buy to close
-// missing, whether History's Buy to Open, which no flag marks, or the API's
-// OPENING says that it opens.
+// An option held on a rebuilt day after its expiration lacks the row of its
+// end (D28): a call bought before the history, which an anchor holds on
+// Friday 2026-05-01, expiring the Friday after, is held on the path forward
+// to 2026-05-09 on, which are missing option_without_end, and unpriced
+// before, where no mark prices it. An anchor's own day is not checked: an
+// anchor of 2026-05-12 that holds a put expired on 2026-05-08, as Schwab's
+// snapshots may, stands for its day, priced by its mark, and the path back
+// from it holds the put after its expiration. An opening sale while the
+// path holds the option long, of a covered call written on Monday and
+// expired without a row by Friday, which the path back from an anchor after
+// it holds long before Monday, means that a row of its end is missing (R2):
+// every day of the path to its expiration is missing option_without_end,
+// and the days after it, which hold none, are not; however few of them the
+// series asks for, and though a day that no carrier covers, Tuesday, keeps
+// the path from the day before the opening sale. When its Expired row is
+// held out, which may count, or counted with a quantity that is not known,
+// the days that the row would enter are missing for it, and Friday, which
+// it does not enter, is missing option_without_end and names it too: what
+// the path holds before Monday rests on it, and it may be the row of the
+// call's end. So too forward, of an anchor before Monday that holds the
+// call long, and of an opening buy of a put on Wednesday while the path
+// forward from an anchor holds the put short, written on Monday and its buy
+// to close missing, whether History's Buy to Open, which no flag marks, or
+// the API's OPENING says that it opens.
 func TestOptionWithoutEnd(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
@@ -247,6 +251,22 @@ func TestOptionWithoutEnd(t *testing.T) {
 	if r := reasonOf(t, s, "2026-05-05", "option_without_end"); !sameReason(r, want) {
 		t.Errorf("a covered call: the reason is\n%+v, want\n%+v", r, want)
 	}
+	expired := fileRow("C1.2", "2026-05-08", "2026-05-08", 0, history.ValMove{Instrument: call, Micros: new(int64(1_000_000))})
+	expired.Kind, expired.Category, expired.CountedWhy, expired.Flags = "Expired", "other", "held_out", []string{"held_out"}
+	s = valued(t, cover(inputOf([]history.ValRow{written}, []history.ValRow{expired}, snapshotOf(t, "S1", 1, at("2026-05-12", 16, 5), 130000))),
+		"2026-05-01", "2026-05-12", now, nil)
+	sameDays(t, "a covered call whose Expired row is held out", s, map[string]string{
+		"2026-05-01..2026-05-07": "missing waiting_row", "2026-05-08": "missing option_without_end waiting_row",
+		"2026-05-09..2026-05-11": "rebuilt back S1 one_sided", "2026-05-12": "exact at S1",
+	})
+	unknown := expired
+	unknown.CountedWhy, unknown.Flags, unknown.Moves = "file", nil, []history.ValMove{{Instrument: call}}
+	s = valued(t, cover(inputOf([]history.ValRow{written, unknown}, nil, snapshotOf(t, "S1", 1, at("2026-05-12", 16, 5), 130000))),
+		"2026-05-01", "2026-05-12", now, nil)
+	sameDays(t, "a covered call whose Expired row's quantity is not known", s, map[string]string{
+		"2026-05-01..2026-05-07": "missing unknown_row", "2026-05-08": "missing option_without_end unknown_row",
+		"2026-05-09..2026-05-11": "rebuilt back S1 one_sided", "2026-05-12": "exact at S1",
+	})
 	in := cover(inputOf([]history.ValRow{written}, nil, snapshotOf(t, "S1", 1, at("2026-05-12", 16, 5), 130000)))
 	sameMarks(t, "a covered call", in, now, func() *prices { return nil },
 		[2]nytime.Date{"2026-05-01", "2026-05-12"}, [2]nytime.Date{"2026-05-05", "2026-05-12"}, [2]nytime.Date{"2026-05-06", "2026-05-06"})
