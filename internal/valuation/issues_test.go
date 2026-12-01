@@ -1,9 +1,12 @@
 package valuation
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
+	"github.com/dterei/schwab-mcp/internal/history"
+	"github.com/dterei/schwab-mcp/internal/nyse"
 	"github.com/dterei/schwab-mcp/internal/nytime"
 )
 
@@ -15,15 +18,19 @@ import (
 // close, as of a halt, one no_candle issue, each with a text of its cause;
 // an option unpriced on its anchor's day, for a mark whose sign is not the
 // quantity's, and between its anchors' days is one issue, whose text holds
-// both reasons', while an option and a bond unpriced are two. The cause of
-// a run of days that no carrier covers is the run that its text names, so
-// that two runs are two issues. One cause on days apart is one issue of
-// two runs. A run is of calendar days, and holds a weekend and the days
-// around it. A cause that a day gives twice counts once. An issue counts
-// the days that give its cause alone; a day of two causes counts for
-// neither. The issues are by account, as the series holds them, then by
-// the days of their cause alone, most first, then by the days, then by
-// their first day; a day that is not missing is in none.
+// both reasons', while an option and a bond unpriced are two. An issue's
+// text does not grow with its days: of the marks whose sign is not the
+// quantity's at ten anchors, S11 to S20, it says the cause once, naming
+// how many anchors and the first and the last, beside the text of the
+// option's days between its anchors' days. The cause of a run of days that
+// no carrier covers is the run that its text names, so that two runs are
+// two issues, each with the fix of its days. One cause on days apart is
+// one issue of two runs. A run is of calendar days, and holds a weekend
+// and the days around it. A cause that a day gives twice counts once. An
+// issue counts the days that give its cause alone; a day of two causes
+// counts for neither. The issues are by account, as the series holds
+// them, then by the days of their cause alone, most first, then by the
+// days, then by their first day; a day that is not missing is in none.
 func TestIssues(t *testing.T) {
 	gapA := Reason{Code: "not_whole", Text: "no carrier covers 2026-05-02 to 2026-05-04, so no path crosses it"}
 	gapB := Reason{Code: "not_whole", Text: "no carrier covers 2026-05-08 to 2026-05-10, so no path crosses it"}
@@ -69,6 +76,17 @@ func TestIssues(t *testing.T) {
 	for _, c := range days {
 		all[c.day] = []Reason{noAnchor}
 	}
+	// signs are, on each day to 2026-05-10, the mark of OPT whose sign is
+	// not the quantity's of an anchor of that day, S11 to S20, and then the
+	// option unpriced between its anchors' days.
+	signs := map[nytime.Date][]Reason{"2026-05-11": {option}, "2026-05-12": {option}}
+	for k, c := range days[:10] {
+		ref := fmt.Sprintf("S%d", 11+k)
+		signs[c.day] = []Reason{{
+			Code: "unpriced", IDs: []string{"OPT"}, Refs: []string{ref},
+			Text: ref + " values its -2 of OPT at " + formatCents(int64(310+k)) + ", whose sign is not the quantity's, which is no price",
+		}}
+	}
 	s := &Series{Accounts: []AccountSeries{
 		series(1, map[nytime.Date][]Reason{
 			"2026-05-02": {gapA},
@@ -97,12 +115,9 @@ func TestIssues(t *testing.T) {
 			"2026-05-10": {zero("S7", "12"), halt("2026-05-08")},
 			"2026-05-12": {halt("2026-05-12")},
 		}),
+		series(4, signs),
 	}}
 	run := func(from, to nytime.Date) [2]nytime.Date { return [2]nytime.Date{from, to} }
-	notWhole := "export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then " +
-		"schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, " +
-		"N enough days back that the file holds a row of the account from before those days: such a file covers only the days strictly " +
-		"between its oldest row's day and its newest's"
 	byMark := "none for the days past; a snapshot of each day from now on prices it by its mark: schwabtx snapshot, then schwabtx import"
 	zeroFix := "none yet: open question U5, whether a holding that Schwab values at 0 is worth 0"
 	want := []Issue{
@@ -111,8 +126,14 @@ func TestIssues(t *testing.T) {
 			Runs: [][2]nytime.Date{run("2026-05-05", "2026-05-07"), run("2026-05-11", "2026-05-11")}, Days: 4, Recovers: 3,
 			Text: optionMark.Text + "; " + option.Text, Fix: byMark,
 		},
-		{AccountID: 1, Code: "not_whole", Runs: [][2]nytime.Date{run("2026-05-08", "2026-05-10")}, Days: 3, Recovers: 3, Text: gapB.Text, Fix: notWhole},
-		{AccountID: 1, Code: "not_whole", Runs: [][2]nytime.Date{run("2026-05-02", "2026-05-04")}, Days: 3, Recovers: 2, Text: gapA.Text, Fix: notWhole},
+		{
+			AccountID: 1, Code: "not_whole", Runs: [][2]nytime.Date{run("2026-05-08", "2026-05-10")}, Days: 3, Recovers: 3, Text: gapB.Text,
+			Fix: notWholeFix("2026-05-09"),
+		},
+		{
+			AccountID: 1, Code: "not_whole", Runs: [][2]nytime.Date{run("2026-05-02", "2026-05-04")}, Days: 3, Recovers: 2, Text: gapA.Text,
+			Fix: notWholeFix("2026-05-03"),
+		},
 		{
 			AccountID: 1, Code: "no_price_read", IDs: []string{"VTI"}, Runs: [][2]nytime.Date{run("2026-05-12", "2026-05-12")}, Days: 1, Recovers: 1,
 			Text: unread.Text, Fix: "schwabtx prices -symbols VTI -from 2026-05-12",
@@ -138,10 +159,71 @@ func TestIssues(t *testing.T) {
 				"and no other session's close stands for them",
 			Fix: "schwabtx prices -symbols VTI -from 2026-05-05, which reads the sessions of its days again; none for a halt",
 		},
+		{
+			AccountID: 4, Code: "unpriced", IDs: []string{"OPT"}, Refs: []string{"S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20"},
+			Runs: [][2]nytime.Date{run("2026-05-01", "2026-05-12")}, Days: 12, Recovers: 12,
+			Text: "10 anchors from S11 to S20 value OPT at a figure whose sign is not the quantity's, which is no price; " + option.Text, Fix: byMark,
+		},
 	}
 	if got := issuesOf(s); !reflect.DeepEqual(got, want) {
 		t.Errorf("the issues are")
 		for _, is := range got {
+			t.Errorf("  %+v", is)
+		}
+		t.Errorf("want")
+		for _, is := range want {
+			t.Errorf("  %+v", is)
+		}
+	}
+}
+
+// An issue's text says its cause in words that do not grow with its days,
+// as the engine's reasons give them: ten snapshots, S1 to S10, taken after
+// each session of two weeks, each valuing the short put OPT at a positive
+// figure, whose sign is not the quantity's, and 00507V109 at 0, leave every
+// day of the two weeks missing for both, and give two issues, each of the
+// ten anchors, whose texts name how many anchors and the first and the
+// last, not each anchor's sentence.
+func TestIssuesOfDailySnapshots(t *testing.T) {
+	instruments := map[string]history.ValInstrument{
+		"OPT":       {ID: "OPT", Kind: "option", Symbol: "XYZ   260619P00045000", Multiplier: 100},
+		"00507V109": {ID: "00507V109", Kind: "cusip", Symbol: "00507V109"},
+	}
+	sessions, err := nyse.Between("2026-05-04", "2026-05-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshots []history.ValSnapshot
+	var refs []string
+	for k, s := range sessions {
+		ref := fmt.Sprintf("S%d", k+1)
+		refs = append(refs, ref)
+		snapshots = append(snapshots, snapshotOf(t, ref, 1, nyAt(t, s.Date, 16, 5), 100000, held{"OPT", -2_000_000, -1.55}, held{"00507V109", 5_000_000, 0}))
+	}
+	s := valued(t, pricedInput(nil, instruments, nil, snapshots...), "2026-05-04", "2026-05-17", nyAt(t, "2026-05-18", 12, 0), nil)
+	sameDays(t, "ten daily snapshots", s, map[string]string{
+		"2026-05-04": "missing at S1 zero_mark unpriced", "2026-05-05": "missing at S2 zero_mark unpriced",
+		"2026-05-06": "missing at S3 zero_mark unpriced", "2026-05-07": "missing at S4 zero_mark unpriced",
+		"2026-05-08..2026-05-10": "missing at S5 zero_mark unpriced", "2026-05-11": "missing at S6 zero_mark unpriced",
+		"2026-05-12": "missing at S7 zero_mark unpriced", "2026-05-13": "missing at S8 zero_mark unpriced",
+		"2026-05-14": "missing at S9 zero_mark unpriced", "2026-05-15..2026-05-17": "missing at S10 zero_mark unpriced",
+	})
+	runs := [][2]nytime.Date{{"2026-05-04", "2026-05-17"}}
+	want := []Issue{
+		{
+			AccountID: 1, Code: "unpriced", IDs: []string{"OPT"}, Refs: refs, Runs: runs, Days: 14,
+			Text: "10 anchors from S1 to S10 value OPT at a figure whose sign is not the quantity's, which is no price",
+			Fix:  "none for the days past; a snapshot of each day from now on prices it by its mark: schwabtx snapshot, then schwabtx import",
+		},
+		{
+			AccountID: 1, Code: "zero_mark", IDs: []string{"00507V109"}, Refs: refs, Runs: runs, Days: 14,
+			Text: "10 anchors from S1 to S10 value 00507V109 at 0, which is no price",
+			Fix:  "none yet: open question U5, whether a holding that Schwab values at 0 is worth 0",
+		},
+	}
+	if !reflect.DeepEqual(s.Issues, want) {
+		t.Errorf("the issues of ten daily snapshots are")
+		for _, is := range s.Issues {
 			t.Errorf("  %+v", is)
 		}
 		t.Errorf("want")
@@ -156,14 +238,26 @@ func TestIssues(t *testing.T) {
 // can; or "none yet:" and the open question that would. A stretch that does
 // not agree is settled by the commands of its candidates that explain it,
 // or of every candidate when none does, or, with none, by an import of the
-// History of its days. Days that no carrier covers, whether or not they
-// have a first day, are filled by a History export of them, or by a
-// transactions -json file that holds a row from before them, since such a
-// file covers only the days strictly between its oldest row's day and its
-// newest's; a file that reaches only the day before them covers their
-// first day only when it holds a row of that earlier day.
+// History of its days. Days that no carrier covers are filled by a History
+// export of them, or by a transactions -json file that holds a row from
+// before the first of them that a path to the missing days crosses, since
+// such a file covers only the days strictly between its oldest row's day
+// and its newest's. That is the later of their first day, when they have
+// one, and the first day that such a path crosses: the market date of the
+// latest admitted anchor on or before the issue's first day, as S1's
+// 2026-07-31, of a path forward into 2026-08-04 to 2026-11-05, and S0's
+// 2025-11-03, of a path forward into the days to 2025-12-31, which have no
+// first day; or, when no admitted anchor's market date is on or before it,
+// the day after it, which the path back crosses first, as of account 2,
+// whose S4, of a market date before it, is refused.
 func TestIssueFixes(t *testing.T) {
-	s := &Series{Stretches: []Stretch{
+	anchor := func(ref string, market nytime.Date, admitted bool) Anchor {
+		return Anchor{Snapshot: ref, MarketDate: market, Admitted: admitted}
+	}
+	s := &Series{Accounts: []AccountSeries{
+		{AccountID: 1, Anchors: []Anchor{anchor("S0", "2025-11-03", true), anchor("S1", "2026-07-31", true), anchor("S2", "2026-11-06", true)}},
+		{AccountID: 2, Anchors: []Anchor{anchor("S4", "2026-05-01", false), anchor("S5", "2026-05-08", true)}},
+	}, Stretches: []Stretch{
 		{AccountID: 1, From: "S1", To: "S2", Candidates: []Candidate{
 			{Ref: "C1.1", Why: "held_out", Settle: "schwabtx edit C1.1 -link none, if no API row is it", Explains: true},
 			{Ref: "T2", Why: "pending", Settle: "schwabtx edit T2 -count no, if Schwab did not book it"},
@@ -191,18 +285,25 @@ func TestIssueFixes(t *testing.T) {
 		},
 		{Issue{Code: "unknown_row", Refs: []string{"T7"}}, "schwabtx edit T7 -count no, if it moved nothing; else none yet: open question U10"},
 		{
-			Issue{Code: "not_whole", Text: "no carrier covers 2026-08-04 to 2026-11-05, so no path crosses it"},
-			"export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then " +
-				"schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, " +
-				"N enough days back that the file holds a row of the account from before those days: such a file covers only the days " +
-				"strictly between its oldest row's day and its newest's",
+			Issue{
+				Code: "not_whole", Runs: [][2]nytime.Date{{"2026-08-04", "2026-11-05"}},
+				Text: "no carrier covers 2026-08-04 to 2026-11-05, so no path crosses it",
+			},
+			notWholeFix("2026-07-31"),
 		},
 		{
-			Issue{Code: "not_whole", Text: "no carrier covers the days to 2025-12-31, so no path crosses it"},
-			"export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then " +
-				"schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, " +
-				"N enough days back that the file holds a row of the account from before those days: such a file covers only the days " +
-				"strictly between its oldest row's day and its newest's",
+			Issue{
+				Code: "not_whole", Runs: [][2]nytime.Date{{"2025-11-04", "2025-12-31"}},
+				Text: "no carrier covers the days to 2025-12-31, so no path crosses it",
+			},
+			notWholeFix("2025-11-03"),
+		},
+		{
+			Issue{
+				AccountID: 2, Code: "not_whole", Runs: [][2]nytime.Date{{"2026-05-01", "2026-05-03"}},
+				Text: "no carrier covers 2026-05-04 to 2026-05-06, so no path crosses it",
+			},
+			notWholeFix("2026-05-02"),
 		},
 		{Issue{Code: "before_history"}, "export the account's History of the days before on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE"},
 		{Issue{Code: "before_calendar"}, "none: no session's closes price a day before 2000-01-03, the NYSE calendar's first session"},
@@ -221,9 +322,21 @@ func TestIssueFixes(t *testing.T) {
 				"when its read of prices may not hold one yet, schwabtx prices -symbols VTI, run after the fifth session after it",
 		},
 	} {
-		c.issue.AccountID = 1
+		if c.issue.AccountID == 0 {
+			c.issue.AccountID = 1
+		}
 		if got := s.fix(&c.issue); got != c.fix {
 			t.Errorf("%s %v %v: the fix is\n%q, want\n%q", c.issue.Code, c.issue.IDs, c.issue.Refs, got, c.fix)
 		}
 	}
+}
+
+// notWholeFix returns the fix of not_whole whose paths cross from the day
+// from.
+func notWholeFix(from nytime.Date) string {
+	return "export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then " +
+		"schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, " +
+		"N enough days back that the file holds a row of the account from before " + string(from) + ", the first day that a path to the " +
+		"missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only " +
+		"the days strictly between its oldest row's day and its newest's"
 }

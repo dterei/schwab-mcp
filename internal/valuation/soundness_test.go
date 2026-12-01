@@ -1046,8 +1046,9 @@ var perturbations = []perturbation{
 // days, and no other, whether or not the anchor stands for it, is
 // Schwab's figure, whose parts, on an exact day, sum to the day's value
 // less the anchor's liquidation value, and the closes against Schwab's
-// marks to its instruments' parts and its cash's. The same input, valued
-// twice, gives the same series.
+// marks to its instruments' parts and its cash's, and whose window names
+// the rows that a scan of every row finds to enter the day's holdings by
+// the anchor's path. The same input, valued twice, gives the same series.
 //
 // What no stretch can see is not checked: a row missing before the first
 // anchor or after the last, which looks like holdings before the history,
@@ -1064,7 +1065,7 @@ func TestSoundness(t *testing.T) {
 	var misplaced, clean, rounded, joined atomic.Int64
 	var held, empty, later, cut, unknownFile, voided, unknownRows atomic.Int64
 	var halted, noCandle, zeroMarks, unreadDays, provisional atomic.Int64
-	var summed, named, issues atomic.Int64
+	var summed, named, issues, windowed atomic.Int64
 	t.Run("seeds", func(t *testing.T) {
 		for seed := range uint64(*seeds) {
 			t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
@@ -1075,10 +1076,11 @@ func TestSoundness(t *testing.T) {
 				if again, err := Compute(o.input, o.options); err != nil || !reflect.DeepEqual(again, o.series) {
 					t.Errorf("the same input, valued again, gives another series (%v)", err)
 				}
-				sm, nm, is := checkSeries(t, o, "")
+				sm, nm, is, ws := checkSeries(t, o, "")
 				summed.Add(int64(sm))
 				named.Add(int64(nm))
 				issues.Add(int64(is))
+				windowed.Add(int64(ws))
 				misplaced.Add(int64(checkAnchors(t, tr, o)))
 				c, r, j := checkStretches(t, tr, o)
 				clean.Add(int64(c))
@@ -1130,6 +1132,7 @@ func TestSoundness(t *testing.T) {
 		{summed.Load(), "total days that sum two accounts' values or more"},
 		{named.Load(), "total days missing for an account while another has a value"},
 		{issues.Load(), "issues of missing days"},
+		{windowed.Load(), "exact days whose window names a row"},
 	} {
 		t.Logf("%d %s", c.n, c.what)
 		if c.n == 0 {
@@ -1648,8 +1651,9 @@ func checkTruth(t *testing.T, tr *truth, o *outcome, what string) (n, later int)
 // checkSeries checks what o's series says of its days as a whole, o being
 // what the engine makes of a truth rendered and perturbed by what ("" for
 // none), and returns how many total days sum the values of two accounts or
-// more, how many are missing for an account while another has a value, and
-// how many issues the series holds:
+// more, how many are missing for an account while another has a value, how
+// many issues the series holds, and how many exact days have a window that
+// names a row:
 //
 //   - the total of each day is the sum of the accounts' values, exact when
 //     every account is and rebuilt when none is missing (D31); else it is
@@ -1669,9 +1673,11 @@ func checkTruth(t *testing.T, tr *truth, o *outcome, what string) (n, later int)
 //     liquidation value; and, on an exact day, the day's value less it,
 //     which its parts sum to exactly (§8.3), the closes against Schwab's
 //     marks the sum of its instruments' parts and its cash's, and the
-//     window 0 when it names no row; and no difference, nor its parts, on
+//     window 0 when it names no row, and naming the rows that a scan of
+//     every counted row finds to enter the day's holdings by the anchor's
+//     path (row.enters), in order; and no difference, nor its parts, on
 //     any other day.
-func checkSeries(t *testing.T, o *outcome, what string) (summed, named, issues int) {
+func checkSeries(t *testing.T, o *outcome, what string) (summed, named, issues, windows int) {
 	t.Helper()
 	if what != "" {
 		what += ": "
@@ -1825,10 +1831,23 @@ func checkSeries(t *testing.T, o *outcome, what string) (summed, named, issues i
 				t.Errorf("%saccount %d's %s, worth %s, differs from Schwab's %s by %s, of %s in prices, %v and %s of cash, and %s in the window %v",
 					what, as.AccountID, d.Day, formatCents(*d.Cents), worth(f.LiquidationCents), worth(f.DiffCents), formatCents(f.PriceCents),
 					f.Prices, formatCents(f.CashCents), formatCents(f.WindowCents), f.WindowRefs)
+			default:
+				var window []string
+				for _, r := range o.accounts[as.AccountID].rows {
+					if r.enters(x, d.Day) {
+						window = append(window, r.Ref)
+					}
+				}
+				if !slices.Equal(f.WindowRefs, window) {
+					t.Errorf("%saccount %d's %s, at %s, has the window %v; the rows that enter it are %v", what, as.AccountID, d.Day, own, f.WindowRefs, window)
+				}
+				if len(window) > 0 {
+					windows++
+				}
 			}
 		}
 	}
-	return summed, named, issues
+	return summed, named, issues, windows
 }
 
 // checkDays checks o's days against tr, the truth o is of: each exact and

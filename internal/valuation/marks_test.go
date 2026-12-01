@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dterei/schwab-mcp/internal/history"
+	"github.com/dterei/schwab-mcp/internal/nyse"
 	"github.com/dterei/schwab-mcp/internal/nytime"
 )
 
@@ -112,11 +113,11 @@ func TestMarks(t *testing.T) {
 // held and the day does not, and that no observation of the day prices, as
 // AAPL without a read, is taken at its mark, its part without a price: it
 // adds 0 to the closes against Schwab's marks, and the window takes it out
-// at Schwab's value. The weekend's days stand on S1 too, with the same figures, and
-// the initial liquidation value of S2, taken before Monday's open. A day
-// that an anchor stands for but that is missing, as Tuesday's with a stock
-// of no read, has Schwab's figure and no difference, nor its parts; a day
-// that is no anchor's own, as Monday, has none.
+// at Schwab's value. The weekend's days stand on S1 too, with the same
+// figures, and the initial liquidation value of S2, taken before Monday's
+// open. A day that an anchor stands for but that is missing, as Tuesday's
+// with a stock of no read, has Schwab's figure and no difference, nor its
+// parts; a day that is no anchor's own, as Monday, has none.
 func TestSchwabFigure(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	const opt = "XYZ260619P00045000"
@@ -205,6 +206,106 @@ func TestSchwabFigure(t *testing.T) {
 		want := &Schwab{Snapshot: "S3", FetchedAt: at("2026-05-05", 16, 5).UTC(), LiquidationCents: new(int64(1_050_059 + 252_000 - 30_000 + 10_100))}
 		if f := dayOf(t, s, "2026-05-05").Schwab; !reflect.DeepEqual(f, want) {
 			t.Errorf("%s: 2026-05-05, missing, has Schwab's figure %+v, want %+v", c.what, f, want)
+		}
+	}
+}
+
+// The rows of each exact day's window are found without a scan of every
+// row for each day (windows), so that what Compute costs grows with the
+// rows and with the days, and not with their product: an account of ten
+// years, 2016 to 2025, with a snapshot at 16:05 after each session, so
+// that every day is exact, and ten API rows on each session, 25,140 in
+// all, the last posted at 17:30, after the snapshot, is valued in under
+// half a second, or five under the race detector, where a scan of every
+// row for each day takes about two seconds, or twenty. Each day's window
+// names the row of its last session posted after its anchor's fetch.
+func TestWindowsOfDailySnapshots(t *testing.T) {
+	sessions, err := nyse.Between("2016-01-04", "2025-12-31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []history.ValRow
+	var snapshots []history.ValSnapshot
+	// late is the row of each session posted after its snapshot.
+	late := map[nytime.Date]string{}
+	cash := int64(1_000_000)
+	for _, s := range sessions {
+		for k := range 10 {
+			at := nyAt(t, s.Date, 10, 0).Add(time.Duration(k) * 20 * time.Minute)
+			ref := fmt.Sprintf("T%d", len(rows)+1)
+			if k == 9 {
+				at, late[s.Date] = nyAt(t, s.Date, 17, 30), ref
+			}
+			rows = append(rows, apiRow(ref, s.Date, at, 1))
+		}
+		cash += 9
+		snapshots = append(snapshots, snapshotOf(t, fmt.Sprintf("S%d", len(snapshots)+1), 1, nyAt(t, s.Date, 16, 5), cash))
+		cash++
+	}
+	in := inputOf(rows, nil, snapshots...)
+	start := time.Now()
+	s, err := Compute(in, Options{From: "2016-01-04", To: "2025-12-31", Now: nyAt(t, "2026-01-02", 12, 0)})
+	took := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cal, err := calendar(s.From, s.To)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for j, d := range s.Accounts[0].Days {
+		if d.Mark != Exact || d.Schwab == nil || !slices.Equal(d.Schwab.WindowRefs, []string{late[cal[j].session]}) {
+			t.Fatalf("%s is %s, its figure %+v; want exact, its window %s", d.Day, d.Mark, d.Schwab, late[cal[j].session])
+		}
+	}
+	limit := 500 * time.Millisecond
+	if raceOn {
+		limit = 5 * time.Second
+	}
+	t.Logf("%d days of %d rows and %d snapshots took %v", len(cal), len(rows), len(snapshots), took.Round(time.Millisecond))
+	if took > limit {
+		t.Errorf("%d days of %d rows and %d snapshots took %v, more than %v", len(cal), len(rows), len(snapshots), took, limit)
+	}
+}
+
+// A day's window holds the rows that enter its holdings by its anchor's
+// path, as a scan of every row finds them, even when the day's anchor was
+// fetched before the day before's, which the rules of standing never give
+// (windows): the rows posted between the two fetches leave the window, or
+// join it, again. Of S1, taken at 16:05 on Friday, and S2, at 00:05 on
+// Saturday, Friday at S1 takes interest posted at 17:30, T2; Saturday at
+// S2 a fill posted on Friday at 20:00 and booked on Monday, which S2 holds
+// and Saturday does not, T3, and a row of Saturday, T4; and Sunday at S1
+// T2 and T4 again.
+func TestWindowFetchedEarlier(t *testing.T) {
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	in := inputOf([]history.ValRow{
+		apiRow("T1", "2026-05-01", at("2026-05-01", 15, 0), 100),
+		apiRow("T2", "2026-05-01", at("2026-05-01", 17, 30), 123),
+		apiRow("T3", "2026-05-04", at("2026-05-01", 20, 0), -5000, vtiMove(20_000_000)),
+		apiRow("T4", "2026-05-02", at("2026-05-02", 10, 0), 200),
+	}, nil, snapshotOf(t, "S1", 1, at("2026-05-01", 16, 5), 100000), snapshotOf(t, "S2", 1, at("2026-05-02", 0, 5), 100123))
+	a := accounts(t, in)[1]
+	s1, s2 := anchorOf(t, a, "S1"), anchorOf(t, a, "S2")
+	places := []place{
+		{calendarDay: calendarDay{"2026-05-01", "2026-05-01"}, from: s1, path: pathAt},
+		{calendarDay: calendarDay{"2026-05-02", "2026-05-01"}, from: s2, path: pathAt},
+		{calendarDay: calendarDay{"2026-05-03", "2026-05-01"}, from: s1, path: pathAt},
+	}
+	a.windows(places)
+	for k, want := range [][]string{{"T2"}, {"T4", "T3"}, {"T2", "T4"}} {
+		p := places[k]
+		var got, scan []string
+		for _, r := range p.window {
+			got = append(got, r.Ref)
+		}
+		for _, r := range a.rows {
+			if r.enters(p.from, p.day) {
+				scan = append(scan, r.Ref)
+			}
+		}
+		if !slices.Equal(got, want) || !slices.Equal(scan, want) {
+			t.Errorf("%s at %s: the window is %v, a scan finds %v; want %v", p.day, p.from.Snapshot, got, scan, want)
 		}
 	}
 }

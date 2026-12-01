@@ -88,10 +88,14 @@
 // but the journals between its accounts, which cancel. The issues group
 // the reasons of each account's missing days by cause, the code and what
 // its fix acts on: an instrument whose price is wanting, whichever anchors
-// or sessions say so, a run of days that no carrier covers, or a row or a
-// stretch. Each has its runs of days, the days that give its cause alone,
-// and its fix; a day that no path reaches is never priced, so that fixing
-// what keeps a path from it may bring other reasons of the day to light.
+// or sessions say so; a run of days that no carrier covers; a row of
+// unknown amount, quantity or day, or a stretch that does not agree; the
+// account's snapshots, none of which anchors it; or the days before the
+// calendar's first session. Each has its runs of days, the days that give
+// its cause alone, a text that says its cause in words that do not grow
+// with its days, and its fix; a day that no path reaches is never priced,
+// so that fixing what keeps a path from it may bring other reasons of the
+// day to light.
 // The stretches say what the rows do not explain between each pair of
 // anchors.
 //

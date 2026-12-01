@@ -13,20 +13,20 @@ import (
 // DU §4.11): each account's reasons of its missing days grouped by cause,
 // as causeOf names it, one issue for each cause that its days give, with
 // the runs of days it holds, how many, and how many give it alone; with the
-// refs that its reasons name, each once, in order of day, its text
-// (issueText) and the fix that §9 prints for its code. A cause that a day
-// gives twice, as two reasons or one given twice, is one cause of the day.
-// They are in order of account, as s holds them, then of the days that give
-// the cause alone, most first, then of the days, most first, and then of
-// their first day, code and text.
+// refs that its reasons name, each once, in order of day, its text, in
+// words that do not grow with its days (issueText), and the fix that §9
+// prints for its code. A cause that a day gives twice, as two reasons or
+// one given twice, is one cause of the day. They are in order of account,
+// as s holds them, then of the days that give the cause alone, most first,
+// then of the days, most first, and then of their first day, code and
+// text.
 func issuesOf(s *Series) []Issue {
 	var out []Issue
 	for _, as := range s.Accounts {
 		var issues []*Issue
 		index := map[string]*Issue{}
-		// texts are the texts of each issue's reasons, each once, in order of
-		// day.
-		texts := map[*Issue][]string{}
+		// reasons are each issue's reasons, one of each text, in order of day.
+		reasons := map[*Issue][]Reason{}
 		for _, d := range as.Days {
 			if d.Mark != Missing {
 				continue
@@ -45,8 +45,8 @@ func issuesOf(s *Series) []Issue {
 						is.Refs = append(is.Refs, ref)
 					}
 				}
-				if !slices.Contains(texts[is], r.Text) {
-					texts[is] = append(texts[is], r.Text)
+				if !slices.ContainsFunc(reasons[is], func(x Reason) bool { return x.Text == r.Text }) {
+					reasons[is] = append(reasons[is], r)
 				}
 				if !slices.Contains(causes, is) {
 					causes = append(causes, is)
@@ -65,7 +65,7 @@ func issuesOf(s *Series) []Issue {
 			}
 		}
 		for _, is := range issues {
-			is.Text = issueText(is, texts[is])
+			is.Text = issueText(is, reasons[is])
 		}
 		slices.SortStableFunc(issues, func(a, b *Issue) int {
 			return cmp.Or(
@@ -98,7 +98,8 @@ var instrumentCauses = []string{"zero_mark", "no_candle", "no_price_read", "unpr
 //     its code and its text, which names the run, since it names no
 //     instrument or ref;
 //   - of any other, its code, instruments and refs, such as the row of
-//     unknown_row or the anchors of disagrees.
+//     unknown_row, the anchors of disagrees, the snapshots of no_anchor,
+//     or none, of before_calendar.
 func causeOf(r Reason) string {
 	key := []string{r.Code, strings.Join(r.IDs, "\x1f")}
 	switch {
@@ -111,27 +112,94 @@ func causeOf(r Reason) string {
 	return strings.Join(key, "\x1e")
 }
 
-// issueText returns the text of the issue i, whose reasons say texts, each
-// once, in order of day: that text when they say one; else, of a mark of 0
-// or a session without a candle, the cause, of the anchors or the read
-// that i's refs name, and of any other cause, as of an instrument unpriced
-// for two reasons, the texts, in a list.
-func issueText(i *Issue, texts []string) string {
-	if len(texts) == 1 {
-		return texts[0]
+// issueText returns the text of the issue i, whose days' reasons are
+// reasons, one of each text, in order of day, in words that do not grow
+// with its days: that text when they say one; else, in a list, a clause of
+// each kind of reason among them (kindOf), in order: of a kind of one
+// reason, its text; of a kind of several, whose reasons each name an
+// anchor or a session of their own, their cause once, with the anchors or
+// the reads that their refs name (refsText).
+func issueText(i *Issue, reasons []Reason) string {
+	if len(reasons) == 1 {
+		return reasons[0].Text
 	}
-	switch i.Code {
-	case "zero_mark":
-		verb := "values"
-		if len(i.Refs) > 1 {
-			verb = "value"
+	var kinds []string
+	byKind := map[string][]Reason{}
+	for _, r := range reasons {
+		k := kindOf(r)
+		if byKind[k] == nil {
+			kinds = append(kinds, k)
 		}
-		return fmt.Sprintf("%s %s %s at 0, which is no price", joinAnd(i.Refs), verb, joinAnd(i.IDs))
-	case "no_candle":
-		return fmt.Sprintf("%s asked for %s's sessions of these days and served no candle of them with a close above 0, as of a halt, "+
-			"and no other session's close stands for them", joinAnd(i.Refs), joinAnd(i.IDs))
+		byKind[k] = append(byKind[k], r)
 	}
-	return strings.Join(texts, "; ")
+	clauses := make([]string, len(kinds))
+	for n, k := range kinds {
+		rs := byKind[k]
+		if len(rs) == 1 {
+			clauses[n] = rs[0].Text
+			continue
+		}
+		var refs []string
+		for _, r := range rs {
+			for _, ref := range r.Refs {
+				if !slices.Contains(refs, ref) {
+					refs = append(refs, ref)
+				}
+			}
+		}
+		verb := "value"
+		if len(refs) == 1 {
+			verb = "values"
+		}
+		switch k {
+		case kindZeroMark:
+			clauses[n] = fmt.Sprintf("%s %s %s at 0, which is no price", refsText(refs, "anchors"), verb, joinAnd(i.IDs))
+		case kindSign:
+			clauses[n] = fmt.Sprintf("%s %s %s at a figure whose sign is not the quantity's, which is no price",
+				refsText(refs, "anchors"), verb, joinAnd(i.IDs))
+		case kindNoCandle:
+			clauses[n] = fmt.Sprintf("%s asked for %s's sessions of these days and served no candle of them with a close above 0, as of a halt, "+
+				"and no other session's close stands for them", refsText(refs, "reads"), joinAnd(i.IDs))
+		}
+	}
+	return strings.Join(clauses, "; ")
+}
+
+// The kinds of reason that each name an anchor or a session of its own,
+// whose clause in an issue's text says their cause once (kindOf).
+const (
+	kindZeroMark = "zero_mark"
+	kindSign     = "sign"
+	kindNoCandle = "no_candle"
+)
+
+// kindOf returns the kind of r, a reason of an issue's days, by which the
+// issue's text says it (issueText): a mark of 0 (zero_mark), or a mark
+// whose sign is not the quantity's (unpriced, the one reason of that code
+// with a ref, its anchor), each of which names its anchor and the quantity
+// it held; a session without a candle with a close above 0 (no_candle),
+// which names the session; and any other reason, its own text, which names
+// nothing that differs from day to day.
+func kindOf(r Reason) string {
+	switch {
+	case r.Code == "zero_mark":
+		return kindZeroMark
+	case r.Code == "unpriced" && len(r.Refs) > 0:
+		return kindSign
+	case r.Code == "no_candle":
+		return kindNoCandle
+	}
+	return "text\x1e" + r.Text
+}
+
+// refsText names refs, the anchors or the reads, of noun, that an issue's
+// reasons name, in order of day, in words that do not grow with them: each,
+// when they are three or fewer; else how many, and the first and the last.
+func refsText(refs []string, noun string) string {
+	if len(refs) <= 3 {
+		return joinAnd(refs)
+	}
+	return fmt.Sprintf("%d %s from %s to %s", len(refs), noun, refs[0], refs[len(refs)-1])
 }
 
 // fix returns what fixes the issue i of s, by its code (§9 of the design):
@@ -152,13 +220,16 @@ func (s *Series) fix(i *Issue) string {
 	case "not_whole":
 		// A transactions -json file covers the days strictly inside the span
 		// of its rows of the account, whatever its lookback (docs/store.md,
-		// "API rows, until the sync exists"), so that one that reaches only
-		// the day before the days covers their first day only when the
-		// account has a row of that day.
-		return "export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, " +
-			"then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, " +
-			"N enough days back that the file holds a row of the account from before those days: " +
-			"such a file covers only the days strictly between its oldest row's day and its newest's"
+		// "API rows, until the sync exists"), so that it must hold a row from
+		// before the first day that no carrier covers that a path to the
+		// missing days crosses: the later of the first day that such a path
+		// crosses (crossedFrom) and the first of the days that no carrier
+		// covers, when they have one, as a run of days to a date does not.
+		return fmt.Sprintf("export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, "+
+			"then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, "+
+			"N enough days back that the file holds a row of the account from before %s, the first day that a path to the missing days crosses, "+
+			"or from before the first of the days that no carrier covers when that is later: "+
+			"such a file covers only the days strictly between its oldest row's day and its newest's", s.crossedFrom(i))
 	case "before_history":
 		return "export the account's History of the days before on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE"
 	case "before_calendar":
@@ -182,6 +253,34 @@ func (s *Series) fix(i *Issue) string {
 			"when its read of prices may not hold one yet, schwabtx prices -symbols %s, run after the fifth session after it", id, id)
 	}
 	return "none yet"
+}
+
+// crossedFrom returns the first day that a path to a day of the issue i may
+// cross: of its first day, the market date of the latest admitted anchor
+// of its account whose market date is on or before it, from which the path
+// forward, or the anchor's holdings, cross the days to it and after; or,
+// when there is none, the day after it, from which the path back crosses
+// the days to the next anchor. The path to a later day of i crosses no
+// earlier day: its anchor is no earlier, and the path back from the next
+// crosses the days after it.
+func (s *Series) crossedFrom(i *Issue) nytime.Date {
+	first := i.Runs[0][0]
+	from := mustAddDays(first, 1)
+	for _, as := range s.Accounts {
+		if as.AccountID != i.AccountID {
+			continue
+		}
+		var latest nytime.Date
+		for _, x := range as.Anchors {
+			if x.Admitted && x.MarketDate <= first {
+				latest = max(latest, x.MarketDate)
+			}
+		}
+		if latest != "" {
+			from = latest
+		}
+	}
+	return from
 }
 
 // settle returns the fix of the stretch of the account of the id between

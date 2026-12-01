@@ -364,8 +364,9 @@ type Reason struct {
 // each anchor are one issue, as are the sessions of a halt; of a run of
 // days that no carrier covers (not_whole, before_history), the run that
 // the reason's text names, so that two runs are two issues; and of any
-// other, the reason's IDs and Refs, such as the row of unknown_row or the
-// anchors of disagrees.
+// other, the reason's IDs and Refs, such as the row of unknown_row, the
+// anchors of disagrees, the snapshots of no_anchor, or none, of
+// before_calendar.
 type Issue struct {
 	AccountID int64
 	Code      string
@@ -386,10 +387,14 @@ type Issue struct {
 	// recover it, as of two breaks of its two paths, or fixing both may be
 	// needed.
 	Recovers int
-	// Text says what it is: the text of its days' reasons when they say
-	// one; else, of marks of 0 or sessions without a candle, its cause, of
-	// the anchors or the read of Refs, and of any other, as of an
-	// instrument unpriced for two reasons, their texts in a list. Fix is
+	// Text says what it is, in words that do not grow with its days: the
+	// text of its days' reasons when they say one; else a clause of each
+	// kind of reason among them, as of an instrument unpriced between its
+	// anchors' days and on them, in a list. A clause of the reasons that
+	// each name an anchor or a session of their own, marks of 0, marks whose
+	// sign is not the quantity's, or sessions without a candle, says their
+	// cause once, naming the anchors or the reads of Refs: each when they
+	// are three or fewer, else how many and the first and the last. Fix is
 	// the command that fixes it, or "none:" and why, or "none yet:" and the
 	// open question that would (§9 of the design).
 	Text, Fix string

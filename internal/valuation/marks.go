@@ -172,7 +172,9 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 					valued[id] = h
 				}
 			} else {
-				reasons = append(reasons, Reason{Code: "unpriced", IDs: []string{id}, Text: fmt.Sprintf("the value of %s %s does not fit", formatMicros(h.Micros), id)})
+				// The text names no quantity, which may differ from day to
+				// day, so that the days' issue says it once (issueText).
+				reasons = append(reasons, Reason{Code: "unpriced", IDs: []string{id}, Text: fmt.Sprintf("the value of the account's holding of %s does not fit in cents", id)})
 			}
 		} else {
 			reasons = append(reasons, o.reasons...)
@@ -222,9 +224,10 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 // instrument whose positions net to 0 is worth 0, less its market values;
 // and the anchor's cash less its liquidation value less its positions'
 // market values is the rest, so that the parts sum to the closes against
-// Schwab's marks. The window's rows are those that enter what the account
-// held at the end of the day by the anchor's path (row.enters), which the
-// day's holdings and cash take and the anchor's do not.
+// Schwab's marks. The window's rows are the place's (windows): those that
+// enter what the account held at the end of the day by the anchor's path
+// (row.enters), which the day's holdings and cash take and the anchor's do
+// not, or the anchor's take and the day's do not.
 func (a *account) schwabOf(p place, pr *prices, ours *int64, day []int64, valued map[string]Holding) *Schwab {
 	x := p.own
 	s := &Schwab{Snapshot: x.Snapshot, FetchedAt: x.FetchedAt}
@@ -270,10 +273,8 @@ func (a *account) schwabOf(p place, pr *prices, ours *int64, day []int64, valued
 		parts = append(parts, part)
 	}
 	var refs []string
-	for _, r := range a.rows {
-		if r.enters(x, p.day) {
-			refs = append(refs, r.Ref)
-		}
+	for _, r := range p.window {
+		refs = append(refs, r.Ref)
 	}
 	diff, ok := netCents([]int64{*ours}, []int64{lv})
 	price, okPrice := netCents(anchor, []int64{lv})
@@ -347,8 +348,9 @@ func Compute(in *history.ValuationInput, o Options) (*Series, error) {
 // compute works out the series of in that o asks for, as Compute does, each
 // holding priced as pr says, or, when pr is nil, by the prices step. An
 // account's days are placed, every one, before any is marked, so that the
-// prices step can find the days that each anchor stands for, and a check
-// of a whole path can come between.
+// prices step can find the days that each anchor stands for, the windows
+// of those days can be found in one pass (windows), and a check of a whole
+// path can come between.
 func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, error) {
 	if o.Now.IsZero() {
 		return nil, errors.New("valuation: Options.Now is not set")
@@ -387,6 +389,7 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, error)
 		for j, c := range days {
 			places[i][j] = a.place(c)
 		}
+		a.windows(places[i])
 	}
 	if pr == nil {
 		pr = pricesOf(in, days, accounts, places)

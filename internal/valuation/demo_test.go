@@ -351,10 +351,10 @@ func TestDemoGolden(t *testing.T) {
 	}
 
 	run := func(from, to nytime.Date) [2]nytime.Date { return [2]nytime.Date{from, to} }
-	notWhole := "export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then " +
-		"schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, " +
-		"N enough days back that the file holds a row of the account from before those days: such a file covers only the days strictly " +
-		"between its oldest row's day and its newest's"
+	// The not_whole issues' first day, 2026-11-02, is before every anchor's
+	// market date, so that the paths back to it cross the days from
+	// 2026-11-03.
+	notWhole := notWholeFix("2026-11-03")
 	want := []Issue{
 		{
 			AccountID: 1, Code: "not_whole", Runs: [][2]nytime.Date{run("2026-11-02", "2026-11-05"), run("2026-11-09", "2026-11-09")}, Days: 5, Recovers: 5,

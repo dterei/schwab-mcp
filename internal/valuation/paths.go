@@ -100,6 +100,12 @@ type place struct {
 	// the end of the day moved, a holding within History's places of 0
 	// taken as 0.
 	held holdings
+	// window are, when the path is at, the counted rows that enter held
+	// by from's path (row.enters), in order: those that the posting rule
+	// moves to the day from from, which the day holds and from does not, or
+	// from holds and the day does not, and which Schwab's figure beside the
+	// day names (windows).
+	window []*row
 	// reasons say why no anchor gives the day, when from is nil; notes say
 	// what its holdings rest on when one does.
 	reasons, notes []Reason
@@ -170,10 +176,11 @@ func (a *account) place(c calendarDay) place {
 	p := place{calendarDay: c, covered: a.carriers.covered.has(c.day)}
 	switch {
 	case c.session == "":
-		// One text of every such day, which names their one cause.
+		// One text of every such day, which names their one cause and no
+		// day, so that it says the issue of their days too.
 		p.reasons = []Reason{{
 			Code: "before_calendar",
-			Text: "the day is before the NYSE calendar's first session, on 2000-01-03, so no session's closes price it",
+			Text: "no session's closes price a day before the NYSE calendar's first session, on 2000-01-03",
 		}}
 		return p
 	case len(a.chain) == 0:
@@ -455,6 +462,58 @@ func (a *account) historyRows(x *anchor, d nytime.Date, id string) int {
 		}
 	}
 	return n
+}
+
+// windows finds the window of each of places, a's days in order, whose
+// holdings an anchor that stands for it gives: the counted rows that enter
+// what a held at the end of the day by the anchor's path (row.enters).
+// Those are the rows of exactly one of two sets, the rows posted at or
+// before the anchor's fetch and the rows booked on or before the day, each
+// a prefix of a's rows in one of their two orders, by when they were
+// posted (byPosting) and by day (rows). A row that joins either prefix, or
+// leaves it, joins the window or leaves it. The days being in order, the
+// second prefix only grows; and so does the first, since the anchor that
+// stands for a later day was fetched no earlier than the one that stands
+// for an earlier day. What keeps an anchor from a day and not from a later
+// one keeps every later anchor of its market date from the earlier day too
+// (standing): a row of unknown amount or quantity posted before its fetch
+// and booked after the earlier day, which a later anchor holds as well; or
+// a day after the earlier day that no carrier covers, which a later
+// anchor's holdings cross as well, the last day whose rows it may hold
+// being no earlier. Were one fetched earlier, the rows posted between the
+// two fetches would leave the first prefix as they joined it. So finding
+// every day's window costs a's rows and the windows' rows, and not every
+// row for each day.
+func (a *account) windows(places []place) {
+	// in are the rows of the window, by index in a's rows.
+	in := map[int]bool{}
+	toggle := func(r *row) {
+		if in[r.index] {
+			delete(in, r.index)
+		} else {
+			in[r.index] = true
+		}
+	}
+	posted, booked := 0, 0
+	for j := range places {
+		p := &places[j]
+		if p.path != pathAt {
+			continue
+		}
+		t := p.from.FetchedAt
+		for ; posted < len(a.byPosting) && !t.Before(a.byPosting[posted].at); posted++ {
+			toggle(a.byPosting[posted])
+		}
+		for ; posted > 0 && t.Before(a.byPosting[posted-1].at); posted-- {
+			toggle(a.byPosting[posted-1])
+		}
+		for ; booked < len(a.rows) && a.rows[booked].Day <= p.day; booked++ {
+			toggle(a.rows[booked])
+		}
+		for _, k := range slices.Sorted(maps.Keys(in)) {
+			p.window = append(p.window, a.rows[k])
+		}
+	}
 }
 
 // noAnchor returns the reason no_anchor of a, which has no admitted

@@ -813,7 +813,10 @@ func TestHoldingValues(t *testing.T) {
 // known. A day whose value fits is valued, though the sum of its cash and
 // its first holdings, in the order of their ids, does not fit: 1,000.00 of
 // cash, two holdings of 6e18 cents and a short one of -6e18 are worth 6e18
-// cents and 1,000.00.
+// cents and 1,000.00. A holding whose own value does not fit leaves its
+// days missing, unpriced, for a reason that names its instrument and not
+// its quantity, which may differ from day to day, so that the days' issue
+// says it once.
 func TestDayValueFits(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	instruments, prices := map[string]history.ValInstrument{}, map[string]*history.ValPrices{}
@@ -860,6 +863,26 @@ func TestDayValueFits(t *testing.T) {
 				t.Errorf("%s: %s is worth %s, want 6e18 cents", c.what, h.ID, worth(h.Cents))
 			}
 		}
+	}
+
+	// 6e12 shares of AAA at 20,000 are worth 1.2e19 cents, and 7e12 the next
+	// day 1.4e19, neither of which fits.
+	prices["AAA"] = readOf(t, "P1", "2026-04-27", "2026-05-08", at("2026-05-09", 7, 0), map[nytime.Date]float64{"2026-05-06": 20_000, "2026-05-07": 20_000})
+	rows := []history.ValRow{
+		move("T1", "AAA", 1),
+		apiRow("T2", "2026-05-07", at("2026-05-07", 10, 0), 0, history.ValMove{Instrument: "AAA", Micros: new(int64(1_000_000_000_000_000_000))}),
+	}
+	in := pricedInput(rows, instruments, prices, snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 100000))
+	s := valued(t, in, "2026-05-06", "2026-05-07", at("2026-05-08", 12, 0), nil)
+	sameDays(t, "a holding whose value does not fit", s, map[string]string{"2026-05-06..2026-05-07": "missing forward S1 unpriced"})
+	unfit = Reason{Code: "unpriced", IDs: []string{"AAA"}, Text: "the value of the account's holding of AAA does not fit in cents"}
+	for _, d := range []nytime.Date{"2026-05-06", "2026-05-07"} {
+		if day := dayOf(t, s, d); !reflect.DeepEqual(day.Reasons, []Reason{unfit}) || !sameCents(day.KnownCents, new(int64(100000))) {
+			t.Errorf("a holding whose value does not fit: %s is missing for %+v, %s known; want %+v, 1,000.00 known", d, day.Reasons, worth(day.KnownCents), unfit)
+		}
+	}
+	if len(s.Issues) != 1 || s.Issues[0].Text != unfit.Text || s.Issues[0].Days != 2 {
+		t.Errorf("a holding whose value does not fit: the issues are %+v, want one of its 2 days, %q", s.Issues, unfit.Text)
 	}
 }
 

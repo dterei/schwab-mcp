@@ -542,10 +542,10 @@ func TestConfirmation(t *testing.T) {
 // on Friday, Friday from 16:00, its session closed, and Saturday on
 // Saturday morning, which has no session; a To after it is cut to it. Days
 // before the calendar's first session, on 2000-01-03, are before_calendar,
-// all of them one issue of one run. Without From, the series starts on the
-// first day that a path reaches: the day before the run of coverage that
-// holds an anchor's market date. A series needs Now, dates, and a first
-// day not after its last.
+// all of them one issue of one run, whose text names no day. Without From,
+// the series starts on the first day that a path reaches: the day before
+// the run of coverage that holds an anchor's market date. A series needs
+// Now, dates, and a first day not after its last.
 func TestCalendarDays(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	for _, c := range []struct {
@@ -581,7 +581,7 @@ func TestCalendarDays(t *testing.T) {
 	first := inputOf(nil, nil, snapshotOf(t, "S1", 1, at("2000-01-03", 20, 30), 100000))
 	want := []Issue{{
 		AccountID: 1, Code: "before_calendar", Runs: [][2]nytime.Date{{"1999-12-27", "2000-01-02"}}, Days: 7, Recovers: 7,
-		Text: "the day is before the NYSE calendar's first session, on 2000-01-03, so no session's closes price it",
+		Text: "no session's closes price a day before the NYSE calendar's first session, on 2000-01-03",
 		Fix:  "none: no session's closes price a day before 2000-01-03, the NYSE calendar's first session",
 	}}
 	if s := valued(t, first, "1999-12-27", "2000-01-03", at("2000-01-04", 12, 0), flat(nil)); !reflect.DeepEqual(s.Issues, want) {
