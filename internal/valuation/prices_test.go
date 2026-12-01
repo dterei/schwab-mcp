@@ -81,17 +81,21 @@ func typed(v history.ValSnapshot, id, asset string) history.ValSnapshot {
 // A security known by its CUSIP alone that its anchor values at 0 is
 // missing on that anchor's day, zero_mark, and unpriced on the others; so
 // is one that a long position values below 0, unpriced on its anchor's day
-// too. A stock whose symbol is no ticker takes its anchor's mark, as a
-// CUSIP does. A fund that is no money market fund takes its anchor's mark,
-// never the closes of its read, until they are verified (fund_unverified),
-// whether its security or only a position of it says MUTUAL_FUND. A money
-// market fund is one that some admitted anchor holds as a MUTUAL_FUND,
-// though another does not, every admitted anchor values at its quantity
-// within a cent, though one is a cent off and a refused snapshot 2 cents,
-// and every counted row giving a price trades at 1.00; it is not when an
-// anchor values it 2 cents off, as 1000.019 for 1000 is once rounded to
-// the cent, a row trades it at 1.01, or no anchor holds it as a
-// MUTUAL_FUND, each named.
+// too, even at -0.004, which is 0 to the cent, the reason saying what
+// Schwab sent. One valued at 0.004, above 0 as Schwab sent it though 0 to
+// the cent, takes its mark, so that its anchor's day is exact and worth
+// its cash, the holding worth Schwab's value of it, 0. A stock whose
+// symbol is no ticker takes its anchor's mark, as a CUSIP does. A fund
+// that is no money market fund takes its anchor's mark, never the closes
+// of its read, until they are verified (fund_unverified), whether its
+// security or only a position of it says MUTUAL_FUND. A money market fund
+// is one that some admitted anchor holds as a MUTUAL_FUND, though another
+// does not, every admitted anchor values at its quantity within a cent,
+// though one is a cent off and a refused snapshot 2 cents, and every
+// counted row giving a price trades at 1.00; it is not when an anchor
+// values it 2 cents off, as 1000.019 for 1000 is once rounded to the cent,
+// a row trades it at 1.01, or no anchor holds it as a MUTUAL_FUND, each
+// named.
 func TestPrices(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-11", 12, 0)
@@ -175,8 +179,9 @@ func TestPrices(t *testing.T) {
 	const cusip = "00507V109"
 	for _, c := range []struct {
 		what  string
-		price float64 // what S1 values a unit at
-		code  string
+		price float64 // what S1 values a unit at, to the cent
+		value float64 // what S1 values its 5 at, when not 5 times price
+		code  string  // "" when its mark prices it
 		text  string
 	}{
 		{what: "a mark of 0", price: 0, code: "zero_mark", text: "S1 values its 5 of " + cusip + " at 0, which is no price"},
@@ -184,18 +189,39 @@ func TestPrices(t *testing.T) {
 			what: "a long position valued below 0", price: -0.2, code: "unpriced",
 			text: "S1 values its 5 of " + cusip + " at -1.00, whose sign is not the quantity's, which is no price",
 		},
+		{
+			what: "a long position valued below 0, at 0 to the cent", price: -0.0008, value: -0.004, code: "unpriced",
+			text: "S1 values its 5 of " + cusip + " at -0.004, whose sign is not the quantity's, which is no price",
+		},
+		{what: "a mark above 0, at 0 to the cent", price: 0.0008, value: 0.004},
 	} {
-		in = pricedInput(nil, map[string]history.ValInstrument{cusip: {ID: cusip, Kind: "cusip", Symbol: cusip}}, nil,
-			snapshotOf(t, "S1", 1, at("2026-05-05", 16, 5), 100000, held{cusip, 5_000_000, c.price}))
+		v := snapshotOf(t, "S1", 1, at("2026-05-05", 16, 5), 100000, held{cusip, 5_000_000, c.price})
+		if c.value != 0 {
+			v.Positions[0].MarketValue = new(c.value)
+		}
+		in = pricedInput(nil, map[string]history.ValInstrument{cusip: {ID: cusip, Kind: "cusip", Symbol: cusip}}, nil, v)
 		s = valued(t, in, "2026-05-04", "2026-05-06", now, nil)
+		day := dayOf(t, s, "2026-05-05")
+		if c.code == "" {
+			sameDays(t, c.what, s, map[string]string{
+				"2026-05-04": "missing back S1 unpriced",
+				"2026-05-05": "exact at S1",
+				"2026-05-06": "missing forward S1 unpriced",
+			})
+			if h := day.Holdings[0]; !sameCents(day.Cents, new(int64(100000))) || !sameCents(h.Cents, new(int64(0))) || !sameCents(h.SchwabCents, h.Cents) ||
+				!reflect.DeepEqual(h.Price, &Price{Source: "mark", Session: "2026-05-05", PerUnit: 0, From: "S1"}) {
+				t.Errorf("%s: 2026-05-05 is worth %s, its holding %+v; want 1,000.00, its cash, the holding worth 0 as Schwab's value is, at its mark", c.what, worth(day.Cents), h)
+			}
+			continue
+		}
 		sameDays(t, c.what, s, map[string]string{
 			"2026-05-04": "missing back S1 unpriced",
 			"2026-05-05": "missing at S1 " + c.code,
 			"2026-05-06": "missing forward S1 unpriced",
 		})
 		if r := reasonOf(t, s, "2026-05-05", c.code); !sameReason(r, Reason{Code: c.code, IDs: []string{cusip}, Refs: []string{"S1"}, Text: c.text}) ||
-			!sameCents(dayOf(t, s, "2026-05-05").KnownCents, new(int64(100000))) {
-			t.Errorf("%s: 2026-05-05 is %+v, want missing %s with its cash known", c.what, dayOf(t, s, "2026-05-05"), c.code)
+			!sameCents(day.KnownCents, new(int64(100000))) {
+			t.Errorf("%s: 2026-05-05 is %+v, want missing %s with its cash known", c.what, day, c.code)
 		}
 	}
 
@@ -454,8 +480,11 @@ func TestCloses(t *testing.T) {
 // price a unit, and half the face, after a sale posted after the fetch,
 // half of that value; it is unpriced on the days that no anchor stands for.
 // Two lots of it whose market values are off the cent grid are worth what
-// the anchor's cash takes them at, each rounded to the cent, so that the
-// anchor's day is worth its liquidation value.
+// the anchor's cash takes them at, each rounded to the cent, as Schwab's
+// value of the holding takes them. The anchor's day is then worth its
+// liquidation value when its cash is that value less its positions' market
+// values, and its cashBalance and the lots, which may be a cent a position
+// off that value, when its cash is its cashBalance (D14).
 func TestBondByMark(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	const bond = "91282CJN6"
@@ -481,16 +510,40 @@ func TestBondByMark(t *testing.T) {
 
 	// S3 holds two lots of the bond, each valued at 100.006, off the cent
 	// grid: 100.01 each to its cash and to Schwab's figures, 200.02 in all,
-	// though the sum of the two, 200.012, rounds to 200.01.
-	v := snapshotOf(t, "S3", 1, at("2026-05-08", 16, 5), 100000, held{bond, 100_000_000, 1.0001}, held{bond, 100_000_000, 1.0001})
-	for i := range v.Positions {
-		v.Positions[i].MarketValue = new(100.006)
-	}
-	in = pricedInput(nil, map[string]history.ValInstrument{bond: {ID: bond, Kind: "bond", Symbol: bond, AssetType: "FIXED_INCOME"}}, nil, v)
-	day := dayOf(t, valued(t, in, "2026-05-08", "2026-05-08", at("2026-05-09", 12, 0), nil), "2026-05-08")
-	if h := day.Holdings[0]; day.Mark != Exact || *day.Cents != *v.LiquidationCents || *h.Cents != 20002 || *h.SchwabCents != *h.Cents {
-		t.Errorf("two lots off the cent grid: 2026-05-08 is %s, worth %s, the bond %s, as Schwab values it %s; want exact, worth S3's liquidation value, %s, the bond 200.02 as Schwab values it",
-			day.Mark, worth(day.Cents), worth(h.Cents), worth(h.SchwabCents), formatCents(*v.LiquidationCents))
+	// though the sum of the two, 200.012, rounds to 200.01. Its cash is its
+	// cashBalance, 1,000.00, when Schwab sent one, within a cent a lot of its
+	// liquidation value less the lots, and else that.
+	for _, c := range []struct {
+		what        string
+		liquidation int64  // S3's liquidation value
+		balance     *int64 // its cashBalance
+		cash        int64
+		from        string // where its cash comes from
+		day         int64  // what its day is worth
+	}{
+		{what: "its cashBalance, its liquidation value less the lots", liquidation: 120002, balance: new(int64(100000)), cash: 100000, from: cashFromBalance, day: 120002},
+		{what: "its cashBalance, a cent off", liquidation: 120001, balance: new(int64(100000)), cash: 100000, from: cashFromBalance, day: 120002},
+		{what: "no cashBalance", liquidation: 120001, cash: 99999, from: cashFromLiquidation, day: 120001},
+	} {
+		v := snapshotOf(t, "S3", 1, at("2026-05-08", 16, 5), 100000, held{bond, 100_000_000, 1.0001}, held{bond, 100_000_000, 1.0001})
+		for i := range v.Positions {
+			v.Positions[i].MarketValue = new(100.006)
+		}
+		v.LiquidationCents, v.CashBalanceCents = new(c.liquidation), c.balance
+		v.Figures["liquidationValue"], v.Figures["cashBalance"] = v.LiquidationCents, v.CashBalanceCents
+		if c.balance == nil {
+			delete(v.Figures, "cashBalance")
+		}
+		in = pricedInput(nil, map[string]history.ValInstrument{bond: {ID: bond, Kind: "bond", Symbol: bond, AssetType: "FIXED_INCOME"}}, nil, v)
+		s := valued(t, in, "2026-05-08", "2026-05-08", at("2026-05-09", 12, 0), nil)
+		day, x := dayOf(t, s, "2026-05-08"), s.Accounts[0].Anchors[0]
+		if h := day.Holdings[0]; x.CashCents != c.cash || x.CashFrom != c.from || day.Mark != Exact || !sameCents(day.Cents, new(c.day)) ||
+			*h.Cents != 20002 || *h.SchwabCents != *h.Cents {
+			t.Errorf("two lots off the cent grid, %s: S3's cash is %s from %s, and 2026-05-08 is %s, worth %s, the bond %s, as Schwab values it %s; "+
+				"want cash %s from %s, and exact, worth %s, the bond 200.02 as Schwab values it",
+				c.what, formatCents(x.CashCents), x.CashFrom, day.Mark, worth(day.Cents), worth(h.Cents), worth(h.SchwabCents),
+				formatCents(c.cash), c.from, formatCents(c.day))
+		}
 	}
 }
 
@@ -757,32 +810,48 @@ func TestHoldingValues(t *testing.T) {
 // value, their sum and its cash, does not, is missing, unpriced, with no
 // value, never a sum that wraps; and a day that also holds an instrument
 // that is unpriced shows no such sum as the part of its value that is
-// known.
+// known. A day whose value fits is valued, though the sum of its cash and
+// its first holdings, in the order of their ids, does not fit: 1,000.00 of
+// cash, two holdings of 6e18 cents and a short one of -6e18 are worth 6e18
+// cents and 1,000.00.
 func TestDayValueFits(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	instruments, prices := map[string]history.ValInstrument{}, map[string]*history.ValPrices{}
-	for _, id := range []string{"AAA", "BBB", "CCC"} {
+	for _, id := range []string{"AAA", "BBB", "CCC", "DDD"} {
 		instruments[id] = history.ValInstrument{ID: id, Kind: "stock", Symbol: id}
-		if id != "CCC" {
+		if id != "DDD" {
 			prices[id] = readOf(t, "P1", "2026-04-27", "2026-05-08", at("2026-05-09", 7, 0), map[nytime.Date]float64{"2026-05-06": 10_000})
 		}
 	}
-	// Each row moves 6e12 shares, worth 6e18 cents at 10,000 a share.
-	move := func(ref, id string) history.ValRow {
-		return apiRow(ref, "2026-05-06", at("2026-05-06", 10, 0), 0, history.ValMove{Instrument: id, Micros: new(int64(6_000_000_000_000_000_000))})
+	// Each row moves 6e12 shares, worth 6e18 cents at 10,000 a share, in or
+	// out as sign says.
+	move := func(ref, id string, sign int64) history.ValRow {
+		return apiRow(ref, "2026-05-06", at("2026-05-06", 10, 0), 0, history.ValMove{Instrument: id, Micros: new(sign * 6_000_000_000_000_000_000)})
 	}
 	unfit := Reason{Code: "unpriced", Text: "the value of the day, its cash and the values of its holdings, does not fit"}
 	for _, c := range []struct {
-		what string
-		rows []history.ValRow
-		want string
+		what  string
+		rows  []history.ValRow
+		want  string
+		cents *int64 // the day's value
 	}{
-		{what: "two holdings", rows: []history.ValRow{move("T1", "AAA"), move("T2", "BBB")}, want: "missing forward S1 unpriced"},
-		{what: "two holdings and one unpriced", rows: []history.ValRow{move("T1", "AAA"), move("T2", "BBB"), move("T3", "CCC")}, want: "missing forward S1 no_price_read unpriced"},
+		{what: "two holdings", rows: []history.ValRow{move("T1", "AAA", 1), move("T2", "BBB", 1)}, want: "missing forward S1 unpriced"},
+		{
+			what: "two holdings and one unpriced", rows: []history.ValRow{move("T1", "AAA", 1), move("T2", "BBB", 1), move("T3", "DDD", 1)},
+			want: "missing forward S1 no_price_read unpriced",
+		},
+		{
+			what: "two holdings and a short one", rows: []history.ValRow{move("T1", "AAA", 1), move("T2", "BBB", 1), move("T3", "CCC", -1)},
+			want: "rebuilt forward S1 one_sided", cents: new(int64(6_000_000_000_000_100_000)),
+		},
 	} {
 		in := pricedInput(c.rows, instruments, prices, snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 100000))
 		day := dayOf(t, valued(t, in, "2026-05-06", "2026-05-06", at("2026-05-07", 12, 0), nil), "2026-05-06")
-		if summary(day) != c.want || day.Cents != nil || day.KnownCents != nil || !sameReason(day.Reasons[len(day.Reasons)-1], unfit) {
+		if c.cents != nil {
+			if summary(day) != c.want || !sameCents(day.Cents, c.cents) {
+				t.Errorf("%s: 2026-05-06 is %s, worth %s, its reasons %+v; want %s, worth %s", c.what, summary(day), worth(day.Cents), day.Reasons, c.want, worth(c.cents))
+			}
+		} else if summary(day) != c.want || day.Cents != nil || day.KnownCents != nil || !sameReason(day.Reasons[len(day.Reasons)-1], unfit) {
 			t.Errorf("%s: 2026-05-06 is %s, worth %s, %s known, its reasons %+v; want %s, with no value known",
 				c.what, summary(day), worth(day.Cents), worth(day.KnownCents), day.Reasons, c.want)
 		}

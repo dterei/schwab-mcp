@@ -117,10 +117,11 @@ func (p *prices) observe(account int64, id string, c calendarDay) observation {
 //     account's start (empty_before_history); and the notes on its prices.
 //     Its value is its cash and each holding's value, rounded once.
 //   - Any other day is missing, with every reason that leaves a holding
-//     unpriced, and unpriced when the sum of its cash and its holdings'
-//     values does not fit in cents; its cash and its holdings as the path
-//     gives them, and the part of its value that is known, when that
-//     fits: its cash and each holding priced, shown but never a value.
+//     unpriced, and unpriced when its cash and the values of its priced
+//     holdings, summed exactly, do not fit in cents; its cash and its
+//     holdings as the path gives them, and the part of its value that is
+//     known, when that fits: its cash and each holding priced, shown but
+//     never a value.
 //
 // A holding is valued at its observation's price, exactly, times its
 // quantity and Basis, B of D21, rounded once (D35): B is 1 until the basis
@@ -135,7 +136,7 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 		return d
 	}
 	d.Anchor, d.Path, d.CashCents = p.from.Snapshot, p.path, new(p.held.cash)
-	value, fits := p.held.cash, true
+	known := []int64{p.held.cash}
 	var reasons, notes []Reason
 	for _, id := range slices.Sorted(maps.Keys(p.held.micros)) {
 		h := Holding{ID: id, Micros: p.held.micros[id], Basis: Ratio{1, 1}}
@@ -149,9 +150,7 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 		if o.price != nil {
 			if cents, ok := o.cents(h.Micros, h.Basis); ok {
 				h.Price, h.Cents = o.price, new(cents)
-				if fits {
-					value, fits = addCents(value, cents)
-				}
+				known = append(known, cents)
 				notes = append(notes, o.notes...)
 			} else {
 				reasons = append(reasons, Reason{Code: "unpriced", IDs: []string{id}, Text: fmt.Sprintf("the value of %s %s does not fit", formatMicros(h.Micros), id)})
@@ -163,6 +162,7 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 			d.Holdings = append(d.Holdings, h)
 		}
 	}
+	value, fits := sumCents(known)
 	if !fits {
 		reasons = append(reasons, Reason{Code: "unpriced", Text: "the value of the day, its cash and the values of its holdings, does not fit"})
 	}

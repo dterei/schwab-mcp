@@ -134,7 +134,8 @@ type Price struct {
 	Session nytime.Date
 	// PerUnit is the price of a share; of a contract, its multiplier in
 	// it, for a mark; 1 for a unit. A mark's is the nearest float to its
-	// market value over its quantity, which values the holding exactly.
+	// market value, each position's rounded to the cent, over its
+	// quantity, which values the holding exactly.
 	PerUnit float64
 	// From is where it comes from: a read of prices, P and its number, or
 	// a snapshot, S and its number: the anchor of a mark, or, of a unit,

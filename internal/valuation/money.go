@@ -3,6 +3,7 @@ package valuation
 import (
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 )
 
@@ -59,11 +60,15 @@ func valueCents(micros int64, price *big.Rat, basis Ratio) (int64, bool) {
 	return roundCents(v)
 }
 
-// addCents returns a plus b, in cents, and whether the sum fits in an
-// int64.
-func addCents(a, b int64) (int64, bool) {
-	s := a + b
-	return s, (a >= 0) != (b >= 0) || (s >= 0) == (a >= 0)
+// sumCents returns the sum of amounts, in cents, and whether it fits in an
+// int64. It is taken exactly, so that it fits when the whole sum does,
+// though the sum of some of the amounts may not.
+func sumCents(amounts []int64) (int64, bool) {
+	sum := new(big.Int)
+	for _, c := range amounts {
+		sum.Add(sum, big.NewInt(c))
+	}
+	return sum.Int64(), sum.IsInt64()
 }
 
 // formatCents writes an amount in cents as dollars with two places.
@@ -73,6 +78,16 @@ func formatCents(c int64) string {
 		sign, c = "-", -c
 	}
 	return fmt.Sprintf("%s%d.%02d", sign, c/100, c%100)
+}
+
+// formatDollars writes v, dollars as Schwab sent them, with two places, or
+// with every place it needs when it has more.
+func formatDollars(v float64) string {
+	whole, places, _ := strings.Cut(strconv.FormatFloat(v, 'f', -1, 64), ".")
+	if len(places) < 2 {
+		places += strings.Repeat("0", 2-len(places))
+	}
+	return whole + "." + places
 }
 
 // formatMicros writes a quantity in millionths as units, with the places

@@ -51,15 +51,15 @@
 // may yet change it (close_provisional), and never another session's; a
 // money market fund's unit, 1, when its anchors value it at its quantity
 // and its trades are at 1.00; or, on a day that an anchor stands for, the
-// anchor's market value of it over its quantity, its mark, which prices an
-// option, a bond, a security known by its CUSIP alone, a fund whose closes
-// nothing has verified, and a stock on a session that its read served no
-// candle of, as of a halt. A mark of 0 is no price, a future is never
-// priced, and no trade's price is ever used. Until the basis of a price
-// across a split is worked out, a stock's days before a split or a share
-// event that moved it, or a spin-off from it, are not priced, nor are any
-// of its days while its read of prices may not yet hold a split or a share
-// event that moved it.
+// anchor's market value of it, to the cent, over its quantity, its mark,
+// which prices an option, a bond, a security known by its CUSIP alone, a
+// fund whose closes nothing has verified, and a stock on a session that
+// its read served no candle of, as of a halt. A market value of 0, as
+// Schwab sent it, is no price, a future is never priced, and no trade's
+// price is ever used. Until the basis of a price across a split is worked
+// out, a stock's days before a split or a share event that moved it, or a
+// spin-off from it, are not priced, nor are any of its days while its read
+// of prices may not yet hold a split or a share event that moved it.
 //
 // So far Compute gives each account's days, their paths, prices and marks,
 // and the stretches; the total and the issues are still to come.

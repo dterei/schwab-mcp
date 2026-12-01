@@ -70,9 +70,10 @@ const everyDay nytime.Date = "9999-12-31"
 //     anchor's cash takes it, over their quantity, long less short,
 //     exactly: a contract's, its multiplier in it, as Schwab's market value
 //     holds it, and a bond's such that its quantity as the anchor held it is
-//     worth Schwab's value, so that the anchor's cash and holdings are worth
-//     its liquidation value. A mark of 0 is no price (zero_mark). The other
-//     days of such an instrument are unpriced.
+//     worth Schwab's value, to the cent. Market values that sum to 0 as
+//     Schwab sent them are no price (zero_mark); ones that do not but are
+//     0 to the cent price the holding at 0. The other days of such an
+//     instrument are unpriced.
 //   - A future, or an option on one, is never priced (future): what it is
 //     worth to the account is its open profit or loss, which no figure of
 //     the store gives.
@@ -134,12 +135,18 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 // that stands for the day c, gives (D25): the market values of its
 // positions of id, each rounded to the cent as x's cash and Schwab's value
 // of the holding take it, over their quantity, long less short, per unit,
-// exactly, so that the quantity x held is worth that value, and x's cash
-// and holdings its liquidation value; zero_mark when that value is 0, and
-// unpriced when its sign is not the quantity's. It gives none when x holds
-// no position of id, or its positions of it net to 0.
+// exactly, so that the quantity x held is worth that value. x's cash and
+// its holdings, each at its mark, are then worth its liquidation value
+// when its cash is that value less its positions' market values, and that
+// within a cent a position when its cash is its cashBalance (D14).
+//
+// The market values as Schwab sent them, summed exactly, say whether the
+// mark is a price: a sum of 0 is not (zero_mark), as Schwab values at 0
+// what it has no price of, nor is one whose sign is not the quantity's
+// (unpriced); any other is, though its value to the cent be 0. It gives
+// none when x holds no position of id, or its positions of it net to 0.
 func markOf(x *anchor, id string, c calendarDay) (observation, bool) {
-	value := new(big.Rat)
+	sent, value := new(big.Rat), new(big.Rat)
 	var micros int64
 	for _, v := range x.snap.Positions {
 		if v.Instrument != id {
@@ -148,17 +155,19 @@ func markOf(x *anchor, id string, c calendarDay) (observation, bool) {
 		// An admitted anchor's positions have their quantities and a market
 		// value that is a number that fits in cents.
 		cents, _ := dollarCents(*v.MarketValue)
+		sent.Add(sent, new(big.Rat).SetFloat64(*v.MarketValue))
 		value.Add(value, big.NewRat(cents, 100))
 		micros += *v.LongMicros - *v.ShortMicros
 	}
 	if micros == 0 {
 		return observation{}, false
 	}
-	if value.Sign()*cmp.Compare(micros, 0) <= 0 {
+	if sent.Sign()*cmp.Compare(micros, 0) <= 0 {
 		code, text := "zero_mark", fmt.Sprintf("%s values its %s of %s at 0, which is no price", x.Snapshot, formatMicros(micros), id)
-		if value.Sign() != 0 {
+		if sent.Sign() != 0 {
+			dollars, _ := sent.Float64()
 			code, text = "unpriced", fmt.Sprintf("%s values its %s of %s at %s, whose sign is not the quantity's, which is no price",
-				x.Snapshot, formatMicros(micros), id, value.FloatString(2))
+				x.Snapshot, formatMicros(micros), id, formatDollars(dollars))
 		}
 		return observation{reasons: []Reason{{Code: code, IDs: []string{id}, Refs: []string{x.Snapshot}, Text: text}}}, true
 	}
