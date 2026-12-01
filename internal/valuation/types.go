@@ -56,7 +56,7 @@ type Series struct {
 	Stretches []Stretch
 	// Issues are the reasons of the accounts' missing days grouped by
 	// cause, each with its runs of days and what fixes it, by account and
-	// then by the days that fixing it alone would recover, most first.
+	// then by the days that give that cause alone, most first.
 	Issues []Issue
 }
 
@@ -101,8 +101,13 @@ type Day struct {
 	// Reasons say why the day is missing, at least one; Notes say what an
 	// exact or rebuilt day rests on, and never change its mark.
 	Reasons, Notes []Reason
-	// Schwab holds Schwab's own figures, on an account's day that an
-	// anchor stands for; nil on any other.
+	// Schwab holds Schwab's own figures, on an account's day that is an
+	// anchor's own, one whose last session is the market date of an
+	// admitted anchor fetched outside a session: of the anchor that stands
+	// for it, or, when none does, of the first such by fetch, which a
+	// crossable stretch from it that does not agree, a row of unknown
+	// amount, quantity or day, or a day that no carrier covers keeps from
+	// standing for it. Nil on any other day.
 	Schwab *Schwab
 	// Covered says that the day's flows are known: a carrier covers it.
 	Covered bool
@@ -126,8 +131,9 @@ type Holding struct {
 	// nil then too.
 	Price *Price
 	Cents *int64
-	// SchwabCents is the market value of the anchor's position of it, on
-	// a day an anchor stands for.
+	// SchwabCents is, on an anchor's own day, the market value of that
+	// anchor's positions of it, when it holds any: Schwab's figure of the
+	// holding, beside Day.Schwab.
 	SchwabCents *int64
 }
 
@@ -156,11 +162,13 @@ type Price struct {
 	From string
 }
 
-// Schwab is Schwab's own figure of a day that an anchor stands for, beside
-// the day's value, and what the difference between them is made of (§8.3
-// of the design): the closes against Schwab's marks, PriceCents, and what
-// the rows posted between the anchor's fetch and the end of the day moved,
-// WindowCents, which sum to it exactly.
+// Schwab is Schwab's own figure of an anchor's own day, beside the day's
+// value: the anchor's liquidation value, and, on an exact day, which the
+// anchor stands for, the difference between them and what it is made of
+// (§8.3 of the design): the closes against Schwab's marks, PriceCents, an
+// instrument's part of it at a time, and what the rows that the posting
+// rule moves to the day moved, WindowCents, each row named, which sum to
+// it exactly.
 type Schwab struct {
 	// Snapshot is the anchor, S and its number, and FetchedAt when it was
 	// fetched.
@@ -169,31 +177,66 @@ type Schwab struct {
 	// LiquidationCents is its liquidation value at FetchedAt, at the
 	// prices of then, an evening's for a snapshot taken after the close.
 	LiquidationCents *int64
-	// DiffCents is the day's value less LiquidationCents, nil when the day
-	// is missing, or when it or one of its parts does not fit in cents,
-	// and then PriceCents and WindowCents are 0. Of it:
+	// DiffCents is the day's value less LiquidationCents; nil when the day
+	// is not exact, as when it is missing or the anchor does not stand for
+	// it, or when it or one of its parts does not fit in cents, and then its
+	// parts are 0 and none. Of it:
 	//
 	//   - PriceCents is the closes against Schwab's marks: what the anchor
 	//     held, each instrument at the day's price as the day's holding of
 	//     it is priced, rounded once, less Schwab's market value of it, to
-	//     the cent; and, when the anchor's cash is its cashBalance, by how
-	//     much that cash is above its liquidation value less its positions'
-	//     market values, within a cent a position (D14). A holding priced
-	//     by its mark adds 0 to it, and so does an instrument that the
-	//     anchor held and the day does not, when no observation of the day
-	//     prices it: it is taken at its mark.
-	//   - WindowCents is what the rows that the posting rule moves between
-	//     the anchor's fetch and the end of the day changed: the day's
+	//     the cent, each instrument's part in Prices; and, when the anchor's
+	//     cash is its cashBalance, by how much that cash is above its
+	//     liquidation value less its positions' market values, within a cent
+	//     a position (D14), CashCents. A holding priced by its mark adds 0
+	//     to it, and so does an instrument that the anchor held and the day
+	//     does not, when no observation of the day prices it: it is taken at
+	//     its mark.
+	//   - WindowCents is what the rows of WindowRefs changed: the day's
 	//     holdings at its prices less the anchor's at the same prices, and
 	//     the day's cash less the anchor's.
 	DiffCents   *int64
 	PriceCents  int64
 	WindowCents int64
+	// Prices are the parts of PriceCents of the instruments that the
+	// anchor's positions name, one for each, by id, and CashCents its part
+	// of the anchor's cash: its cash less its liquidation value less its
+	// positions' market values, 0 when its cash is that. They sum to
+	// PriceCents.
+	Prices    []SchwabPrice
+	CashCents int64
+	// WindowRefs are the refs of the rows that WindowCents is of, the
+	// counted rows that the posting rule moves to the day from the anchor,
+	// in order: those posted after its fetch and booked on or before the
+	// day, which the day holds and the anchor does not, as interest posted
+	// that evening; and those posted at or before its fetch and booked after
+	// the day, which the anchor holds and the day does not, as a dividend
+	// posted on Monday morning before a fetch that stands for Friday.
+	WindowRefs []string
 	// NextInitialCents is the initial liquidation value of the account's
 	// next snapshot, when it was fetched before the next session opened,
 	// which probe Q3 would compare with the day's value; nil when there is
 	// none, or Schwab sent none.
 	NextInitialCents *int64
+}
+
+// A SchwabPrice is an instrument's part of Schwab.PriceCents: what the
+// anchor held of it at the day's price, Cents, less Schwab's market value
+// of it, SchwabCents.
+type SchwabPrice struct {
+	// ID is the instrument's id, and Micros what the anchor held of it, its
+	// positions' long less short.
+	ID     string
+	Micros int64
+	// Price is the day's observation of it, at which the day's holding of
+	// it is priced; nil when none prices it, as of a stock that the rows
+	// posted after the fetch sold and that no close prices, or the anchor's
+	// quantity at it does not fit in cents, and it is then taken at its
+	// market value; or when its positions net to 0, which are worth 0.
+	Price *Price
+	// Cents is what the anchor held of it at Price, rounded once, and
+	// SchwabCents its positions' market values, each to the cent.
+	Cents, SchwabCents int64
 }
 
 // An Anchor is a snapshot of an account, and whether its holdings and
@@ -313,25 +356,41 @@ type Reason struct {
 }
 
 // An Issue is one cause of missing days of an account, with the days it
-// makes missing and what fixes it: a reason that those days give, as a
-// Reason's Code, IDs, Refs and Text say it, which name its cause, so that
-// two reasons of one code that name different days that no carrier covers,
-// or different sessions without a candle, are two issues.
+// makes missing and what fixes it. The cause is a reason's code and what
+// its fix acts on (§8.2 step 12 of the design): of an instrument's price
+// (zero_mark, no_candle, no_price_read, unpriced, fund_unverified, future,
+// basis_unhandled), the instrument, whichever anchors, reads or sessions
+// its days' reasons name, so that Schwab's marks of 0 of one instrument at
+// each anchor are one issue, as are the sessions of a halt; of a run of
+// days that no carrier covers (not_whole, before_history), the run that
+// the reason's text names, so that two runs are two issues; and of any
+// other, the reason's IDs and Refs, such as the row of unknown_row or the
+// anchors of disagrees.
 type Issue struct {
 	AccountID int64
 	Code      string
+	// IDs are the instruments of its cause, and Refs the rows, snapshots
+	// and reads that its days' reasons name, each once, in order of day.
 	IDs, Refs []string
 	// Runs are the runs of days it makes missing, first and last day of
 	// each, in order, apart and not adjacent, a weekend's days among them;
 	// and Days how many days they hold.
 	Runs [][2]nytime.Date
 	Days int
-	// Recovers counts the days whose only reason is this issue's, which
-	// fixing it alone would recover, as far as the series knows: a day
-	// missing for two reasons may need either fixed, or both.
+	// Recovers counts the days whose only reason found is this issue's
+	// cause. It is not what fixing it would recover. A day that no path
+	// reaches is never priced, so that fixing what keeps a path from it,
+	// such as not_whole, unknown_row, before_history, disagrees or
+	// no_anchor, may bring other reasons of the day to light; and a day
+	// missing for two causes counts for neither, though fixing one may
+	// recover it, as of two breaks of its two paths, or fixing both may be
+	// needed.
 	Recovers int
-	// Text says what it is; Fix is the command that fixes it, or "none:"
-	// and why, or "none yet:" and the open question that would (§9 of the
-	// design).
+	// Text says what it is: the text of its days' reasons when they say
+	// one; else, of marks of 0 or sessions without a candle, its cause, of
+	// the anchors or the read of Refs, and of any other, as of an
+	// instrument unpriced for two reasons, their texts in a list. Fix is
+	// the command that fixes it, or "none:" and why, or "none yet:" and the
+	// open question that would (§9 of the design).
 	Text, Fix string
 }

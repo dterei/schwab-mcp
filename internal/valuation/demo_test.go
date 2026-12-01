@@ -44,12 +44,18 @@ import (
 //     uncounted row of these accounts, and its flows are all of days
 //     before 2025-04-08.
 //
-// Not from the demo store, which holds no read of prices: one read of each
-// of AAPL (P1), META (P2) and VTI (P3), asked for 2026-10-01 to
-// 2026-11-10 and answered at 07:00 New York on 2026-11-11, as schwabtx
-// prices would store them from the fake once commit 10 sets its bars
-// around the demo's marks (R10): META around 603.40, VTI around 312.41 and
-// AAPL around 227.51.
+// Not from the demo store, which holds no read of prices: the reads of
+// AAPL, META and VTI that schwabtx prices would store in it, run at 07:00
+// New York on 2026-11-11. The run asks, in order, for the thirteen tickers
+// that Store.PriceWants gives of the demo store, AAPL, ACQD, BND, META,
+// MSFT, NEWCO, OLDCO, QQQ, SPIN, SWVXX, VBR, VTI and XYZ, each from
+// 2021-12-24, and records one read of each, answered or not, P1 to P13: so
+// AAPL's is P1, META's P4 and VTI's P12, each asked for 2021-12-24 to
+// 2026-11-11, the day it was asked, and answered then. Of their candles,
+// only those of the days valued here are given, and their closes are
+// written for this test, around the demo's marks, as commit 10 will set
+// the fake's bars (R10): META around 603.40, VTI around 312.41 and AAPL
+// around 227.51.
 func demoInput(t *testing.T) *history.ValuationInput {
 	t.Helper()
 	utc := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute).UTC() }
@@ -173,15 +179,15 @@ func demoInput(t *testing.T) *history.ValuationInput {
 	slices.SortStableFunc(in.Snapshots, func(a, b history.ValSnapshot) int { return cmp.Compare(a.AccountID, b.AccountID) })
 	answered := nyAt(t, "2026-11-11", 7, 0)
 	in.Prices = map[string]*history.ValPrices{
-		"AAPL": readOf(t, "P1", "2026-10-01", "2026-11-10", answered, map[nytime.Date]float64{
+		"AAPL": readOf(t, "P1", "2021-12-24", "2026-11-11", answered, map[nytime.Date]float64{
 			"2026-11-02": 226.40, "2026-11-03": 225.10, "2026-11-04": 227.00, "2026-11-05": 226.80, "2026-11-06": 228.00, "2026-11-09": 229.10,
 			"2026-11-10": 227.51,
 		}),
-		"META": readOf(t, "P2", "2026-10-01", "2026-11-10", answered, map[nytime.Date]float64{
+		"META": readOf(t, "P4", "2021-12-24", "2026-11-11", answered, map[nytime.Date]float64{
 			"2026-11-02": 598.00, "2026-11-03": 601.25, "2026-11-04": 599.90, "2026-11-05": 602.10, "2026-11-06": 600.00, "2026-11-09": 610.25,
 			"2026-11-10": 605.50,
 		}),
-		"VTI": readOf(t, "P3", "2026-10-01", "2026-11-10", answered, map[nytime.Date]float64{
+		"VTI": readOf(t, "P12", "2021-12-24", "2026-11-11", answered, map[nytime.Date]float64{
 			"2026-11-02": 310.20, "2026-11-03": 311.05, "2026-11-04": 309.80, "2026-11-05": 311.60, "2026-11-06": 312.00, "2026-11-09": 314.00,
 			"2026-11-10": 313.00,
 		}),
@@ -196,11 +202,12 @@ func demoInput(t *testing.T) *history.ValuationInput {
 //     liquidation value, nor the figures to check its positions with.
 //   - ...135 is missing on every day. Its anchors' days, 2026-11-06 to
 //     2026-11-08 at S1 and 2026-11-10 at S7, are zero_mark, since Schwab
-//     values 00507V109 at 0 (U5); each shows its known part, its cash,
-//     AAPL and VTI at their closes and SWVXX, a money market fund, at 1,
-//     and Schwab's figure without a difference. The other days are
-//     not_whole: nothing covers 2025-06-02 on, 2026-11-06 among them, so
-//     no path leaves S1, S4 or S7.
+//     values 00507V109 at 0 (U5): one issue of both anchors, since what
+//     would settle it is a decision of the instrument. Each shows its
+//     known part, its cash, AAPL and VTI at their closes and SWVXX, a
+//     money market fund, at 1, and Schwab's figure without a difference.
+//     The other days are not_whole: nothing covers 2025-06-02 on,
+//     2026-11-06 among them, so no path leaves S1, S4 or S7.
 //   - ...398 is exact from 2026-11-06 to 2026-11-08 at S2, confirmed by
 //     S2 to S5, which agree, S5 fetched after Friday ended, and by S5 to
 //     S8 for the weekend; and on 2026-11-10 at S8, unconfirmed, since
@@ -210,7 +217,10 @@ func demoInput(t *testing.T) *history.ValuationInput {
 //     Schwab's figure is META's close against 603.40.
 //   - The total is missing on every day, naming the accounts that are.
 //   - The issues are one for each cause, by account, then by the days that
-//     fixing it alone recovers.
+//     give that cause alone. That is not what fixing it would recover: a
+//     day that no path reaches is never priced, so that a fix of not_whole
+//     may bring other reasons of its days to light, as the put and
+//     00507V109 would here, which only their anchors' marks price.
 //
 // None of it waits for commits 7 and 8. No split or share event of what
 // the anchors hold is on or after 2022-04-29, VTI's Stock Split in ...783,
@@ -307,14 +317,14 @@ func TestDemoGolden(t *testing.T) {
 	}
 	for id, want := range map[int64]map[string]string{
 		1: {
-			"META":               "1 close 600.00 P2 600.00 Schwab's 603.40",
+			"META":               "1 close 600.00 P4 600.00 Schwab's 603.40",
 			"XYZ260619P00045000": "-2 mark 155.00 S2 -310.00 Schwab's -310.00",
 		},
 		2: {
 			"00507V109": "10 unpriced nothing Schwab's 0.00",
 			"AAPL":      "2.1788 close 228.00 P1 496.77 Schwab's 495.70",
 			"SWVXX":     "1220.89 unit 1.00 S1 1220.89 Schwab's 1220.89",
-			"VTI":       "12 close 312.00 P3 3744.00 Schwab's 3748.92",
+			"VTI":       "12 close 312.00 P12 3744.00 Schwab's 3748.92",
 		},
 	} {
 		if got := holdings(id); !reflect.DeepEqual(got, want) {
@@ -342,9 +352,9 @@ func TestDemoGolden(t *testing.T) {
 
 	run := func(from, to nytime.Date) [2]nytime.Date { return [2]nytime.Date{from, to} }
 	notWhole := "export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then " +
-		"schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, N the days back to the day before " +
-		"the first of them, then schwabtx import f.json"
-	zeroMark := "none yet: open question U5, whether a holding that Schwab values at 0 is worth 0"
+		"schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, " +
+		"N enough days back that the file holds a row of the account from before those days: such a file covers only the days strictly " +
+		"between its oldest row's day and its newest's"
 	want := []Issue{
 		{
 			AccountID: 1, Code: "not_whole", Runs: [][2]nytime.Date{run("2026-11-02", "2026-11-05"), run("2026-11-09", "2026-11-09")}, Days: 5, Recovers: 5,
@@ -355,12 +365,9 @@ func TestDemoGolden(t *testing.T) {
 			Text: "no carrier covers the days from 2025-06-02 on, so no path crosses it", Fix: notWhole,
 		},
 		{
-			AccountID: 2, Code: "zero_mark", IDs: []string{"00507V109"}, Refs: []string{"S1"}, Runs: [][2]nytime.Date{run("2026-11-06", "2026-11-08")},
-			Days: 3, Recovers: 3, Text: "S1 values its 10 of 00507V109 at 0, which is no price", Fix: zeroMark,
-		},
-		{
-			AccountID: 2, Code: "zero_mark", IDs: []string{"00507V109"}, Refs: []string{"S7"}, Runs: [][2]nytime.Date{run("2026-11-10", "2026-11-10")},
-			Days: 1, Recovers: 1, Text: "S7 values its 10 of 00507V109 at 0, which is no price", Fix: zeroMark,
+			AccountID: 2, Code: "zero_mark", IDs: []string{"00507V109"}, Refs: []string{"S1", "S7"},
+			Runs: [][2]nytime.Date{run("2026-11-06", "2026-11-08"), run("2026-11-10", "2026-11-10")}, Days: 4, Recovers: 4,
+			Text: "S1 and S7 value 00507V109 at 0, which is no price", Fix: "none yet: open question U5, whether a holding that Schwab values at 0 is worth 0",
 		},
 		{
 			AccountID: 3, Code: "no_anchor", Refs: []string{"S3", "S6", "S9"}, Runs: [][2]nytime.Date{run("2026-11-02", "2026-11-10")}, Days: 9, Recovers: 9,

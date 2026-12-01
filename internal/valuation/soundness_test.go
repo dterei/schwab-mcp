@@ -1040,12 +1040,14 @@ var perturbations = []perturbation{
 // accounts that are and no other (D31): a truth holds one to three
 // accounts, so that the totals sum several and are missing for one while
 // another has a value. Each missing day of an account lies in exactly one
-// run of one of its issues for each of its reasons, no issue holds a day
-// that does not give its reason, and each counts its days and the days
-// whose only reason it is, in order. Beside each day that an anchor stands
-// for, and no other, is Schwab's figure, whose parts, on an exact day, sum
-// to the day's value less the anchor's liquidation value. The same input,
-// valued twice, gives the same series.
+// run of one of its issues for the cause of each of its reasons, no issue
+// holds a day that does not give its cause, and each counts its days and
+// the days of its cause alone, in order. Beside each of an anchor's own
+// days, and no other, whether or not the anchor stands for it, is
+// Schwab's figure, whose parts, on an exact day, sum to the day's value
+// less the anchor's liquidation value, and the closes against Schwab's
+// marks to its instruments' parts and its cash's. The same input, valued
+// twice, gives the same series.
 //
 // What no stretch can see is not checked: a row missing before the first
 // anchor or after the last, which looks like holdings before the history,
@@ -1654,20 +1656,31 @@ func checkTruth(t *testing.T, tr *truth, o *outcome, what string) (n, later int)
 //     missing, for the one reason account_missing, which names by their
 //     refs the accounts that are missing, and no other;
 //   - each missing day of an account lies in exactly one run of one of its
-//     issues for each reason that it gives, and no issue holds a day that
-//     does not give its reason; each issue counts the days of its runs,
-//     which are in order, apart and not adjacent, and the days whose only
-//     reason it is, and has a fix; and the issues are in order of account,
-//     then of the days recovered and of the days, most first;
-//   - Schwab's figure stands beside each day that an anchor stands for,
-//     and no other, with the anchor's liquidation value, and, on an exact
-//     day, the day's value less it, which its parts sum to exactly (§8.3).
+//     issues for the cause of each reason that it gives (causeOf), and no
+//     issue holds a day that does not give its cause; each issue counts the
+//     days of its runs, which are in order, apart and not adjacent, and the
+//     days that give its cause alone, and has a fix; and the issues are in
+//     order of account, then of the days of their cause alone and of the
+//     days, most first;
+//   - Schwab's figure stands beside each of an anchor's own days, and no
+//     other: of the anchor that stands for it, at, or else of the first by
+//     fetch of the account's admitted anchors fetched outside a session
+//     whose market date is the day's last session, with the anchor's
+//     liquidation value; and, on an exact day, the day's value less it,
+//     which its parts sum to exactly (§8.3), the closes against Schwab's
+//     marks the sum of its instruments' parts and its cash's, and the
+//     window 0 when it names no row; and no difference, nor its parts, on
+//     any other day.
 func checkSeries(t *testing.T, o *outcome, what string) (summed, named, issues int) {
 	t.Helper()
 	if what != "" {
 		what += ": "
 	}
 	s := o.series
+	cal, err := calendar(s.From, s.To)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for j, d := range s.Total {
 		var missing []string
 		mark, sum, valued := Exact, int64(0), 0
@@ -1738,10 +1751,10 @@ func checkSeries(t *testing.T, o *outcome, what string) (summed, named, issues i
 				t.Errorf("%saccount %d's issue %s counts %d days, its runs %v hold %d; its fix is %q", what, as.AccountID, is.Code, is.Days, is.Runs, days, is.Fix)
 			}
 		}
-		// cause reports whether the issue at k is r's.
+		// cause reports whether the issue at k is of r's cause.
 		cause := func(k int, r Reason) bool {
 			is := mine[k]
-			return sameReason(r, Reason{Code: is.Code, IDs: is.IDs, Refs: is.Refs, Text: is.Text})
+			return causeOf(r) == causeOf(Reason{Code: is.Code, IDs: is.IDs, Refs: is.Refs, Text: is.Text})
 		}
 		recovers := make([]int, len(mine))
 		for _, d := range as.Days {
@@ -1757,15 +1770,16 @@ func checkSeries(t *testing.T, o *outcome, what string) (summed, named, issues i
 					reasons = append(reasons, r)
 				}
 				if n := len(slices.DeleteFunc(slices.Clone(on[d.Day]), func(k int) bool { return !cause(k, r) })); n != 1 {
-					t.Errorf("%saccount %d's %s, missing %s, is in %d runs of its issues of that reason", what, as.AccountID, d.Day, r.Code, n)
+					t.Errorf("%saccount %d's %s, missing %s, is in %d runs of its issues of that reason's cause", what, as.AccountID, d.Day, r.Code, n)
 				}
 			}
 			for _, k := range on[d.Day] {
 				if !slices.ContainsFunc(reasons, func(r Reason) bool { return cause(k, r) }) {
-					t.Errorf("%saccount %d's %s is in its issue %s, which is none of its reasons %v", what, as.AccountID, d.Day, mine[k].Code, codes(d.Reasons))
+					t.Errorf("%saccount %d's %s is in its issue %s, which is of none of its reasons %v", what, as.AccountID, d.Day, mine[k].Code, codes(d.Reasons))
 				}
 			}
-			if len(reasons) == 1 && len(on[d.Day]) == 1 {
+			// The day's causes are its issues, one for each.
+			if len(on[d.Day]) == 1 {
 				recovers[on[d.Day][0]]++
 			}
 		}
@@ -1774,27 +1788,43 @@ func checkSeries(t *testing.T, o *outcome, what string) (summed, named, issues i
 				t.Errorf("%saccount %d's issue %s recovers %d days, want %d", what, as.AccountID, is.Code, is.Recovers, recovers[k])
 			}
 		}
-		for _, d := range as.Days {
-			if (d.Path == pathAt) != (d.Schwab != nil) {
-				t.Errorf("%saccount %d's %s, %s from %s, has Schwab's figure %+v", what, as.AccountID, d.Day, d.Path, d.Anchor, d.Schwab)
+		for j, d := range as.Days {
+			// own is the anchor whose own day it is, "" for none.
+			own := ""
+			if d.Path == pathAt {
+				own = d.Anchor
+			} else if c := cal[j]; c.session != "" {
+				if k := slices.IndexFunc(as.Anchors, func(x Anchor) bool { return x.Admitted && !x.InSession && x.MarketDate == c.session }); k >= 0 {
+					own = as.Anchors[k].Snapshot
+				}
+			}
+			f := d.Schwab
+			if (own != "") != (f != nil) || f != nil && f.Snapshot != own {
+				t.Errorf("%saccount %d's %s, %s from %s, %q's own day, has Schwab's figure %+v", what, as.AccountID, d.Day, d.Path, d.Anchor, own, f)
 				continue
 			}
-			if d.Schwab == nil {
+			if f == nil {
 				continue
 			}
-			x, f := anchorOf(t, o.accounts[as.AccountID], d.Anchor), d.Schwab
-			if f.Snapshot != d.Anchor || !f.FetchedAt.Equal(x.FetchedAt) || !sameCents(f.LiquidationCents, x.snap.LiquidationCents) {
-				t.Errorf("%saccount %d's %s, at %s, has Schwab's figure %+v", what, as.AccountID, d.Day, d.Anchor, f)
+			x := anchorOf(t, o.accounts[as.AccountID], own)
+			if !f.FetchedAt.Equal(x.FetchedAt) || !sameCents(f.LiquidationCents, x.snap.LiquidationCents) {
+				t.Errorf("%saccount %d's %s, %s's own day, has Schwab's figure %+v", what, as.AccountID, d.Day, own, f)
+			}
+			parts := f.CashCents
+			for _, x := range f.Prices {
+				parts += x.Cents - x.SchwabCents
 			}
 			switch {
 			case d.Mark != Exact:
-				if f.DiffCents != nil || f.PriceCents != 0 || f.WindowCents != 0 {
-					t.Errorf("%saccount %d's %s, %s, differs from Schwab's figure by %s, of %d and %d", what, as.AccountID, d.Day, d.Mark,
-						worth(f.DiffCents), f.PriceCents, f.WindowCents)
+				if f.DiffCents != nil || f.PriceCents != 0 || f.WindowCents != 0 || f.Prices != nil || f.CashCents != 0 || f.WindowRefs != nil {
+					t.Errorf("%saccount %d's %s, %s, differs from Schwab's figure by %s, of %d and %d, of %v, %d and %v", what, as.AccountID, d.Day, d.Mark,
+						worth(f.DiffCents), f.PriceCents, f.WindowCents, f.Prices, f.CashCents, f.WindowRefs)
 				}
-			case f.DiffCents == nil || *f.DiffCents != *d.Cents-*f.LiquidationCents || *f.DiffCents != f.PriceCents+f.WindowCents:
-				t.Errorf("%saccount %d's %s, worth %s, differs from Schwab's %s by %s, of %s in prices and %s in the window", what, as.AccountID,
-					d.Day, formatCents(*d.Cents), worth(f.LiquidationCents), worth(f.DiffCents), formatCents(f.PriceCents), formatCents(f.WindowCents))
+			case f.DiffCents == nil || *f.DiffCents != *d.Cents-*f.LiquidationCents || *f.DiffCents != f.PriceCents+f.WindowCents ||
+				parts != f.PriceCents || len(f.WindowRefs) == 0 && f.WindowCents != 0:
+				t.Errorf("%saccount %d's %s, worth %s, differs from Schwab's %s by %s, of %s in prices, %v and %s of cash, and %s in the window %v",
+					what, as.AccountID, d.Day, formatCents(*d.Cents), worth(f.LiquidationCents), worth(f.DiffCents), formatCents(f.PriceCents),
+					f.Prices, formatCents(f.CashCents), formatCents(f.WindowCents), f.WindowRefs)
 			}
 		}
 	}

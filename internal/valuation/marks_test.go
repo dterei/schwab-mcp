@@ -1,7 +1,9 @@
 package valuation
 
 import (
+	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -94,25 +96,27 @@ func TestMarks(t *testing.T) {
 // Beside a day that an anchor stands for is Schwab's figure, the anchor's
 // liquidation value, and the day's value less it, made of two parts that
 // sum to it exactly (§8.3): the closes against Schwab's marks, PriceCents,
-// and the rows posted between the fetch and the end of the day, which the
-// posting rule moves to the day, WindowCents. S1, taken on Friday at
-// 16:05, values VTI at 250.40 against its close of 250.00, 4.00 over on 10
-// shares; AAPL at 200.10 against 200.50, 1.20 under on 3; and the put at
-// its mark, which prices it and adds 0. AAPL's 3 shares are sold at 17:30
-// that evening, booked on Friday, and interest of 1.23 is posted at 21:00:
-// the window takes AAPL out at its close, 601.50, and puts in the sale's
-// 599.35 and the interest, -0.92 in all. S1's cash is its cashBalance,
-// 10,000.01, a cent above its liquidation value less its positions' market
-// values, which the closes against Schwab's marks hold too (D14); with no
-// cashBalance its cash is 10,000.00 and they hold the holdings' terms
-// alone. An instrument that the anchor held and the day does not, and that
-// no observation of the day prices, as AAPL without a read, is taken at
-// its mark: it adds 0 to the closes against Schwab's marks, and the window
-// takes it out at Schwab's value. The weekend's days stand on S1 too, with
-// the same figures, and the initial liquidation value of S2, taken before
-// Monday's open. A day that an anchor stands for but that is missing, as
-// Tuesday's with a stock of no read, has Schwab's figure and no difference;
-// a day that no anchor stands for has none.
+// an instrument's part of it at a time, and the rows that the posting rule
+// moves to the day, posted between the fetch and the end of the day,
+// WindowCents, each named. S1, taken on Friday at 16:05, values VTI at
+// 250.40 against its close of 250.00, 4.00 over on 10 shares; AAPL at
+// 200.10 against 200.50, 1.20 under on 3; and the put at its mark, which
+// prices it and adds 0. AAPL's 3 shares are sold at 17:30 that evening,
+// T1, booked on Friday, and interest of 1.23 is posted at 21:00, T2: the
+// window, T1 and T2, takes AAPL out at its close, 601.50, and puts in the
+// sale's 599.35 and the interest, -0.92 in all. S1's cash is its
+// cashBalance, 10,000.01, a cent above its liquidation value less its
+// positions' market values, which the closes against Schwab's marks hold
+// too, as the cash's part (D14); with no cashBalance its cash is 10,000.00
+// and they hold the holdings' parts alone. An instrument that the anchor
+// held and the day does not, and that no observation of the day prices, as
+// AAPL without a read, is taken at its mark, its part without a price: it
+// adds 0 to the closes against Schwab's marks, and the window takes it out
+// at Schwab's value. The weekend's days stand on S1 too, with the same figures, and
+// the initial liquidation value of S2, taken before Monday's open. A day
+// that an anchor stands for but that is missing, as Tuesday's with a stock
+// of no read, has Schwab's figure and no difference, nor its parts; a day
+// that is no anchor's own, as Monday, has none.
 func TestSchwabFigure(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	const opt = "XYZ260619P00045000"
@@ -136,12 +140,26 @@ func TestSchwabFigure(t *testing.T) {
 		balance *int64
 		prices  map[string]*history.ValPrices
 		// value is Friday's, diff its difference from S1's liquidation
-		// value, and price and window its parts.
-		value, diff, price, window string
+		// value, and price and window its parts; aapl is AAPL's part of
+		// price, its quantity, its value, Schwab's and its price, and cash
+		// the cash's.
+		value, diff, price, window, aapl, cash string
 	}{
-		{"cash from cashBalance", new(int64(1_000_001)), map[string]*history.ValPrices{"VTI": vti, "AAPL": aapl}, "12790.59", "-3.71", "-2.79", "-0.92"},
-		{"cash from the liquidation value", nil, map[string]*history.ValPrices{"VTI": vti, "AAPL": aapl}, "12790.58", "-3.72", "-2.80", "-0.92"},
-		{"AAPL of no read", new(int64(1_000_001)), map[string]*history.ValPrices{"VTI": vti}, "12790.59", "-3.71", "-3.99", "0.28"},
+		{
+			"cash from cashBalance", new(int64(1_000_001)),
+			map[string]*history.ValPrices{"VTI": vti, "AAPL": aapl},
+			"12790.59", "-3.71", "-2.79", "-0.92", "AAPL 3 601.50 600.30 close P2", "0.01",
+		},
+		{
+			"cash from the liquidation value", nil,
+			map[string]*history.ValPrices{"VTI": vti, "AAPL": aapl},
+			"12790.58", "-3.72", "-2.80", "-0.92", "AAPL 3 601.50 600.30 close P2", "0.00",
+		},
+		{
+			"AAPL of no read", new(int64(1_000_001)),
+			map[string]*history.ValPrices{"VTI": vti},
+			"12790.59", "-3.71", "-3.99", "0.28", "AAPL 3 600.30 600.30 none", "0.01",
+		},
 	} {
 		s1 := snapshotOf(t, "S1", 1, at("2026-05-01", 16, 5), 1_000_000,
 			held{"VTI", 10_000_000, 250.4}, held{opt, -2_000_000, 155}, held{"AAPL", 3_000_000, 200.1})
@@ -165,10 +183,24 @@ func TestSchwabFigure(t *testing.T) {
 				formatCents(f.WindowCents) != c.window || worth(f.NextInitialCents) != "12795.00" {
 				t.Errorf("%s: %s is worth %s beside Schwab's figure %+v; want %s, 12,794.30 at S1, %s of it, %s in prices and %s in the window, "+
 					"S2's initial 12,795.00 next", c.what, d, worth(day.Cents), f, c.value, c.diff, c.price, c.window)
+				continue
+			}
+			var parts []string
+			for _, x := range f.Prices {
+				price := "none"
+				if x.Price != nil {
+					price = x.Price.Source + " " + x.Price.From
+				}
+				parts = append(parts, fmt.Sprintf("%s %s %s %s %s", x.ID, formatMicros(x.Micros), formatCents(x.Cents), formatCents(x.SchwabCents), price))
+			}
+			want := []string{c.aapl, "VTI 10 2500.00 2504.00 close P1", opt + " -2 -310.00 -310.00 mark S1"}
+			if !slices.Equal(parts, want) || formatCents(f.CashCents) != c.cash || !slices.Equal(f.WindowRefs, []string{"T1", "T2"}) {
+				t.Errorf("%s: %s's closes against Schwab's marks are %v and %s of cash, and its window %v; want %v, %s, and T1 and T2",
+					c.what, d, parts, formatCents(f.CashCents), f.WindowRefs, want, c.cash)
 			}
 		}
 		if f := dayOf(t, s, "2026-05-04").Schwab; f != nil {
-			t.Errorf("%s: 2026-05-04, which no anchor stands for, has Schwab's figure %+v", c.what, f)
+			t.Errorf("%s: 2026-05-04, no anchor's own day, has Schwab's figure %+v", c.what, f)
 		}
 		want := &Schwab{Snapshot: "S3", FetchedAt: at("2026-05-05", 16, 5).UTC(), LiquidationCents: new(int64(1_050_059 + 252_000 - 30_000 + 10_100))}
 		if f := dayOf(t, s, "2026-05-05").Schwab; !reflect.DeepEqual(f, want) {

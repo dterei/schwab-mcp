@@ -74,17 +74,26 @@
 //   - missing: anything else, with every reason, and the known part, its
 //     cash and the holdings priced, which is shown and never a value.
 //
-// Beside a day that an anchor stands for is Schwab's figure: the anchor's
-// liquidation value, and, on an exact day, the difference from it, which
-// is the closes against Schwab's marks and what the rows posted in the
-// window between the fetch and the day's end moved, to the cent. The
-// set's total of each day is the sum of its accounts' values, exact when
-// every one is, rebuilt when none is missing, and else missing, naming the
-// accounts that are; its flows are the set's, but the journals between its
-// accounts, which cancel. The issues group the reasons of each account's
-// missing days by cause, each with its runs of days, the days that fixing
-// it alone would recover, and its fix; and the stretches say what the rows
-// do not explain between each pair of anchors.
+// Beside each of an anchor's own days, those whose last session is its
+// market date, of an anchor taken outside a session, is Schwab's figure,
+// whether or not the anchor stands for the day, as when a stretch from it
+// that does not agree, a row of unknown amount or a day that no carrier
+// covers keeps it from that: the anchor's liquidation value, and, on an
+// exact day, the difference from it, which is the closes against Schwab's
+// marks, an instrument's part at a time and the cash's, and what the rows
+// posted in the window between the fetch and the day's end moved, each
+// row named, to the cent. The set's total of each day is the sum of its
+// accounts' values, exact when every one is, rebuilt when none is missing,
+// and else missing, naming the accounts that are; its flows are the set's,
+// but the journals between its accounts, which cancel. The issues group
+// the reasons of each account's missing days by cause, the code and what
+// its fix acts on: an instrument whose price is wanting, whichever anchors
+// or sessions say so, a run of days that no carrier covers, or a row or a
+// stretch. Each has its runs of days, the days that give its cause alone,
+// and its fix; a day that no path reaches is never priced, so that fixing
+// what keeps a path from it may bring other reasons of the day to light.
+// The stretches say what the rows do not explain between each pair of
+// anchors.
 //
 // The rules do not yet work out the basis of a price across a split or a
 // share event, which leaves a stock's days before its last such event

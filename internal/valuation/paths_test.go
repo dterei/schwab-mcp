@@ -3,6 +3,7 @@ package valuation
 import (
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -119,9 +120,10 @@ func reasonOf(t *testing.T, s *Series, d nytime.Date, code string) Reason {
 // before S1 breaks S1's path back to the days before its day; one posted
 // after S2 the path forward from S2 from its day; and one booked before S1
 // and posted after it breaks the days from its day to S1's both ways, and
-// S1's own days, which S2's path back reaches. A counted row of no day,
-// which the store cannot place, breaks every path of its account, the
-// anchors' own days among them. Of two anchors of one instant that agree
+// S1's own days, which S2's path back reaches: S1 does not stand for them,
+// and its figure stands beside them without a difference. A counted row of
+// no day, which the store cannot place, breaks every path of its account,
+// the anchors' own days among them. Of two anchors of one instant that agree
 // (A5), the first stands for their days.
 //
 // A snapshot taken in session anchors holdings and stands for no day (D14):
@@ -130,7 +132,8 @@ func reasonOf(t *testing.T, s *Series, d nytime.Date, code string) Reason {
 // for the session before, and holds the rows posted that morning, such as
 // a dividend booked on Monday and posted at 07:15: its days, and the paths
 // from it, rest on Monday's rows as well, which undo the dividend, so they
-// need Monday covered, and its days and the paths are noted
+// need Monday covered, and the window of Schwab's figure beside its days
+// names the dividend, which it takes out; its days and the paths are noted
 // history_not_established when api_file alone covers it. One taken at
 // 00:05, before 04:00, may hold no row of its day but a fill of the
 // overnight session, which probe Q2's default takes as the store holds
@@ -142,7 +145,7 @@ func reasonOf(t *testing.T, s *Series, d nytime.Date, code string) Reason {
 // path reaches names what keeps each anchor that might stand for it from
 // it, beside what breaks the paths: Sunday, after a Sunday row of unknown
 // amount that Friday's anchor does not hold, and Monday not covered, names
-// both.
+// both, and has Friday's anchor's figure beside it, without a difference.
 func TestPaths(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	s1 := snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 100000)
@@ -200,6 +203,13 @@ func TestPaths(t *testing.T) {
 			t.Errorf("rows of unknown amount: %s is %+v, want unknown_row of %s", d, r, ref)
 		}
 	}
+	// beside returns S1's figure without a difference.
+	beside := &Schwab{Snapshot: "S1", FetchedAt: s1.FetchedAt, LiquidationCents: new(int64(100000))}
+	for _, d := range []nytime.Date{"2026-05-01", "2026-05-02", "2026-05-03"} {
+		if f := dayOf(t, s, d).Schwab; !reflect.DeepEqual(f, beside) {
+			t.Errorf("rows of unknown amount: %s, S1's own day, which S2's path back gives, has Schwab's figure %+v, want %+v", d, f, beside)
+		}
+	}
 
 	undated := apiRow("T4", "", at("2026-04-30", 11, 0), 100)
 	in = covering(inputOf([]history.ValRow{undated}, nil, s1, s2), "api", dayRun{"2026-04-20", "2026-05-25"})
@@ -249,6 +259,9 @@ func TestPaths(t *testing.T) {
 			t.Errorf("a snapshot on Monday before the open: %s is %+v, want %d cents", d.Day, d, want)
 		}
 	}
+	if f := dayOf(t, s, "2026-05-02").Schwab; f == nil || !slices.Equal(f.WindowRefs, []string{"T5"}) || f.WindowCents != -12345 || worth(f.DiffCents) != "-123.45" {
+		t.Errorf("a snapshot on Monday before the open: Saturday has Schwab's figure %+v, want -123.45 from S1's, T5's in the window", f)
+	}
 	in = covering(covering(inputOf([]history.ValRow{dividend}, nil, morning), "api", dayRun{"2026-04-27", "2026-05-03"}), "api_file", dayRun{"2026-05-04", "2026-05-10"})
 	sameDays(t, "a snapshot on Monday before the open, api_file alone covering Monday", valued(t, in, "2026-04-29", "2026-05-04", now, vti), map[string]string{
 		"2026-04-29..2026-04-30": "rebuilt back S1 one_sided history_not_established",
@@ -290,6 +303,9 @@ func TestPaths(t *testing.T) {
 		"2026-05-01..2026-05-02": "exact at S1",
 		"2026-05-03":             "missing unknown_row not_whole",
 	})
+	if f := dayOf(t, s, "2026-05-03").Schwab; !reflect.DeepEqual(f, beside) {
+		t.Errorf("a Sunday row of unknown amount, Monday not covered: Sunday has Schwab's figure %+v, want %+v", f, beside)
+	}
 }
 
 // A crossable stretch that does not agree makes its days missing, its
@@ -298,8 +314,11 @@ func TestPaths(t *testing.T) {
 // anchor's days keep their mark. In RM's example 2, S1 and S2 a week
 // apart, a held-out deposit of 250.00 leaves S2 250.00 over: 05-01 to
 // 05-07 are missing and 05-08 exact, while S0 and S3, a week either side,
-// agree with their neighbours. The same stretch with 05-05 not covered, and
-// no row of the 250.00, which must then have come on 05-05, cannot be
+// agree with their neighbours. 05-01 to 05-03 are S1's own days, which it
+// does not stand for, so that its figure, its liquidation value, stands
+// beside them without a difference, to compare with what the stretch's
+// candidates would make of them. The same stretch with 05-05 not covered,
+// and no row of the 250.00, which must then have come on 05-05, cannot be
 // crossed, and voids nothing: its days are rebuilt one way or the other,
 // 05-05 itself from S2, whose path back crosses the days after it.
 //
@@ -365,6 +384,15 @@ func TestFailingStretch(t *testing.T) {
 	if i := slices.IndexFunc(s.Stretches, func(x Stretch) bool { return x.From == "S1" }); i < 0 || s.Stretches[i].Agrees ||
 		len(s.Stretches[i].Candidates) != 1 || !s.Stretches[i].Candidates[0].Explains {
 		t.Errorf("RM's example 2: the stretches are %+v, want S1 to S2 not agreeing, with C1.1 explaining it", s.Stretches)
+	}
+	for _, d := range []nytime.Date{"2026-05-01", "2026-05-02", "2026-05-03"} {
+		want := &Schwab{Snapshot: "S1", FetchedAt: at("2026-05-01", 20, 30).UTC(), LiquidationCents: new(int64(754821 + 2750000))}
+		if f := dayOf(t, s, d).Schwab; !reflect.DeepEqual(f, want) {
+			t.Errorf("RM's example 2: %s, S1's own day, has Schwab's figure %+v, want %+v, without a difference", d, f, want)
+		}
+	}
+	if f := dayOf(t, s, "2026-05-04").Schwab; f != nil {
+		t.Errorf("RM's example 2: 2026-05-04, no anchor's own day, has Schwab's figure %+v", f)
 	}
 
 	in = covering(inputOf(rows, nil, snapshots...), "api", dayRun{"2026-04-20", "2026-05-04"}, dayRun{"2026-05-06", "2026-05-20"})
@@ -513,10 +541,11 @@ func TestConfirmation(t *testing.T) {
 // is the last that has ended when the series is valued: Thursday at 15:59
 // on Friday, Friday from 16:00, its session closed, and Saturday on
 // Saturday morning, which has no session; a To after it is cut to it. Days
-// before the calendar's first session, on 2000-01-03, are before_calendar.
-// Without From, the series starts on the first day that a path reaches: the
-// day before the run of coverage that holds an anchor's market date. A
-// series needs Now, dates, and a first day not after its last.
+// before the calendar's first session, on 2000-01-03, are before_calendar,
+// all of them one issue of one run. Without From, the series starts on the
+// first day that a path reaches: the day before the run of coverage that
+// holds an anchor's market date. A series needs Now, dates, and a first
+// day not after its last.
 func TestCalendarDays(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	for _, c := range []struct {
@@ -548,6 +577,15 @@ func TestCalendarDays(t *testing.T) {
 	} {
 		now := at(mustDays(t, c.to, 1), 12, 0)
 		sameDays(t, c.what, valued(t, inputOf(nil, nil, c.snapshot), c.from, c.to, now, flat(nil)), c.want)
+	}
+	first := inputOf(nil, nil, snapshotOf(t, "S1", 1, at("2000-01-03", 20, 30), 100000))
+	want := []Issue{{
+		AccountID: 1, Code: "before_calendar", Runs: [][2]nytime.Date{{"1999-12-27", "2000-01-02"}}, Days: 7, Recovers: 7,
+		Text: "the day is before the NYSE calendar's first session, on 2000-01-03, so no session's closes price it",
+		Fix:  "none: no session's closes price a day before 2000-01-03, the NYSE calendar's first session",
+	}}
+	if s := valued(t, first, "1999-12-27", "2000-01-03", at("2000-01-04", 12, 0), flat(nil)); !reflect.DeepEqual(s.Issues, want) {
+		t.Errorf("the days before the calendar: the issues are\n%+v\nwant\n%+v", s.Issues, want)
 	}
 
 	in := covering(inputOf(nil, nil, snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 100000)), "api", dayRun{"2026-04-27", "2026-05-10"})

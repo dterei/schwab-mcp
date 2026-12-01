@@ -283,7 +283,7 @@ func TestCompute(t *testing.T) {
 		AccountID: 2, Code: "no_candle", IDs: []string{"AAPL"}, Refs: []string{"P2"},
 		Runs: [][2]nytime.Date{{"2026-05-05", "2026-05-05"}}, Days: 1, Recovers: 1,
 		Text: "P2 asked for AAPL's session of 2026-05-05 and served no candle of it, as of a halt, and no other session's close stands for it",
-		Fix:  "schwabtx prices -symbols AAPL -from 2026-05-05, which reads the session again; none for a halt",
+		Fix:  "schwabtx prices -symbols AAPL -from 2026-05-05, which reads the sessions of its days again; none for a halt",
 	}}
 	if !reflect.DeepEqual(s.Issues, want) {
 		t.Errorf("the issues are\n%+v\nwant\n%+v", s.Issues, want)

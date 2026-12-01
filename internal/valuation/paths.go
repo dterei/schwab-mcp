@@ -87,6 +87,14 @@ type place struct {
 	// forward along the rows from one.
 	from *anchor
 	path string
+	// own is the anchor whose own day it is, whose figure Schwab's beside
+	// the day is (D18's exact candidate): the one that stands for it, at;
+	// else the first, by fetch, of the admitted anchors fetched outside a
+	// session whose market date is the day's last session, which a
+	// crossable stretch from it that does not agree, a row of unknown
+	// amount, quantity or day, or a day that no carrier covers keeps from
+	// standing for it (ownOf); nil when none is.
+	own *anchor
 	// held are the holdings at the end of the day, when from is set:
 	// from's opening holdings and what the counted rows of every day to
 	// the end of the day moved, a holding within History's places of 0
@@ -151,19 +159,28 @@ type place struct {
 // day that a carrier covers, reached back with nothing held and no cash,
 // is noted empty_before_history: it is the account's start, as far as the
 // store knows (D30).
+//
+// Whatever gives a day's holdings, or none, the anchor whose own day it is
+// is beside it, for Schwab's figure (own): the one that stands for it, at,
+// or else the first by fetch of those fetched outside a session whose
+// market date is the day's last session, which D18 takes for the day's
+// exact candidate, though a stretch, a row or a day that no carrier covers
+// keeps it from standing for the day.
 func (a *account) place(c calendarDay) place {
 	p := place{calendarDay: c, covered: a.carriers.covered.has(c.day)}
 	switch {
 	case c.session == "":
+		// One text of every such day, which names their one cause.
 		p.reasons = []Reason{{
 			Code: "before_calendar",
-			Text: fmt.Sprintf("%s is before the NYSE calendar's first session, on 2000-01-03, so no session's closes price it", c.day),
+			Text: "the day is before the NYSE calendar's first session, on 2000-01-03, so no session's closes price it",
 		}}
 		return p
 	case len(a.chain) == 0:
 		p.reasons = []Reason{a.noAnchor()}
 		return p
 	}
+	p.own = a.ownOf(c)
 	// k is the index in the chain of A, -1 for none: the first anchor
 	// whose market date is after the day is B.
 	k, _ := slices.BinarySearchFunc(a.chain, c.day, func(x *anchor, d nytime.Date) int {
@@ -180,7 +197,7 @@ func (a *account) place(c calendarDay) place {
 	e, unstood := a.standing(c)
 	if e >= 0 {
 		x := a.chain[e]
-		p.from, p.path = x, pathAt
+		p.from, p.path, p.own = x, pathAt, x
 		var dust []Reason
 		p.held, dust = a.heldAt(x, c.day)
 		if !a.confirmed(e, c.day) {
@@ -272,9 +289,8 @@ func (a *account) inDoubt(k int, c calendarDay) []Reason {
 // (not_whole). A crossable stretch from one of them that does not agree
 // leaves the day to no anchor, as inDoubt says first.
 func (a *account) standing(c calendarDay) (int, []Reason) {
-	i, _ := slices.BinarySearchFunc(a.chain, c.session, func(x *anchor, s nytime.Date) int { return cmp.Compare(x.MarketDate, s) })
 	var why []Reason
-	for ; i < len(a.chain) && a.chain[i].MarketDate == c.session; i++ {
+	for i := a.firstOf(c.session); i < len(a.chain) && a.chain[i].MarketDate == c.session; i++ {
 		x := a.chain[i]
 		if x.InSession {
 			continue
@@ -290,6 +306,27 @@ func (a *account) standing(c calendarDay) (int, []Reason) {
 		why = append(why, unknown...)
 	}
 	return -1, why
+}
+
+// ownOf returns the anchor whose own day c is, D18's exact candidate,
+// whether or not it stands for the day: the first, by fetch, of a's
+// admitted anchors fetched outside a session whose market date is the
+// day's last session; nil when none is. Of those, standing gives the one
+// that stands for the day, the first that nothing keeps from it.
+func (a *account) ownOf(c calendarDay) *anchor {
+	for i := a.firstOf(c.session); i < len(a.chain) && a.chain[i].MarketDate == c.session; i++ {
+		if !a.chain[i].InSession {
+			return a.chain[i]
+		}
+	}
+	return nil
+}
+
+// firstOf returns the index in a's chain of the first anchor whose market
+// date is d or later, len(a.chain) when none is.
+func (a *account) firstOf(d nytime.Date) int {
+	i, _ := slices.BinarySearchFunc(a.chain, d, func(x *anchor, d nytime.Date) int { return cmp.Compare(x.MarketDate, d) })
+	return i
 }
 
 // confirmed reports whether the window of the day d of the anchor at index
