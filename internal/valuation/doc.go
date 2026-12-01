@@ -61,8 +61,39 @@
 // spin-off from it, are not priced, nor are any of its days while its read
 // of prices may not yet hold a split or a share event that moved it.
 //
-// So far Compute gives each account's days, their paths, prices and marks,
-// and the stretches; the total and the issues are still to come.
+// Compute gives, of the set of accounts that the input was read for, every
+// calendar day of each account, with where its holdings come from, their
+// prices and its mark:
+//
+//   - exact: an anchor stands for the day, and every holding is priced by
+//     an observation of it; noted unconfirmed when nothing confirms the
+//     rows posted between the anchor's fetch and the day's end;
+//   - rebuilt: the rows rebuild the day's holdings from an anchor, across
+//     covered days only, and every holding is priced; noted one_sided when
+//     only one anchor's path reaches it;
+//   - missing: anything else, with every reason, and the known part, its
+//     cash and the holdings priced, which is shown and never a value.
+//
+// Beside a day that an anchor stands for is Schwab's figure: the anchor's
+// liquidation value, and, on an exact day, the difference from it, which
+// is the closes against Schwab's marks and what the rows posted in the
+// window between the fetch and the day's end moved, to the cent. The
+// set's total of each day is the sum of its accounts' values, exact when
+// every one is, rebuilt when none is missing, and else missing, naming the
+// accounts that are; its flows are the set's, but the journals between its
+// accounts, which cancel. The issues group the reasons of each account's
+// missing days by cause, each with its runs of days, the days that fixing
+// it alone would recover, and its fix; and the stretches say what the rows
+// do not explain between each pair of anchors.
+//
+// The rules do not yet work out the basis of a price across a split or a
+// share event, which leaves a stock's days before its last such event
+// unpriced (basis_unhandled); nor the doubts of a row that a path or an
+// unconfirmed window rests on, such as a row held out, pending or placed by
+// assumption, which count as the store counts them; nor the checks of a
+// path's holdings, such as a holding below 0, an option held past its
+// expiration or an assignment's stock trade on a later day, which pass
+// unchecked.
 //
 // Every row that counts moves cash by its amount and each instrument by
 // its legs, whatever its category. Instruments are named by their ids,

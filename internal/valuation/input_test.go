@@ -2,6 +2,7 @@ package valuation
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -101,9 +102,10 @@ func fileRow(ref string, day, posted nytime.Date, cents int64, moves ...history.
 }
 
 // inputOf returns an input of the accounts that its rows, uncounted rows
-// and snapshots name, in order of id, each a MARGIN account, with its rows
-// in the ledger's order and its snapshots by account and fetch, as the
-// store reads them.
+// and snapshots name, in order of id, each a MARGIN account masked as
+// ...001 for the id 1 and labelled as the store labels it, with its rows in
+// the ledger's order and its snapshots by account and fetch, as the store
+// reads them.
 func inputOf(rows, uncounted []history.ValRow, snapshots ...history.ValSnapshot) *history.ValuationInput {
 	in := &history.ValuationInput{Rows: slices.Clone(rows), Uncounted: slices.Clone(uncounted), Snapshots: slices.Clone(snapshots)}
 	var ids []int64
@@ -115,7 +117,8 @@ func inputOf(rows, uncounted []history.ValRow, snapshots ...history.ValSnapshot)
 	}
 	slices.Sort(ids)
 	for _, id := range slices.Compact(ids) {
-		in.Accounts = append(in.Accounts, history.ValAccount{ID: id, Type: "MARGIN"})
+		masked := fmt.Sprintf("...%03d", id)
+		in.Accounts = append(in.Accounts, history.ValAccount{ID: id, Masked: masked, Label: "Schwab " + masked, Type: "MARGIN"})
 	}
 	ledger := func(a, b history.ValRow) int {
 		if c := strings.Compare(string(a.Day), string(b.Day)); c != 0 {
@@ -137,10 +140,24 @@ func inputOf(rows, uncounted []history.ValRow, snapshots ...history.ValSnapshot)
 // covering adds to in's coverage runs of account 1, of the source, as the
 // coverages view gives them, and returns in.
 func covering(in *history.ValuationInput, source string, runs ...dayRun) *history.ValuationInput {
+	return coveringOf(in, 1, source, runs...)
+}
+
+// coveringOf adds to in's coverage runs of the account of the id, of the
+// source, as the coverages view gives them, and returns in.
+func coveringOf(in *history.ValuationInput, account int64, source string, runs ...dayRun) *history.ValuationInput {
 	for _, r := range runs {
-		in.Coverage = append(in.Coverage, history.ExportCoverage{AccountID: 1, Account: "...001", Source: source, From: r.From, To: r.To})
+		in.Coverage = append(in.Coverage, history.ExportCoverage{
+			AccountID: account, Account: fmt.Sprintf("...%03d", account), Source: source, From: r.From, To: r.To,
+		})
 	}
 	return in
+}
+
+// inAccount returns x, a row, as a row of the account of the id.
+func inAccount(account int64, x history.ValRow) history.ValRow {
+	x.AccountID = account
+	return x
 }
 
 // accounts returns the engine's accounts of in, by id, failing the test if

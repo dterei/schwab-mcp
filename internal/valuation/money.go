@@ -64,9 +64,18 @@ func valueCents(micros int64, price *big.Rat, basis Ratio) (int64, bool) {
 // int64. It is taken exactly, so that it fits when the whole sum does,
 // though the sum of some of the amounts may not.
 func sumCents(amounts []int64) (int64, bool) {
+	return netCents(amounts, nil)
+}
+
+// netCents returns the sum of plus less the sum of minus, in cents, and
+// whether it fits in an int64, taken exactly as sumCents takes a sum.
+func netCents(plus, minus []int64) (int64, bool) {
 	sum := new(big.Int)
-	for _, c := range amounts {
+	for _, c := range plus {
 		sum.Add(sum, big.NewInt(c))
+	}
+	for _, c := range minus {
+		sum.Sub(sum, big.NewInt(c))
 	}
 	return sum.Int64(), sum.IsInt64()
 }

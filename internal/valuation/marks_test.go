@@ -3,6 +3,7 @@ package valuation
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/dterei/schwab-mcp/internal/history"
 	"github.com/dterei/schwab-mcp/internal/nytime"
@@ -87,5 +88,91 @@ func TestMarks(t *testing.T) {
 	}
 	if day := dayOf(t, s, "2026-05-05"); day.Holdings != nil {
 		t.Errorf("2026-05-05, not asked for, keeps its holdings: %+v", day.Holdings)
+	}
+}
+
+// Beside a day that an anchor stands for is Schwab's figure, the anchor's
+// liquidation value, and the day's value less it, made of two parts that
+// sum to it exactly (§8.3): the closes against Schwab's marks, PriceCents,
+// and the rows posted between the fetch and the end of the day, which the
+// posting rule moves to the day, WindowCents. S1, taken on Friday at
+// 16:05, values VTI at 250.40 against its close of 250.00, 4.00 over on 10
+// shares; AAPL at 200.10 against 200.50, 1.20 under on 3; and the put at
+// its mark, which prices it and adds 0. AAPL's 3 shares are sold at 17:30
+// that evening, booked on Friday, and interest of 1.23 is posted at 21:00:
+// the window takes AAPL out at its close, 601.50, and puts in the sale's
+// 599.35 and the interest, -0.92 in all. S1's cash is its cashBalance,
+// 10,000.01, a cent above its liquidation value less its positions' market
+// values, which the closes against Schwab's marks hold too (D14); with no
+// cashBalance its cash is 10,000.00 and they hold the holdings' terms
+// alone. An instrument that the anchor held and the day does not, and that
+// no observation of the day prices, as AAPL without a read, is taken at
+// its mark: it adds 0 to the closes against Schwab's marks, and the window
+// takes it out at Schwab's value. The weekend's days stand on S1 too, with
+// the same figures, and the initial liquidation value of S2, taken before
+// Monday's open. A day that an anchor stands for but that is missing, as
+// Tuesday's with a stock of no read, has Schwab's figure and no difference;
+// a day that no anchor stands for has none.
+func TestSchwabFigure(t *testing.T) {
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	const opt = "XYZ260619P00045000"
+	instruments := map[string]history.ValInstrument{
+		"VTI":    {ID: "VTI", Kind: "stock", Symbol: "VTI", AssetType: "COLLECTIVE_INVESTMENT", Multiplier: 1},
+		"AAPL":   {ID: "AAPL", Kind: "stock", Symbol: "AAPL", AssetType: "EQUITY", Multiplier: 1},
+		"NOREAD": {ID: "NOREAD", Kind: "stock", Symbol: "NOREAD", AssetType: "EQUITY", Multiplier: 1},
+		opt:      {ID: opt, Kind: "option", Symbol: "XYZ   260619P00045000", Multiplier: 100},
+	}
+	answered := at("2026-05-06", 7, 0)
+	vti := readOf(t, "P1", "2026-04-27", "2026-05-05", answered, map[nytime.Date]float64{"2026-05-01": 250, "2026-05-04": 251, "2026-05-05": 252})
+	aapl := readOf(t, "P2", "2026-04-27", "2026-05-05", answered, map[nytime.Date]float64{"2026-05-01": 200.5, "2026-05-04": 201, "2026-05-05": 202})
+	rows := []history.ValRow{
+		apiRow("T1", "2026-05-01", at("2026-05-01", 17, 30), 59935, history.ValMove{Instrument: "AAPL", Micros: new(int64(-3_000_000)), Price: new(200.0)}),
+		apiRow("T2", "2026-05-01", at("2026-05-01", 21, 0), 123),
+		apiRow("T3", "2026-05-04", at("2026-05-04", 10, 0), -10000, history.ValMove{Instrument: "NOREAD", Micros: new(int64(1_000_000)), Price: new(100.0)}),
+	}
+	for _, c := range []struct {
+		what string
+		// balance is S1's cashBalance, nil for none; prices are the reads.
+		balance *int64
+		prices  map[string]*history.ValPrices
+		// value is Friday's, diff its difference from S1's liquidation
+		// value, and price and window its parts.
+		value, diff, price, window string
+	}{
+		{"cash from cashBalance", new(int64(1_000_001)), map[string]*history.ValPrices{"VTI": vti, "AAPL": aapl}, "12790.59", "-3.71", "-2.79", "-0.92"},
+		{"cash from the liquidation value", nil, map[string]*history.ValPrices{"VTI": vti, "AAPL": aapl}, "12790.58", "-3.72", "-2.80", "-0.92"},
+		{"AAPL of no read", new(int64(1_000_001)), map[string]*history.ValPrices{"VTI": vti}, "12790.59", "-3.71", "-3.99", "0.28"},
+	} {
+		s1 := snapshotOf(t, "S1", 1, at("2026-05-01", 16, 5), 1_000_000,
+			held{"VTI", 10_000_000, 250.4}, held{opt, -2_000_000, 155}, held{"AAPL", 3_000_000, 200.1})
+		s1.CashBalanceCents = c.balance
+		s2 := snapshotOf(t, "S2", 1, at("2026-05-04", 0, 5), 1_060_059, held{"VTI", 10_000_000, 250}, held{opt, -2_000_000, 155})
+		s2.InitialCents = new(int64(1_279_500))
+		s3 := snapshotOf(t, "S3", 1, at("2026-05-05", 16, 5), 1_050_059,
+			held{"VTI", 10_000_000, 252}, held{opt, -2_000_000, 150}, held{"NOREAD", 1_000_000, 101})
+		in := pricedInput(rows, instruments, c.prices, typed(s1, opt, "OPTION"), typed(s2, opt, "OPTION"), typed(s3, opt, "OPTION"))
+		s := valued(t, in, "2026-05-01", "2026-05-05", at("2026-05-06", 12, 0), nil)
+		sameDays(t, c.what, s, map[string]string{
+			"2026-05-01..2026-05-03": "exact at S1",
+			"2026-05-04":             "missing forward S2 no_price_read unpriced",
+			"2026-05-05":             "missing at S3 no_price_read",
+		})
+		for _, d := range []nytime.Date{"2026-05-01", "2026-05-02", "2026-05-03"} {
+			day := dayOf(t, s, d)
+			f := day.Schwab
+			if worth(day.Cents) != c.value || f == nil || f.Snapshot != "S1" || !f.FetchedAt.Equal(at("2026-05-01", 16, 5)) ||
+				worth(f.LiquidationCents) != "12794.30" || worth(f.DiffCents) != c.diff || formatCents(f.PriceCents) != c.price ||
+				formatCents(f.WindowCents) != c.window || worth(f.NextInitialCents) != "12795.00" {
+				t.Errorf("%s: %s is worth %s beside Schwab's figure %+v; want %s, 12,794.30 at S1, %s of it, %s in prices and %s in the window, "+
+					"S2's initial 12,795.00 next", c.what, d, worth(day.Cents), f, c.value, c.diff, c.price, c.window)
+			}
+		}
+		if f := dayOf(t, s, "2026-05-04").Schwab; f != nil {
+			t.Errorf("%s: 2026-05-04, which no anchor stands for, has Schwab's figure %+v", c.what, f)
+		}
+		want := &Schwab{Snapshot: "S3", FetchedAt: at("2026-05-05", 16, 5).UTC(), LiquidationCents: new(int64(1_050_059 + 252_000 - 30_000 + 10_100))}
+		if f := dayOf(t, s, "2026-05-05").Schwab; !reflect.DeepEqual(f, want) {
+			t.Errorf("%s: 2026-05-05, missing, has Schwab's figure %+v, want %+v", c.what, f, want)
+		}
 	}
 }

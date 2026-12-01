@@ -353,6 +353,7 @@ func accountsOf(in *history.ValuationInput) ([]*account, error) {
 		for _, x := range a.anchors {
 			if x.Admitted && (len(a.chain) == 0 || x.FetchedAt.After(a.chain[len(a.chain)-1].FetchedAt)) {
 				a.chain = append(a.chain, x)
+				x.nextInitial = a.initialAfter(x)
 			}
 		}
 		a.stretches = a.stretchesOf()

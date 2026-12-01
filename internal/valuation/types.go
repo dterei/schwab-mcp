@@ -3,6 +3,7 @@ package valuation
 import (
 	"time"
 
+	"github.com/dterei/schwab-mcp/internal/history"
 	"github.com/dterei/schwab-mcp/internal/nytime"
 )
 
@@ -39,15 +40,23 @@ type Series struct {
 	Version int
 	// From and To are its first and last days.
 	From, To nytime.Date
-	// Accounts are the set's accounts, by id.
+	// Accounts are the set's accounts, by id: those of the input, which
+	// the query that read it selected.
 	Accounts []AccountSeries
-	// Total is the set's total of each day, of AccountID 0.
+	// Total is the set's total of each day, of AccountID 0 (D31): the sum
+	// of its accounts' values, exact when every account is, rebuilt when
+	// none is missing, and else missing, naming the accounts that are.
 	Total []Day
+	// TotalFlows are the total's flows of the series' days: the set's
+	// external cash flows, as Store.Flows gives them, but those internal
+	// to the set, whose two sides cancel in its total.
+	TotalFlows []history.CashFlow
 	// Stretches are the stretches between each account's consecutive
 	// admitted anchors, by account and then by time.
 	Stretches []Stretch
-	// Issues are the reasons of the missing days grouped by cause, each
-	// with its runs of days and what fixes it.
+	// Issues are the reasons of the accounts' missing days grouped by
+	// cause, each with its runs of days and what fixes it, by account and
+	// then by the days that fixing it alone would recover, most first.
 	Issues []Issue
 }
 
@@ -66,6 +75,9 @@ type AccountSeries struct {
 	Splits []Split
 	// Days are every calendar day from the series' From to its To.
 	Days []Day
+	// Flows are its external cash flows of the series' days, as
+	// Store.Flows gives them, those internal to the set among them (D32).
+	Flows []history.CashFlow
 }
 
 // A Day is the value of an account, or of the total, at the end of a
@@ -89,7 +101,8 @@ type Day struct {
 	// Reasons say why the day is missing, at least one; Notes say what an
 	// exact or rebuilt day rests on, and never change its mark.
 	Reasons, Notes []Reason
-	// Schwab holds Schwab's own figures, on a day an anchor stands for.
+	// Schwab holds Schwab's own figures, on an account's day that an
+	// anchor stands for; nil on any other.
 	Schwab *Schwab
 	// Covered says that the day's flows are known: a carrier covers it.
 	Covered bool
@@ -144,24 +157,42 @@ type Price struct {
 }
 
 // Schwab is Schwab's own figure of a day that an anchor stands for, beside
-// the day's value, and what the difference between them is made of.
+// the day's value, and what the difference between them is made of (§8.3
+// of the design): the closes against Schwab's marks, PriceCents, and what
+// the rows posted between the anchor's fetch and the end of the day moved,
+// WindowCents, which sum to it exactly.
 type Schwab struct {
 	// Snapshot is the anchor, S and its number, and FetchedAt when it was
 	// fetched.
 	Snapshot  string
 	FetchedAt time.Time
-	// LiquidationCents is its liquidation value at FetchedAt, at evening
-	// prices.
+	// LiquidationCents is its liquidation value at FetchedAt, at the
+	// prices of then, an evening's for a snapshot taken after the close.
 	LiquidationCents *int64
-	// DiffCents is the day's value less LiquidationCents, of which
-	// PriceCents is the closes against Schwab's market values and
-	// WindowCents what the rows posted between the snapshot and the end of
-	// the day moved.
+	// DiffCents is the day's value less LiquidationCents, nil when the day
+	// is missing, or when it or one of its parts does not fit in cents,
+	// and then PriceCents and WindowCents are 0. Of it:
+	//
+	//   - PriceCents is the closes against Schwab's marks: what the anchor
+	//     held, each instrument at the day's price as the day's holding of
+	//     it is priced, rounded once, less Schwab's market value of it, to
+	//     the cent; and, when the anchor's cash is its cashBalance, by how
+	//     much that cash is above its liquidation value less its positions'
+	//     market values, within a cent a position (D14). A holding priced
+	//     by its mark adds 0 to it, and so does an instrument that the
+	//     anchor held and the day does not, when no observation of the day
+	//     prices it: it is taken at its mark.
+	//   - WindowCents is what the rows that the posting rule moves between
+	//     the anchor's fetch and the end of the day changed: the day's
+	//     holdings at its prices less the anchor's at the same prices, and
+	//     the day's cash less the anchor's.
 	DiffCents   *int64
 	PriceCents  int64
 	WindowCents int64
-	// NextInitialCents is the next snapshot's initial liquidation value,
-	// when that snapshot was fetched before the next session opened.
+	// NextInitialCents is the initial liquidation value of the account's
+	// next snapshot, when it was fetched before the next session opened,
+	// which probe Q3 would compare with the day's value; nil when there is
+	// none, or Schwab sent none.
 	NextInitialCents *int64
 }
 
@@ -282,18 +313,25 @@ type Reason struct {
 }
 
 // An Issue is one cause of missing days of an account, with the days it
-// makes missing and what fixes it.
+// makes missing and what fixes it: a reason that those days give, as a
+// Reason's Code, IDs, Refs and Text say it, which name its cause, so that
+// two reasons of one code that name different days that no carrier covers,
+// or different sessions without a candle, are two issues.
 type Issue struct {
 	AccountID int64
 	Code      string
 	IDs, Refs []string
 	// Runs are the runs of days it makes missing, first and last day of
-	// each, and Days how many days they hold.
+	// each, in order, apart and not adjacent, a weekend's days among them;
+	// and Days how many days they hold.
 	Runs [][2]nytime.Date
 	Days int
-	// Recovers counts the days whose only reasons are this issue's.
+	// Recovers counts the days whose only reason is this issue's, which
+	// fixing it alone would recover, as far as the series knows: a day
+	// missing for two reasons may need either fixed, or both.
 	Recovers int
-	// Text says what it is; Fix is the command that fixes it, or "none
-	// yet:" and the open question that would.
+	// Text says what it is; Fix is the command that fixes it, or "none:"
+	// and why, or "none yet:" and the open question that would (§9 of the
+	// design).
 	Text, Fix string
 }

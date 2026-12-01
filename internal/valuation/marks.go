@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/dterei/schwab-mcp/internal/history"
+	"github.com/dterei/schwab-mcp/internal/nyse"
 	"github.com/dterei/schwab-mcp/internal/nytime"
 )
 
@@ -123,6 +124,9 @@ func (p *prices) observe(account int64, id string, c calendarDay) observation {
 //     known, when that fits: its cash and each holding priced, shown but
 //     never a value.
 //
+// A day that an anchor stands for, exact or missing, has Schwab's figure
+// beside it (schwabOf).
+//
 // A holding is valued at its observation's price, exactly, times its
 // quantity and Basis, B of D21, rounded once (D35): B is 1 until the basis
 // of splits is worked out, and the prices step leaves a day that it may not
@@ -138,6 +142,12 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 	d.Anchor, d.Path, d.CashCents = p.from.Snapshot, p.path, new(p.held.cash)
 	known := []int64{p.held.cash}
 	var reasons, notes []Reason
+	// valued are the values of the holdings priced, by id, on a day that an
+	// anchor stands for, which Schwab's figure beside it takes.
+	var valued map[string]int64
+	if p.path == pathAt {
+		valued = map[string]int64{}
+	}
 	for _, id := range slices.Sorted(maps.Keys(p.held.micros)) {
 		h := Holding{ID: id, Micros: p.held.micros[id], Basis: Ratio{1, 1}}
 		if v, ok := instruments[id]; ok {
@@ -152,6 +162,9 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 				h.Price, h.Cents = o.price, new(cents)
 				known = append(known, cents)
 				notes = append(notes, o.notes...)
+				if valued != nil {
+					valued[id] = cents
+				}
 			} else {
 				reasons = append(reasons, Reason{Code: "unpriced", IDs: []string{id}, Text: fmt.Sprintf("the value of %s %s does not fit", formatMicros(h.Micros), id)})
 			}
@@ -166,19 +179,101 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 	if !fits {
 		reasons = append(reasons, Reason{Code: "unpriced", Text: "the value of the day, its cash and the values of its holdings, does not fit"})
 	}
-	if len(reasons) > 0 {
+	switch {
+	case len(reasons) > 0:
 		d.Reasons = reasons
 		if fits {
 			d.KnownCents = new(value)
 		}
-		return d
+	default:
+		d.Mark = Rebuilt
+		if p.path == pathAt {
+			d.Mark = Exact
+		}
+		d.Cents, d.Notes = new(value), slices.Concat(p.notes, notes)
 	}
-	d.Mark = Rebuilt
 	if p.path == pathAt {
-		d.Mark = Exact
+		d.Schwab = a.schwabOf(p, pr, d.Cents, known, valued)
 	}
-	d.Cents, d.Notes = new(value), slices.Concat(p.notes, notes)
 	return d
+}
+
+// schwabOf returns Schwab's figure of the day p, which the anchor p.from
+// stands for, priced as pr says, beside ours, the day's value, nil when it
+// is missing, and what that difference is made of (§8.3 of the design):
+// day are the day's cash and the values of its holdings, which sum to
+// ours, and valued those values by id.
+//
+// What the anchor held of each instrument is valued at the day's
+// observation of it, as the day's holding of it is, rounded once, which is
+// the holding's value when the day holds as much; when no observation of
+// the day prices it, as of one that the rows in the window sold off and
+// that no close prices, at its mark, its market value, which adds 0 to the
+// closes against Schwab's marks and leaves the sale to the window. The
+// anchor's quantity of an instrument that the day prices by its mark is
+// worth its market value exactly (markOf), so that it adds 0 as well.
+func (a *account) schwabOf(p place, pr *prices, ours *int64, day []int64, valued map[string]int64) *Schwab {
+	x := p.from
+	s := &Schwab{Snapshot: x.Snapshot, FetchedAt: x.FetchedAt}
+	if v := x.snap.LiquidationCents; v != nil {
+		s.LiquidationCents = new(*v)
+	}
+	if v := x.nextInitial; v != nil {
+		s.NextInitialCents = new(*v)
+	}
+	if ours == nil || s.LiquidationCents == nil {
+		return s
+	}
+	lv := *s.LiquidationCents
+	anchor := []int64{x.held.cash}
+	for _, id := range slices.Sorted(maps.Keys(x.held.micros)) {
+		q := x.held.micros[id]
+		cents, ok := valued[id]
+		if !ok || p.held.micros[id] != q {
+			cents, ok = 0, false
+			if o := pr.observe(a.ID, id, p.calendarDay); o.price != nil {
+				cents, ok = o.cents(q, Ratio{1, 1})
+			}
+		}
+		if !ok {
+			// An admitted anchor holds an instrument by positions of it, each
+			// with a market value.
+			cents = *x.marketValue(id)
+		}
+		anchor = append(anchor, cents)
+	}
+	diff, ok := netCents([]int64{*ours}, []int64{lv})
+	price, okPrice := netCents(anchor, []int64{lv})
+	window, okWindow := netCents(day, anchor)
+	if ok && okPrice && okWindow {
+		s.DiffCents, s.PriceCents, s.WindowCents = new(diff), price, window
+	}
+	return s
+}
+
+// initialAfter returns the initial liquidation value of a's snapshot fetched
+// next after the anchor x, when it was fetched before the session after x's
+// market date opened; nil when there is none, or Schwab sent none.
+func (a *account) initialAfter(x *anchor) *int64 {
+	i := slices.Index(a.anchors, x)
+	j := slices.IndexFunc(a.anchors[i+1:], func(y *anchor) bool { return y.FetchedAt.After(x.FetchedAt) })
+	if j < 0 || a.anchors[i+1+j].snap.InitialCents == nil {
+		return nil
+	}
+	y := a.anchors[i+1+j]
+	// No run of days without a session since 2000 is longer than six.
+	for n := 1; n <= 7; n++ {
+		s, ok, err := nyse.On(mustAddDays(x.MarketDate, n))
+		switch {
+		case err != nil:
+			return nil
+		case ok && !y.FetchedAt.Before(s.Open):
+			return nil
+		case ok:
+			return new(*y.snap.InitialCents)
+		}
+	}
+	return nil
 }
 
 // marketValue returns the cents of x's positions of the instrument id,
@@ -200,13 +295,16 @@ func (x *anchor) marketValue(id string) *int64 {
 	return new(sum)
 }
 
-// Compute works out the series of in that o asks for: every calendar day
-// from From to To of each account, each with where its holdings come from,
-// their prices and its mark, and the stretches between each account's
-// anchors. To is at most the last day that has ended at o.Now, and From,
-// when not given, the first day that a path reaches. The series' total and
-// its issues, and Schwab's figures beside an exact day, are still to come:
-// Total, Issues and each Day's Schwab are nil.
+// Compute works out the series of in that o asks for, of the set of in's
+// accounts, which the query that read it selected: every calendar day from
+// From to To of each account, each with where its holdings come from,
+// their prices, its mark, and, on a day that an anchor stands for,
+// Schwab's figure beside it; the set's total of each day and its flows;
+// the stretches between each account's anchors; and the issues, the
+// reasons of the missing days grouped by cause. To is at most the last day
+// that has ended at o.Now, and From, when not given, the first day that a
+// path reaches. It is a pure function of in and o: the same input gives
+// the same series.
 func Compute(in *history.ValuationInput, o Options) (*Series, error) {
 	return compute(in, o, nil)
 }
@@ -267,8 +365,12 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, error)
 		for _, p := range places[i] {
 			as.Days = append(as.Days, a.mark(p, pr, in.Instruments, keep[p.day]))
 		}
+		as.Flows = flowsOf(in.Flows, from, to, func(f history.CashFlow) bool { return f.AccountID == a.ID })
 		s.Accounts = append(s.Accounts, as)
 		s.Stretches = append(s.Stretches, a.stretches...)
 	}
+	s.Total = totalOf(s.Accounts, days)
+	s.TotalFlows = flowsOf(in.Flows, from, to, func(f history.CashFlow) bool { return !f.Internal })
+	s.Issues = issuesOf(s)
 	return s, nil
 }

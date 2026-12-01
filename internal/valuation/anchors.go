@@ -55,6 +55,11 @@ type anchor struct {
 	// Saturday, is taken to hold no row booked on that day, and no fetch to
 	// hold one booked on a later day.
 	through nytime.Date
+	// nextInitial is, of an admitted anchor, the initial liquidation value
+	// of its account's next snapshot, when that was fetched before the
+	// session after its market date opened; nil when there is none, or
+	// Schwab sent none (Schwab.NextInitialCents).
+	nextInitial *int64
 }
 
 // overnightEnds is the hour in New York at which the window of probe Q2,

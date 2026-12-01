@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/big"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -119,7 +120,7 @@ func mustDays(t *testing.T, d nytime.Date, n int) nytime.Date {
 	return out
 }
 
-// newTruth returns a truth that rnd draws: one or two accounts over 30 to
+// newTruth returns a truth that rnd draws: one to three accounts over 30 to
 // 90 days from a day of 2001 to mid-2026, holidays and all, holding two or
 // three stocks whose closes walk at random. Each account holds cash and
 // some shares before its history, or now and then nothing; trades,
@@ -164,6 +165,12 @@ func newTruth(t *testing.T, rnd *rand.Rand) *truth {
 	snapshots := 0
 	for id := range int64(1 + rnd.IntN(2)) {
 		tr.accounts = append(tr.accounts, tr.account(t, rnd, id+1, &snapshots))
+	}
+	// Now and then one account more, drawn from a stream of its own, seeded
+	// by the first day, so that each seed draws the history it drew before
+	// it was added, with it.
+	if more := rand.New(rand.NewPCG(uint64(start.Unix()), 3)); more.IntN(3) == 0 {
+		tr.accounts = append(tr.accounts, tr.account(t, more, int64(len(tr.accounts)+1), &snapshots))
 	}
 	for _, a := range tr.accounts {
 		for _, e := range a.events {
@@ -620,12 +627,14 @@ func refusal(a *trueAccount, s *trueSnapshot, x *anchor) string {
 }
 
 // An outcome is what the engine makes of an input: the input, its
-// accounts, each one's stretches, by id, and the series of its days.
+// accounts, each one's stretches, by id, and the series of its days, which
+// options asked for.
 type outcome struct {
 	input     *history.ValuationInput
 	accounts  map[int64]*account
 	stretches map[int64][]Stretch
 	series    *Series
+	options   Options
 }
 
 // stretchOutcome returns what the engine makes of in but its days: its
@@ -651,8 +660,9 @@ func outcomeOf(t *testing.T, tr *truth, in *history.ValuationInput) *outcome {
 	for d := from; d <= lastEnded(tr.now); d = mustDays(t, d, 1) {
 		keep = append(keep, d)
 	}
+	o.options = Options{From: from, Now: tr.now, Holdings: keep}
 	var err error
-	if o.series, err = Compute(in, Options{From: from, Now: tr.now, Holdings: keep}); err != nil {
+	if o.series, err = Compute(in, o.options); err != nil {
 		t.Fatal(err)
 	}
 	return o
@@ -1024,6 +1034,19 @@ var perturbations = []perturbation{
 // its close prices close_provisional, and changes no mark or value. No
 // other day changes.
 //
+// And of every series, the history's and each perturbed one's, the total
+// of each day is the sum of the accounts' values, exact when every one is
+// and rebuilt when none is missing, else missing, naming by their refs the
+// accounts that are and no other (D31): a truth holds one to three
+// accounts, so that the totals sum several and are missing for one while
+// another has a value. Each missing day of an account lies in exactly one
+// run of one of its issues for each of its reasons, no issue holds a day
+// that does not give its reason, and each counts its days and the days
+// whose only reason it is, in order. Beside each day that an anchor stands
+// for, and no other, is Schwab's figure, whose parts, on an exact day, sum
+// to the day's value less the anchor's liquidation value. The same input,
+// valued twice, gives the same series.
+//
 // What no stretch can see is not checked: a row missing before the first
 // anchor or after the last, which looks like holdings before the history,
 // or coverage that holds a day whole without all its rows, where a
@@ -1039,6 +1062,7 @@ func TestSoundness(t *testing.T) {
 	var misplaced, clean, rounded, joined atomic.Int64
 	var held, empty, later, cut, unknownFile, voided, unknownRows atomic.Int64
 	var halted, noCandle, zeroMarks, unreadDays, provisional atomic.Int64
+	var summed, named, issues atomic.Int64
 	t.Run("seeds", func(t *testing.T) {
 		for seed := range uint64(*seeds) {
 			t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
@@ -1046,6 +1070,13 @@ func TestSoundness(t *testing.T) {
 				rnd := rand.New(rand.NewPCG(seed, 5))
 				tr := newTruth(t, rnd)
 				o := outcomeOf(t, tr, tr.render(t))
+				if again, err := Compute(o.input, o.options); err != nil || !reflect.DeepEqual(again, o.series) {
+					t.Errorf("the same input, valued again, gives another series (%v)", err)
+				}
+				sm, nm, is := checkSeries(t, o, "")
+				summed.Add(int64(sm))
+				named.Add(int64(nm))
+				issues.Add(int64(is))
 				misplaced.Add(int64(checkAnchors(t, tr, o)))
 				c, r, j := checkStretches(t, tr, o)
 				clean.Add(int64(c))
@@ -1094,6 +1125,9 @@ func TestSoundness(t *testing.T) {
 		{zeroMarks.Load(), "days missing for a mark of 0"},
 		{unreadDays.Load(), "days missing for a stock unread"},
 		{provisional.Load(), "days noted for a provisional candle"},
+		{summed.Load(), "total days that sum two accounts' values or more"},
+		{named.Load(), "total days missing for an account while another has a value"},
+		{issues.Load(), "issues of missing days"},
 	} {
 		t.Logf("%d %s", c.n, c.what)
 		if c.n == 0 {
@@ -1470,6 +1504,7 @@ func ceilCents(micros int64, price *big.Rat) int64 {
 func checkTruth(t *testing.T, tr *truth, o *outcome, what string) (n, later int) {
 	t.Helper()
 	if what != "" {
+		checkSeries(t, o, what)
 		what += ": "
 	}
 	for _, as := range o.series.Accounts {
@@ -1606,6 +1641,164 @@ func checkTruth(t *testing.T, tr *truth, o *outcome, what string) (n, later int)
 		}
 	}
 	return n, later
+}
+
+// checkSeries checks what o's series says of its days as a whole, o being
+// what the engine makes of a truth rendered and perturbed by what ("" for
+// none), and returns how many total days sum the values of two accounts or
+// more, how many are missing for an account while another has a value, and
+// how many issues the series holds:
+//
+//   - the total of each day is the sum of the accounts' values, exact when
+//     every account is and rebuilt when none is missing (D31); else it is
+//     missing, for the one reason account_missing, which names by their
+//     refs the accounts that are missing, and no other;
+//   - each missing day of an account lies in exactly one run of one of its
+//     issues for each reason that it gives, and no issue holds a day that
+//     does not give its reason; each issue counts the days of its runs,
+//     which are in order, apart and not adjacent, and the days whose only
+//     reason it is, and has a fix; and the issues are in order of account,
+//     then of the days recovered and of the days, most first;
+//   - Schwab's figure stands beside each day that an anchor stands for,
+//     and no other, with the anchor's liquidation value, and, on an exact
+//     day, the day's value less it, which its parts sum to exactly (§8.3).
+func checkSeries(t *testing.T, o *outcome, what string) (summed, named, issues int) {
+	t.Helper()
+	if what != "" {
+		what += ": "
+	}
+	s := o.series
+	for j, d := range s.Total {
+		var missing []string
+		mark, sum, valued := Exact, int64(0), 0
+		for _, as := range s.Accounts {
+			x := as.Days[j]
+			switch x.Mark {
+			case Missing:
+				missing = append(missing, fmt.Sprintf("A%d", as.AccountID))
+				continue
+			case Rebuilt:
+				mark = Rebuilt
+			}
+			sum += *x.Cents
+			valued++
+		}
+		switch {
+		case d.Day != s.Accounts[0].Days[j].Day:
+			t.Errorf("%sthe total's day %d is %s, the accounts' %s", what, j, d.Day, s.Accounts[0].Days[j].Day)
+		case len(missing) > 0:
+			if d.Mark != Missing || d.Cents != nil || len(d.Reasons) != 1 || d.Reasons[0].Code != "account_missing" || !slices.Equal(d.Reasons[0].Refs, missing) {
+				t.Errorf("%sthe total of %s is %s %s %v; want missing, account_missing naming %v", what, d.Day, d.Mark, worth(d.Cents), d.Reasons, missing)
+			}
+			if valued > 0 {
+				named++
+			}
+		case d.Mark != mark || d.Cents == nil || *d.Cents != sum || len(d.Reasons) > 0:
+			t.Errorf("%sthe total of %s is %s %s %v; want %s %s, the sum of the accounts' values", what, d.Day, d.Mark, worth(d.Cents), d.Reasons,
+				mark, formatCents(sum))
+		case valued > 1:
+			summed++
+		}
+	}
+	// seen are the accounts whose issues have come.
+	seen := map[int64]bool{}
+	for k, is := range s.Issues {
+		if k > 0 && s.Issues[k-1].AccountID != is.AccountID && seen[is.AccountID] {
+			t.Errorf("%saccount %d's issues are not together", what, is.AccountID)
+		}
+		seen[is.AccountID] = true
+	}
+	for _, as := range s.Accounts {
+		var mine []Issue
+		for _, is := range s.Issues {
+			if is.AccountID == as.AccountID {
+				mine = append(mine, is)
+			}
+		}
+		issues += len(mine)
+		// on are the issues, by index in mine, whose runs hold each day.
+		on := map[nytime.Date][]int{}
+		for k, is := range mine {
+			if k > 0 && cmp.Or(cmp.Compare(mine[k-1].Recovers, is.Recovers), cmp.Compare(mine[k-1].Days, is.Days)) < 0 {
+				t.Errorf("%saccount %d's issue %s (%d days, %d recovered) comes after %s (%d, %d)", what, as.AccountID, is.Code, is.Days, is.Recovers,
+					mine[k-1].Code, mine[k-1].Days, mine[k-1].Recovers)
+			}
+			days := 0
+			for r, run := range is.Runs {
+				if run[0] > run[1] || r > 0 && run[0] <= mustDays(t, is.Runs[r-1][1], 1) {
+					t.Errorf("%saccount %d's issue %s has the runs %v, not in order, apart and not adjacent", what, as.AccountID, is.Code, is.Runs)
+					break
+				}
+				for d := run[0]; d <= run[1]; d = mustDays(t, d, 1) {
+					on[d] = append(on[d], k)
+					days++
+				}
+			}
+			if is.Days != days || is.Fix == "" {
+				t.Errorf("%saccount %d's issue %s counts %d days, its runs %v hold %d; its fix is %q", what, as.AccountID, is.Code, is.Days, is.Runs, days, is.Fix)
+			}
+		}
+		// cause reports whether the issue at k is r's.
+		cause := func(k int, r Reason) bool {
+			is := mine[k]
+			return sameReason(r, Reason{Code: is.Code, IDs: is.IDs, Refs: is.Refs, Text: is.Text})
+		}
+		recovers := make([]int, len(mine))
+		for _, d := range as.Days {
+			if d.Mark != Missing {
+				if len(on[d.Day]) > 0 {
+					t.Errorf("%saccount %d's %s is %s, and in its issue %s", what, as.AccountID, d.Day, d.Mark, mine[on[d.Day][0]].Code)
+				}
+				continue
+			}
+			var reasons []Reason
+			for _, r := range d.Reasons {
+				if !slices.ContainsFunc(reasons, func(x Reason) bool { return sameReason(x, r) }) {
+					reasons = append(reasons, r)
+				}
+				if n := len(slices.DeleteFunc(slices.Clone(on[d.Day]), func(k int) bool { return !cause(k, r) })); n != 1 {
+					t.Errorf("%saccount %d's %s, missing %s, is in %d runs of its issues of that reason", what, as.AccountID, d.Day, r.Code, n)
+				}
+			}
+			for _, k := range on[d.Day] {
+				if !slices.ContainsFunc(reasons, func(r Reason) bool { return cause(k, r) }) {
+					t.Errorf("%saccount %d's %s is in its issue %s, which is none of its reasons %v", what, as.AccountID, d.Day, mine[k].Code, codes(d.Reasons))
+				}
+			}
+			if len(reasons) == 1 && len(on[d.Day]) == 1 {
+				recovers[on[d.Day][0]]++
+			}
+		}
+		for k, is := range mine {
+			if is.Recovers != recovers[k] {
+				t.Errorf("%saccount %d's issue %s recovers %d days, want %d", what, as.AccountID, is.Code, is.Recovers, recovers[k])
+			}
+		}
+		for _, d := range as.Days {
+			if (d.Path == pathAt) != (d.Schwab != nil) {
+				t.Errorf("%saccount %d's %s, %s from %s, has Schwab's figure %+v", what, as.AccountID, d.Day, d.Path, d.Anchor, d.Schwab)
+				continue
+			}
+			if d.Schwab == nil {
+				continue
+			}
+			x, f := anchorOf(t, o.accounts[as.AccountID], d.Anchor), d.Schwab
+			if f.Snapshot != d.Anchor || !f.FetchedAt.Equal(x.FetchedAt) || !sameCents(f.LiquidationCents, x.snap.LiquidationCents) {
+				t.Errorf("%saccount %d's %s, at %s, has Schwab's figure %+v", what, as.AccountID, d.Day, d.Anchor, f)
+			}
+			switch {
+			case d.Mark != Exact:
+				if f.DiffCents != nil || f.PriceCents != 0 || f.WindowCents != 0 {
+					t.Errorf("%saccount %d's %s, %s, differs from Schwab's figure by %s, of %d and %d", what, as.AccountID, d.Day, d.Mark,
+						worth(f.DiffCents), f.PriceCents, f.WindowCents)
+				}
+			case f.DiffCents == nil || *f.DiffCents != *d.Cents-*f.LiquidationCents || *f.DiffCents != f.PriceCents+f.WindowCents:
+				t.Errorf("%saccount %d's %s, worth %s, differs from Schwab's %s by %s, of %s in prices and %s in the window", what, as.AccountID,
+					d.Day, formatCents(*d.Cents), worth(f.LiquidationCents), worth(f.DiffCents), formatCents(f.PriceCents), formatCents(f.WindowCents))
+			}
+		}
+	}
+	return summed, named, issues
 }
 
 // checkDays checks o's days against tr, the truth o is of: each exact and
@@ -2144,6 +2337,7 @@ func provisionalCandle(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int 
 		bars[slices.IndexFunc(bars, func(b history.PriceBar) bool { return b.Day == at.session })].Stamp = nyAt(t, at.session, 0, 0).UnixMilli()
 		after := outcomeOf(t, tr, in)
 		what := fmt.Sprintf("%s's candle of %s stamped at midnight", at.id, at.session)
+		checkSeries(t, after, what)
 		for _, as := range o.series.Accounts {
 			now := seriesOf(t, after, as.AccountID)
 			for i, was := range as.Days {

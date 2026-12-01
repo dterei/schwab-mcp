@@ -44,8 +44,9 @@ const everyDay nytime.Date = "9999-12-31"
 
 // pricesOf is the prices step (D25): it returns the observations of each
 // instrument that a day of accounts, the engine's accounts of in, holds as
-// its place gives it, places holding each account's places of the days
-// days, in order.
+// its place gives it, or that the anchor that stands for the day held,
+// which Schwab's figure beside the day prices; places holding each
+// account's places of the days days, in order.
 //
 //   - A stock or an ETF with a ticker takes closes: of a session, the close
 //     of the candle that its basis read served, its latest answered read
@@ -105,7 +106,12 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 	}
 	for i, a := range accounts {
 		for _, p := range places[i] {
-			for _, id := range slices.Sorted(maps.Keys(p.held.micros)) {
+			ids := slices.Collect(maps.Keys(p.held.micros))
+			if p.path == pathAt {
+				ids = append(ids, slices.Collect(maps.Keys(p.from.held.micros))...)
+			}
+			slices.Sort(ids)
+			for _, id := range slices.Compact(ids) {
 				ip := pr.ids[id]
 				if ip == nil {
 					ip = f.instrument(id, sessions)
