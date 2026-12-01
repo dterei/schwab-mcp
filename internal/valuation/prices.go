@@ -142,7 +142,7 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 			sessions = append(sessions, c.session)
 		}
 	}
-	for i := range accounts {
+	for i, a := range accounts {
 		for _, p := range places[i] {
 			for _, id := range p.ids() {
 				if pr.ids[id] == nil {
@@ -150,7 +150,18 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 				}
 			}
 		}
+		// A row whose quantity may be restated leaves what a day that it
+		// enters holds of its instrument unknown, though no day holds it
+		// (account.restatedIn).
+		for _, d := range a.restated {
+			for _, id := range d.r.exact {
+				if pr.ids[id] == nil {
+					pr.ids[id] = f.instrument(id, sessions)
+				}
+			}
+		}
 	}
+
 	for _, id := range slices.Sorted(maps.Keys(pr.ids)) {
 		ip := pr.ids[id]
 		if ip.closes != nil {

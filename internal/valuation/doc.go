@@ -177,13 +177,14 @@
 // export gives otherwise may be on the basis of a later split
 // (quantity_basis_unknown): its own price, checked against its day's close
 // times B, settles it, or a stretch whose snapshots agree, and else the days
-// it enters are unpriced. A History row linked to an API row never counts,
-// so that the API row's quantity is the one used, which RS §3.3 shows on its
-// day's basis, though whether the API restates one is still open (S2). A
-// change of identity, as a reverse split, is two rows of two securities
-// (D24), which the uniform rule applies to, and whose old CUSIP a path holds
-// below 0. An id that two securities may share, which your decision or two
-// CUSIPs say, is never priced (id_conflict).
+// it enters are unpriced, those whose path holds none of its instrument
+// too, since they may hold some. A History row linked to an API row never
+// counts, so that the API row's quantity is the one used, which RS §3.3
+// shows on its day's basis, though whether the API restates one is still
+// open (S2). A change of identity, as a reverse split, is two rows of two
+// securities (D24), which the uniform rule applies to, and whose old CUSIP a
+// path holds below 0. An id that two securities may share, which your
+// decision or two CUSIPs say, is never priced (id_conflict).
 //
 // Compute gives, of the set of accounts that the input was read for, every
 // calendar day of each account, with where its holdings come from, their

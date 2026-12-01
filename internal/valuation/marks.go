@@ -162,7 +162,8 @@ func (p *prices) observe(account int64, id string, c calendarDay, from *anchor) 
 //     account's start (empty_before_history); and the notes on its prices.
 //     Its value is its cash and each holding's value, rounded once.
 //   - Any other day is missing, with every reason that leaves a holding
-//     unpriced, and unpriced when its cash and the values of its priced
+//     unpriced, or what it holds of an instrument of none unknown
+//     (restatedIn), and unpriced when its cash and the values of its priced
 //     holdings, summed exactly, do not fit in cents; its cash and its
 //     holdings as the path gives them, and the part of its value that is
 //     known, when that fits: its cash and each holding priced, shown but
@@ -230,6 +231,7 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 			d.Holdings = append(d.Holdings, h)
 		}
 	}
+	reasons = append(reasons, a.restatedIn(p, pr)...)
 	value, fits := sumCents(known)
 	if !fits {
 		reasons = append(reasons, Reason{Code: "unpriced", Text: "the value of the day, its cash and the values of its holdings, does not fit"})
@@ -258,7 +260,35 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 	return d
 }
 
+// restatedIn returns the reasons quantity_basis_unknown of a's rows whose
+// quantity may be restated, which neither a stretch nor their own price
+// settles (restatedCuts), that enter the day p by its path and move an
+// instrument that the day holds none of, as pr says: what the day holds of
+// it is not known, though the path holds none (D23), as a sale of every
+// share that a later split restates, twice as many at half the price,
+// leaves a path that holds half of them before it. Of an instrument that
+// the day holds, the prices step leaves the holding unpriced for the same
+// reason (observe).
+func (a *account) restatedIn(p place, pr *prices) []Reason {
+	var out []Reason
+	for _, d := range a.restated {
+		for _, id := range d.r.exact {
+			ip := pr.ids[id]
+			if p.held.micros[id] != 0 || ip == nil || ip.basis[a.ID] == nil {
+				continue
+			}
+			for _, k := range ip.basis[a.ID].cuts {
+				if k.row == d.r && k.holds(p.day, p.from) && !slices.ContainsFunc(out, func(r Reason) bool { return sameReason(r, k.reason) }) {
+					out = append(out, k.reason)
+				}
+			}
+		}
+	}
+	return out
+}
+
 // schwabOf returns Schwab's figure of the day p, the anchor p.own's own
+
 // day, priced as pr says, beside ours, the day's value, nil when it is
 // missing; and, when the anchor stands for the day (at), what that
 // difference is made of (§8.3 of the design): day are the day's cash and

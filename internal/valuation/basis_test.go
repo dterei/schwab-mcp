@@ -1795,3 +1795,30 @@ func TestRestatedQuantity(t *testing.T) {
 		t.Errorf("a row without a price: the reason is\n%+v, want\n%+v", r, want)
 	}
 }
+
+// A row whose quantity may be restated leaves what the days that it enters
+// by their path hold of its instrument unknown, even when the path holds
+// none of it (D23): of an anchor that holds 20 shares, a History sale of 20
+// at 100.00, of closes of 200.00, which its own price does not settle, may
+// be a sale of 10 at 200.00 that a later split of 2 for 1 restates, so that
+// the days from it on, by the path forward from the anchor, holding no
+// VTI, are missing, quantity_basis_unknown, and not worth the cash alone.
+// A sale of 20 at 200.00, which its price settles, leaves them rebuilt.
+func TestRestatedToNone(t *testing.T) {
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	for _, c := range []struct {
+		what  string
+		price float64
+		want  string
+	}{
+		{"its price unsettled", 100, "missing forward S0 quantity_basis_unknown"},
+		{"its price settled", 200, "rebuilt forward S0 one_sided"},
+	} {
+		x := fileRow("C1.1", "2026-06-03", "2026-06-03", 400000, history.ValMove{Instrument: "VTI", Micros: new(int64(-20_000_000)), Price: new(c.price)})
+		x.Kind, x.Category, x.Flags = "Sell", "sell", []string{"restated_quantity"}
+		in := basisInput([]history.ValRow{x}, nil, map[string]*history.ValPrices{"VTI": flatRead(t, 200)},
+			snapshotOf(t, "S0", 1, at("2026-05-20", 16, 5), 0, held{"VTI", 20_000_000, 200}))
+		s := valued(t, in, "2026-06-03", "2026-06-05", at("2026-06-24", 12, 0), nil)
+		sameDays(t, "a sale of every share, restated, "+c.what, s, map[string]string{"2026-06-03..2026-06-05": c.want})
+	}
+}
