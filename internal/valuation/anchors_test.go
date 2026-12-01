@@ -1,0 +1,210 @@
+package valuation
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dterei/schwab-mcp/internal/history"
+)
+
+// demoSnapshots returns the demo store's first snapshot of each account as
+// its ValuationInput reads them (internal/history's portableDemo records
+// the fixtures' accounts, internal/schwab/schwabtest/testdata/accounts.json,
+// as fetched at 2026-11-06 21:05 UTC, 16:05 New York; these figures were
+// read from a copy of it with Store.ValuationInput):
+//
+//   - S1, of ...135 (account 2, accounts.json:3-157): VTI 12 at 3,748.92,
+//     AAPL 2.1788 at 495.70, 00507V109 10 at 0.00 and SWVXX 1,220.89 at
+//     1,220.89; current liquidationValue 6,997.68, cashBalance 1,532.17,
+//     longMarketValue 4,244.62 and mutualFundValue 1,220.89;
+//   - S2, of ...398 (account 1, :160-302): the put XYZ 260619P00045000
+//     short 2 at -310.00 and META 1 at 603.40; liquidationValue 5,503.84,
+//     cashBalance 5,210.44, longMarketValue 603.40 and
+//     shortOptionMarketValue -310.00;
+//   - S3, of ...783 (account 3, :305-374): no position, and of its current
+//     balances no liquidationValue, cashBalance or holding figure.
+func demoSnapshots() []history.ValSnapshot {
+	at := time.Date(2026, time.November, 6, 21, 5, 0, 0, time.UTC)
+	quantity := func(long, short int64) (*int64, *int64) { return new(long), new(short) }
+	position := func(id, symbol, asset string, long, short int64, value float64) history.ValPosition {
+		p := history.ValPosition{Instrument: id, Symbol: symbol, AssetType: asset, MarketValue: new(value)}
+		p.LongMicros, p.ShortMicros = quantity(long, short)
+		p.PrevLongMicros, p.PrevShortMicros = quantity(long, short)
+		return p
+	}
+	figures := func(pairs ...any) map[string]*int64 {
+		m := map[string]*int64{}
+		for i := 0; i < len(pairs); i += 2 {
+			m[pairs[i].(string)] = new(int64(pairs[i+1].(int)))
+		}
+		return m
+	}
+	return []history.ValSnapshot{
+		{
+			Ref: "S1", AccountID: 2, FetchedAt: at, MarketDate: "2026-11-06",
+			LiquidationCents: new(int64(699768)), InitialCents: new(int64(697501)), CashBalanceCents: new(int64(153217)),
+			Figures: figures("accruedInterest", 0, "bondValue", 0, "cashBalance", 153217, "liquidationValue", 699768,
+				"longMarketValue", 424462, "longOptionMarketValue", 0, "moneyMarketFund", 0, "mutualFundValue", 122089,
+				"savings", 0, "shortMarketValue", 0, "shortOptionMarketValue", 0),
+			Positions: []history.ValPosition{
+				position("VTI", "VTI", "COLLECTIVE_INVESTMENT", 12_000_000, 0, 3748.92),
+				position("AAPL", "AAPL", "EQUITY", 2_178_800, 0, 495.7),
+				position("00507V109", "00507V109", "EQUITY", 10_000_000, 0, 0),
+				position("SWVXX", "SWVXX", "MUTUAL_FUND", 1_220_890_000, 0, 1220.89),
+			},
+		},
+		{
+			Ref: "S2", AccountID: 1, FetchedAt: at, MarketDate: "2026-11-06",
+			LiquidationCents: new(int64(550384)), InitialCents: new(int64(550063)), CashBalanceCents: new(int64(521044)),
+			Figures: figures("accruedInterest", 0, "bondValue", 0, "cashBalance", 521044, "liquidationValue", 550384,
+				"longMarketValue", 60340, "longOptionMarketValue", 0, "marginBalance", 0, "moneyMarketFund", 0,
+				"mutualFundValue", 0, "savings", 0, "shortBalance", 0, "shortMarketValue", 0, "shortOptionMarketValue", -31000),
+			Positions: []history.ValPosition{
+				position("XYZ260619P00045000", "XYZ   260619P00045000", "OPTION", 0, 2_000_000, -310),
+				position("META", "META", "EQUITY", 1_000_000, 0, 603.4),
+			},
+		},
+		{
+			Ref: "S3", AccountID: 3, FetchedAt: at, MarketDate: "2026-11-06", InitialCents: new(int64(485550)),
+			Figures: figures("availableFunds", 435500, "buyingPower", 871000, "equity", 486812, "longMarginValue", 99787,
+				"maintenanceRequirement", 29936, "marginBalance", 0, "shortBalance", 0, "sma", 435500),
+		},
+	}
+}
+
+// A snapshot anchors its account when it proves itself (A1-A6). The demo
+// store's S1 and S2 are admitted, their positions confirmed by Schwab's
+// holding figures (5,465.51 = 4,244.62 + 1,220.89; 293.40 = 603.40 -
+// 310.00), with the cash of their cashBalance, 1,532.17 and 5,210.44,
+// which is their liquidation values less their positions' market values,
+// and their holdings by id, the put short at -2; S3, which
+// has no current liquidation value and nothing to check positions against,
+// is refused. S1 without its AAPL is refused, naming both sums. A
+// cashBalance within a cent a position of the liquidation value less the
+// market values is the cash, and one further off is not: the cash is then
+// the liquidation value less the market values, noted with both. So is a
+// margin account's whose cashBalance reads 0 while marginBalance and
+// shortBalance hold the cash. Positions that share an id sum, long less
+// short. One taken in session is admitted for the session under way; one
+// with a position unread, or with none of Schwab's holding figures sent
+// and its liquidation value less cashBalance, savings and moneyMarketFund
+// short of its positions, or taken before the calendar, is refused. Two
+// snapshots of one instant that agree are both admitted, and two that do
+// not are both refused.
+func TestAnchorAdmission(t *testing.T) {
+	demo := demoSnapshots()
+	as := accounts(t, inputOf(nil, nil, demo...))
+	s1, s2, s3 := anchorOf(t, as[2], "S1"), anchorOf(t, as[1], "S2"), anchorOf(t, as[3], "S3")
+	for _, c := range []struct {
+		a    *anchor
+		cash int64
+		held holdings
+	}{
+		{s1, 153217, holdingsOf(153217, "VTI", int64(12_000_000), "AAPL", int64(2_178_800), "00507V109", int64(10_000_000),
+			"SWVXX", int64(1_220_890_000))},
+		{s2, 521044, holdingsOf(521044, "XYZ260619P00045000", int64(-2_000_000), "META", int64(1_000_000))},
+	} {
+		if !c.a.Admitted || c.a.CashCents != c.cash || c.a.CashFrom != cashFromBalance || !c.a.held.equal(c.held) ||
+			c.a.MarketDate != "2026-11-06" || c.a.InSession || len(c.a.Notes) > 0 {
+			t.Errorf("%s: %+v, holding %+v; want admitted with cash %d from its cashBalance, holding %+v", c.a.Snapshot, c.a.Anchor, c.a.held, c.cash, c.held)
+		}
+	}
+	if s3.Admitted || !slices.Equal(codes(s3.Refused), []string{"no_liquidation_value", "positions_unchecked"}) {
+		t.Errorf("S3: %+v, want refused: no_liquidation_value, positions_unchecked", s3.Anchor)
+	}
+
+	// admitted returns the anchor of v alone.
+	admitted := func(v history.ValSnapshot) *anchor {
+		t.Helper()
+		return anchorOf(t, accounts(t, inputOf(nil, nil, v))[v.AccountID], v.Ref)
+	}
+	noAAPL := demo[0]
+	noAAPL.Positions = slices.Delete(slices.Clone(noAAPL.Positions), 1, 2)
+	if a := admitted(noAAPL); a.Admitted || !slices.Equal(codes(a.Refused), []string{"positions_incomplete"}) ||
+		!strings.Contains(a.Refused[0].Text, "4969.81") || !strings.Contains(a.Refused[0].Text, "5465.51") {
+		t.Errorf("S1 without AAPL: %+v, want refused positions_incomplete, with 4969.81 and 5465.51", a.Anchor)
+	}
+	for _, c := range []struct {
+		balance, cash int64
+		from          string
+	}{
+		{153217 + 4, 153217 + 4, cashFromBalance},
+		{153217 - 4, 153217 - 4, cashFromBalance},
+		{153217 + 5, 153217, cashFromLiquidation},
+	} {
+		v := demo[0]
+		v.CashBalanceCents = new(c.balance)
+		a := admitted(v)
+		noted := slices.Equal(codes(a.Notes), []string{"cash_from_liquidation"})
+		if !a.Admitted || a.CashCents != c.cash || a.held.cash != c.cash || a.CashFrom != c.from || noted != (c.from == cashFromLiquidation) ||
+			noted && (!strings.Contains(a.Notes[0].Text, "1532.17") || !strings.Contains(a.Notes[0].Text, formatCents(c.balance))) {
+			t.Errorf("S1 with a cashBalance of %d: %+v, want cash %d from %s", c.balance, a.Anchor, c.cash, c.from)
+		}
+	}
+
+	at := nyAt(t, "2026-11-06", 16, 5)
+	margin := snapshotOf(t, "S4", 4, at, 0, held{"META", 1_000_000, 603.40}, held{"XYZ", -10_000_000, 50})
+	margin.LiquidationCents = new(int64(700000))
+	margin.Figures["liquidationValue"] = margin.LiquidationCents
+	margin.Figures["marginBalance"], margin.Figures["shortBalance"] = new(int64(189660)), new(int64(500000))
+	if a := admitted(margin); !a.Admitted || a.CashCents != 689660 || a.CashFrom != cashFromLiquidation ||
+		!slices.Equal(codes(a.Notes), []string{"cash_from_liquidation"}) || !strings.Contains(a.Notes[0].Text, "6896.60") ||
+		!a.held.equal(holdingsOf(689660, "META", int64(1_000_000), "XYZ", int64(-10_000_000))) {
+		t.Errorf("a margin account's answer: %+v, holding %+v; want cash 6896.60 from its liquidation value, noted", a.Anchor, a.held)
+	}
+
+	shared := snapshotOf(t, "S5", 5, at, 100000, held{"AAPL", 2_178_800, 227.51}, held{"AAPL", -1_000_000, 227.51})
+	shared.Positions[1].Symbol = "037833100"
+	if a := admitted(shared); !a.Admitted || !a.held.equal(holdingsOf(100000, "AAPL", int64(1_178_800))) {
+		t.Errorf("two positions of AAPL: %+v, holding %+v; want AAPL 1.1788", a.Anchor, a.held)
+	}
+
+	during := snapshotOf(t, "S6", 6, nyAt(t, "2026-11-09", 11, 0), 100000, held{"META", 1_000_000, 600})
+	if a := admitted(during); !a.Admitted || !a.InSession || a.MarketDate != "2026-11-09" || during.MarketDate != "2026-11-06" {
+		t.Errorf("in session: %+v, want admitted in the session of 2026-11-09", a.Anchor)
+	}
+
+	unread := snapshotOf(t, "S7", 7, at, 100000, held{"META", 1_000_000, 603.40})
+	unread.Positions[0].LongMicros = nil
+	if a := admitted(unread); a.Admitted || !slices.Equal(codes(a.Refused), []string{"position_unread"}) ||
+		!slices.Equal(a.Refused[0].IDs, []string{"META"}) {
+		t.Errorf("a position of no quantity: %+v, want refused position_unread", a.Anchor)
+	}
+
+	figureless := snapshotOf(t, "S8", 8, at, 100000, held{"META", 1_000_000, 603.40})
+	for _, name := range holdingFigures {
+		delete(figureless.Figures, name)
+	}
+	if a := admitted(figureless); !a.Admitted {
+		t.Errorf("no holding figures, and liquidationValue less cashBalance the positions': %+v, want admitted", a.Anchor)
+	}
+	figureless.Figures["savings"] = new(int64(5000))
+	if a := admitted(figureless); a.Admitted || !slices.Equal(codes(a.Refused), []string{"positions_incomplete"}) {
+		t.Errorf("no holding figures, and savings of 50.00 besides: %+v, want refused positions_incomplete", a.Anchor)
+	}
+
+	old := snapshotOf(t, "S9", 9, at, 100000)
+	old.MarketDate, old.InSessionDate = "", ""
+	if a := admitted(old); a.Admitted || !slices.Equal(codes(a.Refused), []string{"before_calendar"}) {
+		t.Errorf("before the calendar: %+v, want refused before_calendar", a.Anchor)
+	}
+
+	twin := func(ref string, cash int64) history.ValSnapshot {
+		v := snapshotOf(t, ref, 10, at, cash, held{"META", 1_000_000, 603.40})
+		v.Flags = []string{"snapshot_conflict"}
+		return v
+	}
+	same := accounts(t, inputOf(nil, nil, twin("S10", 100000), twin("S11", 100000)))[10]
+	differ := accounts(t, inputOf(nil, nil, twin("S10", 100000), twin("S11", 100001)))[10]
+	for _, ref := range []string{"S10", "S11"} {
+		if a := anchorOf(t, same, ref); !a.Admitted {
+			t.Errorf("%s, of an instant whose snapshots agree: %+v, want admitted", ref, a.Anchor)
+		}
+		if a := anchorOf(t, differ, ref); a.Admitted || !slices.Equal(codes(a.Refused), []string{"conflict"}) ||
+			!slices.Equal(a.Refused[0].Refs, []string{"S10", "S11"}) {
+			t.Errorf("%s, of an instant whose snapshots differ: %+v, want refused conflict", ref, a.Anchor)
+		}
+	}
+}

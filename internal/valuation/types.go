@@ -1,0 +1,282 @@
+package valuation
+
+import (
+	"time"
+
+	"github.com/dterei/schwab-mcp/internal/nytime"
+)
+
+// A Mark says how a day's value is known.
+type Mark string
+
+const (
+	// Exact is a day that an admitted anchor stands for, whose holdings
+	// are all priced by observations of the day.
+	Exact Mark = "exact"
+	// Rebuilt is a day whose holdings the rows rebuild from an anchor,
+	// all priced, with nothing in doubt on the way.
+	Rebuilt Mark = "rebuilt"
+	// Missing is any other day: it has no value, only its reasons.
+	Missing Mark = "missing"
+)
+
+// Options say which days to value, and as of when.
+type Options struct {
+	// From and To are the first and last days to value; "" for the first
+	// day a path reaches, and for the last day that has ended at Now.
+	From, To nytime.Date
+	// Now is the time of the valuation, which says which days have ended.
+	Now time.Time
+	// Holdings are the days whose holdings each Day keeps.
+	Holdings []nytime.Date
+}
+
+// A Series is the value of each calendar day of a set of accounts, and of
+// their total.
+type Series struct {
+	// Version is the version of the rules it was worked out by.
+	Version int
+	// From and To are its first and last days.
+	From, To nytime.Date
+	// Accounts are the set's accounts, by id.
+	Accounts []AccountSeries
+	// Total is the set's total of each day, of AccountID 0.
+	Total []Day
+	// Stretches are the stretches between each account's consecutive
+	// admitted anchors, by account and then by time.
+	Stretches []Stretch
+	// Issues are the reasons of the missing days grouped by cause, each
+	// with its runs of days and what fixes it.
+	Issues []Issue
+}
+
+// An AccountSeries is the value of each calendar day of one account.
+type AccountSeries struct {
+	AccountID int64
+	// Label names the account as the exports and the flows do.
+	Label string
+	// Type is CASH or MARGIN, as its latest snapshot gives it; "" when
+	// none does.
+	Type string
+	// Anchors are its snapshots, admitted or refused, by when they were
+	// fetched.
+	Anchors []Anchor
+	// Splits are the splits of what it held.
+	Splits []Split
+	// Days are every calendar day from the series' From to its To.
+	Days []Day
+}
+
+// A Day is the value of an account, or of the total, at the end of a
+// calendar day.
+type Day struct {
+	Day  nytime.Date
+	Mark Mark
+	// Cents is the value, nil when the day is missing.
+	Cents *int64
+	// KnownCents is, on a missing day whose cash is known, the cash and
+	// every holding that is priced: shown, never used as a value.
+	KnownCents *int64
+	// CashCents is the cash at the end of the day, nil when not known.
+	CashCents *int64
+	// Anchor is the snapshot, S and its number, that the holdings come
+	// from, and Path how: at (an anchor that stands for the day), back
+	// (from a later anchor) or forward (from an earlier one).
+	Anchor, Path string
+	// Holdings are what was held, on the days of Options.Holdings.
+	Holdings []Holding
+	// Reasons say why the day is missing, at least one; Notes say what an
+	// exact or rebuilt day rests on, and never change its mark.
+	Reasons, Notes []Reason
+	// Schwab holds Schwab's own figures, on a day an anchor stands for.
+	Schwab *Schwab
+	// Covered says that the day's flows are known: a carrier covers it.
+	Covered bool
+}
+
+// A Holding is what was held of one instrument at the end of a day, and
+// its value.
+type Holding struct {
+	// ID is the instrument's id, Symbol its symbol and Kind its kind, as
+	// the input's instrument gives them.
+	ID, Symbol, Kind string
+	// Micros is the quantity as held, in millionths of a share or a
+	// contract.
+	Micros int64
+	// Basis is B, by which a quantity as held is multiplied to be on the
+	// basis of the price's read: the splits credited after the day and
+	// applied in the read, divided by those credited on or before it and
+	// not applied.
+	Basis Ratio
+	// Price is its price, nil when it is not priced, and Cents its value,
+	// nil then too.
+	Price *Price
+	Cents *int64
+	// SchwabCents is the market value of the anchor's position of it, on
+	// a day an anchor stands for.
+	SchwabCents *int64
+}
+
+// A Ratio is a ratio of two whole numbers, Num/Den, each above 0: a
+// split's, 2/1 for a 2-for-1 split, or a product of them.
+type Ratio struct {
+	Num, Den int64
+}
+
+// A Price is what a holding is priced at on a day.
+type Price struct {
+	// Source is close (the session's close, as a read of daily prices
+	// served it), mark (an anchor's market value of the position, per
+	// unit) or unit (1, a money market fund's).
+	Source string
+	// Session is the session it is of: the day's, or the last before it.
+	Session nytime.Date
+	// PerUnit is the price of a share; of a contract, its multiplier in
+	// it, for a mark; 1 for a unit.
+	PerUnit float64
+	// From is where it comes from: a read of prices, P and its number, or
+	// a snapshot, S and its number.
+	From string
+}
+
+// Schwab is Schwab's own figure of a day that an anchor stands for, beside
+// the day's value, and what the difference between them is made of.
+type Schwab struct {
+	// Snapshot is the anchor, S and its number, and FetchedAt when it was
+	// fetched.
+	Snapshot  string
+	FetchedAt time.Time
+	// LiquidationCents is its liquidation value at FetchedAt, at evening
+	// prices.
+	LiquidationCents *int64
+	// DiffCents is the day's value less LiquidationCents, of which
+	// PriceCents is the closes against Schwab's market values and
+	// WindowCents what the rows posted between the snapshot and the end of
+	// the day moved.
+	DiffCents   *int64
+	PriceCents  int64
+	WindowCents int64
+	// NextInitialCents is the next snapshot's initial liquidation value,
+	// when that snapshot was fetched before the next session opened.
+	NextInitialCents *int64
+}
+
+// An Anchor is a snapshot of an account, and whether its holdings and
+// cash can anchor the account's (A1-A6).
+type Anchor struct {
+	// Snapshot is its ref, S and its number, and FetchedAt when it was
+	// fetched.
+	Snapshot  string
+	FetchedAt time.Time
+	// MarketDate is the session whose holdings it holds: the last session
+	// closed when it was fetched, or, InSession, the session under way
+	// then. One taken in session anchors holdings and stands for no day.
+	MarketDate nytime.Date
+	InSession  bool
+	// Admitted says that it anchors the account; Refused says why not, at
+	// least one reason when it does not.
+	Admitted bool
+	Refused  []Reason
+	// CashCents is its cash, when admitted, and CashFrom where it comes
+	// from: cash_balance (Schwab's cashBalance) or liquidation (its
+	// liquidation value less its positions' market values).
+	CashCents int64
+	CashFrom  string
+	// PrevSessionAgrees says whether the quantities of the session before,
+	// as Schwab sent them, are those rebuilt at the end of that session;
+	// nil when not compared.
+	PrevSessionAgrees *bool
+	// Notes say what its cash and holdings rest on: its cash from its
+	// liquidation value (cash_from_liquidation), and the rows that its
+	// fetch fell inside the posting window of, placed by assumption
+	// (posting_assumed).
+	Notes []Reason
+}
+
+// A Split is a split of an instrument: from Ex on, one share is Ratio
+// shares of before.
+type Split struct {
+	// ID is the instrument's id.
+	ID string
+	// Ex is the first session on the new basis, "" when not known, and
+	// Credit the day of the row that credited the account's shares, ""
+	// for none.
+	Ex, Credit nytime.Date
+	Ratio      Ratio
+	// From is how it is known: revision (two reads of prices whose closes
+	// differ by its ratio), credit (its credit row) or decision (yours).
+	From string
+	// Refs are the credit row and the reads that show it.
+	Refs []string
+	// Applied says that the basis read of the instrument's prices holds
+	// it.
+	Applied bool
+}
+
+// A Stretch is the days between two consecutive admitted anchors of an
+// account, and what the rows do not explain of the difference between
+// them.
+type Stretch struct {
+	AccountID int64
+	// From and To are the two anchors, S and their numbers.
+	From, To string
+	// Crossable says that a rebuild can cross it: every day from the first
+	// anchor's market date to the second's is covered, and no row of
+	// unknown amount or quantity was posted between their fetches.
+	Crossable bool
+	// Agrees says that what the rows do not explain is within the
+	// tolerance: 0 cents, but a cent a position of each anchor whose cash
+	// is its liquidation value less its positions' market values, and 0
+	// millionths of each instrument, but 50 for each History row of it
+	// posted between them.
+	Agrees bool
+	// CashCents and Micros are what the rows do not explain, Δ: the
+	// second anchor's opening holdings less the first's, of cash and of
+	// each instrument whose difference is not 0, by id.
+	CashCents int64
+	Micros    map[string]int64
+	// Candidates are, when it does not agree, the rows that may explain
+	// it.
+	Candidates []Candidate
+}
+
+// A Candidate is a row that may explain a stretch that does not agree.
+type Candidate struct {
+	// Ref is the row's ref; Why is why it may: how it does not count
+	// (held_out, uncertain, gone, invalid, linked, user), the flag that
+	// questions it, pending, posting_assumed or unknown_row; Settle is
+	// the command that settles it, or why there is none.
+	Ref, Why, Settle string
+	// Explains says that its cash and quantities, or less them, are what
+	// the rows do not explain, alone or with one other candidate.
+	Explains bool
+}
+
+// A Reason says why a day is missing or an anchor refused, or notes what
+// a day or an anchor rests on.
+type Reason struct {
+	// Code is what it is, such as no_liquidation_value or one_sided.
+	Code string
+	// IDs are the instruments it is about, and Refs the rows, snapshots
+	// and reads.
+	IDs, Refs []string
+	// Text says it in a sentence, of identifiers and masked text only.
+	Text string
+}
+
+// An Issue is one cause of missing days of an account, with the days it
+// makes missing and what fixes it.
+type Issue struct {
+	AccountID int64
+	Code      string
+	IDs, Refs []string
+	// Runs are the runs of days it makes missing, first and last day of
+	// each, and Days how many days they hold.
+	Runs [][2]nytime.Date
+	Days int
+	// Recovers counts the days whose only reasons are this issue's.
+	Recovers int
+	// Text says what it is; Fix is the command that fixes it, or "none
+	// yet:" and the open question that would.
+	Text, Fix string
+}

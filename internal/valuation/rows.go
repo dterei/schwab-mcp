@@ -1,0 +1,334 @@
+package valuation
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/dterei/schwab-mcp/internal/history"
+	"github.com/dterei/schwab-mcp/internal/nytime"
+)
+
+// holdings are what an account holds, or what rows move: cash, in cents,
+// and each instrument, in millionths, by id. An instrument of 0 is not
+// kept, so that two equal holdings hold the same ids.
+type holdings struct {
+	cash   int64
+	micros map[string]int64
+}
+
+// addMicros adds m millionths of the instrument id.
+func (h *holdings) addMicros(id string, m int64) {
+	if m == 0 {
+		return
+	}
+	if h.micros == nil {
+		h.micros = map[string]int64{}
+	}
+	if v := h.micros[id] + m; v != 0 {
+		h.micros[id] = v
+	} else {
+		delete(h.micros, id)
+	}
+}
+
+// add adds sign times o, sign being 1 or -1.
+func (h *holdings) add(o holdings, sign int64) {
+	h.cash += sign * o.cash
+	for id, m := range o.micros {
+		h.addMicros(id, sign*m)
+	}
+}
+
+// clone returns a copy of h.
+func (h holdings) clone() holdings {
+	return holdings{cash: h.cash, micros: maps.Clone(h.micros)}
+}
+
+// equal reports whether h and o hold the same.
+func (h holdings) equal(o holdings) bool {
+	return h.cash == o.cash && maps.Equal(h.micros, o.micros)
+}
+
+// A row is a row of an account as the engine applies it (D11): it moves
+// cash by its amount and each instrument by its moves, whatever its
+// category, never by its legs' cash.
+type row struct {
+	*history.ValRow
+	// moved is what it moved that the store read exactly: its amount, and
+	// each instrument it moved by a known quantity, summed by id.
+	moved holdings
+	// cashUnknown says that its amount is not known, and idsUnknown are
+	// the instruments it moved by a quantity not known, in order.
+	cashUnknown bool
+	idsUnknown  []string
+	// undated says that it has no day, so that nothing places it.
+	undated bool
+	// at is when, by the posting rule, it was posted: an anchor fetched
+	// at or after at holds it (postedBy). from and to bound its posting
+	// window, which is empty for a row with a time: a fetch in [from, to)
+	// places it by assumption.
+	at, from, to time.Time
+	// index is its place among its account's counted rows, in order.
+	index int
+}
+
+// newRow returns x as the engine applies it.
+func newRow(x *history.ValRow) (*row, error) {
+	r := &row{ValRow: x}
+	if x.AmountCents != nil {
+		r.moved.cash = *x.AmountCents
+	} else {
+		r.cashUnknown = true
+	}
+	for _, m := range x.Moves {
+		if m.Micros == nil {
+			if !slices.Contains(r.idsUnknown, m.Instrument) {
+				r.idsUnknown = append(r.idsUnknown, m.Instrument)
+			}
+			continue
+		}
+		r.moved.addMicros(m.Instrument, *m.Micros)
+	}
+	if !x.Time.IsZero() {
+		r.at, r.from, r.to = x.Time, x.Time, x.Time
+		r.undated = x.Day == ""
+		return r, nil
+	}
+	posted := x.PostedDay
+	if posted == "" {
+		posted = x.Day
+	}
+	if posted == "" || x.Day == "" {
+		r.undated = true
+		return r, nil
+	}
+	var err error
+	if r.at, err = clock(posted, 16); err != nil {
+		return nil, fmt.Errorf("row %s: %w", x.Ref, err)
+	}
+	if r.to, err = clock(posted, 24); err != nil {
+		return nil, fmt.Errorf("row %s: %w", x.Ref, err)
+	}
+	evening := x.Day
+	hour := 16
+	if x.Day >= posted {
+		evening, hour = posted, 0
+	}
+	if r.from, err = clock(evening, hour); err != nil {
+		return nil, fmt.Errorf("row %s: %w", x.Ref, err)
+	}
+	return r, nil
+}
+
+// unknown reports whether the store could not read all that r moved, or
+// when.
+func (r *row) unknown() bool {
+	return r.cashUnknown || len(r.idsUnknown) > 0 || r.undated
+}
+
+// postedBy reports whether r was posted at or before t, the instant an
+// anchor was fetched, by the posting rule (D13 of the design, as its R4
+// revises it), and whether that rests on an assumption.
+//
+//   - A row of the API with a time was posted at that time.
+//   - Any other row was posted on its posted date: a file row's posted
+//     date, else its day. Of a fetch on that date it was posted before
+//     when the fetch was at or after 16:00 New York, the scheduled evening
+//     snapshot, and after when it was earlier; of a fetch on an earlier
+//     date it was posted after, and on a later date before.
+//   - Its posting window, the instants it may have been posted at, is its
+//     posted date; for a History row "as of" an earlier day, it starts at
+//     16:00 New York on that day, since History dates what was posted in
+//     an evening, such as month-end interest, on the next business day.
+//     Of a fetch inside the window the rule assumes; outside it, it is
+//     certain.
+//
+// An undated row is posted at no time that the store knows.
+func (r *row) postedBy(t time.Time) (before, assumed bool) {
+	if r.undated {
+		return false, false
+	}
+	return !t.Before(r.at), !t.Before(r.from) && t.Before(r.to)
+}
+
+// clock returns the instant hour o'clock in New York on d; at hour 24, the
+// next day's midnight.
+func clock(d nytime.Date, hour int) (time.Time, error) {
+	day, err := time.Parse(time.DateOnly, string(d))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%q is not a date", d)
+	}
+	y, m, dd := day.Date()
+	return time.Date(y, m, dd, hour, 0, 0, 0, nytime.NewYork()), nil
+}
+
+// compareRows orders rows by day, then by when they were posted, as far as
+// the store knows: an API row's time, else its posted date.
+func compareRows(a, b *row) int {
+	return cmp.Or(cmp.Compare(a.Day, b.Day), a.at.Compare(b.at))
+}
+
+// steps are a prefix sum by day: the days on which it changes, in order,
+// and its value from each.
+type steps struct {
+	days []nytime.Date
+	sums []int64
+}
+
+// add adds v on d, a day on or after every day added before.
+func (s *steps) add(d nytime.Date, v int64) {
+	if n := len(s.days); n > 0 && s.days[n-1] == d {
+		s.sums[n-1] += v
+		return
+	}
+	last := int64(0)
+	if n := len(s.sums); n > 0 {
+		last = s.sums[n-1]
+	}
+	s.days, s.sums = append(s.days, d), append(s.sums, last+v)
+}
+
+// at returns the sum at the end of d.
+func (s steps) at(d nytime.Date) int64 {
+	i, found := slices.BinarySearch(s.days, d)
+	if found {
+		return s.sums[i]
+	}
+	if i == 0 {
+		return 0
+	}
+	return s.sums[i-1]
+}
+
+// sums are L of D13: what an account's counted rows of each day up to a
+// day moved, of what the store read exactly, as prefix sums of cash and of
+// each instrument.
+type sums struct {
+	cash steps
+	ids  map[string]*steps
+}
+
+// sumsOf returns the prefix sums of rows, which are in order.
+func sumsOf(rows []*row) sums {
+	s := sums{ids: map[string]*steps{}}
+	for _, r := range rows {
+		s.cash.add(r.Day, r.moved.cash)
+		for _, id := range slices.Sorted(maps.Keys(r.moved.micros)) {
+			if s.ids[id] == nil {
+				s.ids[id] = &steps{}
+			}
+			s.ids[id].add(r.Day, r.moved.micros[id])
+		}
+	}
+	return s
+}
+
+// at returns L(d): what the rows of every day up to d moved.
+func (s sums) at(d nytime.Date) holdings {
+	h := holdings{cash: s.cash.at(d)}
+	for id, st := range s.ids {
+		h.addMicros(id, st.at(d))
+	}
+	return h
+}
+
+// An account is what the engine works out of one account of the input.
+type account struct {
+	history.ValAccount
+	// rows are its counted rows that have a day, in order (compareRows);
+	// byPosting are the same by when they were posted (row.at).
+	rows, byPosting []*row
+	// uncounted are its rows that do not count and move cash or shares, in
+	// order.
+	uncounted []*row
+	// unknown are its counted rows that moved what the store could not read
+	// exactly, or that have no day: the sums and the opening holdings
+	// leave out what is unknown of them, and an undated one is in no other
+	// list.
+	unknown []*row
+	// sums are L, of rows.
+	sums sums
+	// anchors are its snapshots, admitted or refused, by when they were
+	// fetched.
+	anchors []*anchor
+}
+
+// accountsOf returns the accounts of in, in its order: each with its rows,
+// their sums, and its anchors with their opening holdings.
+func accountsOf(in *history.ValuationInput) ([]*account, error) {
+	var out []*account
+	byID := map[int64]*account{}
+	for _, v := range in.Accounts {
+		a := &account{ValAccount: v}
+		out = append(out, a)
+		byID[v.ID] = a
+	}
+	of := func(x *history.ValRow) (*account, *row, error) {
+		a := byID[x.AccountID]
+		if a == nil {
+			return nil, nil, fmt.Errorf("row %s is of account %d, which the input does not hold", x.Ref, x.AccountID)
+		}
+		r, err := newRow(x)
+		return a, r, err
+	}
+	for i := range in.Rows {
+		a, r, err := of(&in.Rows[i])
+		if err != nil {
+			return nil, err
+		}
+		if r.unknown() {
+			a.unknown = append(a.unknown, r)
+		}
+		if !r.undated {
+			a.rows = append(a.rows, r)
+		}
+	}
+	for i := range in.Uncounted {
+		a, r, err := of(&in.Uncounted[i])
+		if err != nil {
+			return nil, err
+		}
+		a.uncounted = append(a.uncounted, r)
+	}
+	for _, a := range out {
+		slices.SortStableFunc(a.rows, compareRows)
+		slices.SortStableFunc(a.uncounted, compareRows)
+		for i, r := range a.rows {
+			r.index = i
+		}
+		a.byPosting = slices.SortedStableFunc(slices.Values(a.rows), func(x, y *row) int { return x.at.Compare(y.at) })
+		a.sums = sumsOf(a.rows)
+	}
+	for i := range in.Snapshots {
+		v := &in.Snapshots[i]
+		a := byID[v.AccountID]
+		if a == nil {
+			return nil, fmt.Errorf("snapshot %s is of account %d, which the input does not hold", v.Ref, v.AccountID)
+		}
+		a.anchors = append(a.anchors, admit(v))
+	}
+	for _, a := range out {
+		slices.SortStableFunc(a.anchors, func(x, y *anchor) int { return x.FetchedAt.Compare(y.FetchedAt) })
+		conflicts(a.anchors)
+		a.open()
+	}
+	return out, nil
+}
+
+// postedIn returns a's counted rows posted after the instant from and at
+// or before to.
+func (a *account) postedIn(from, to time.Time) []*row {
+	// after finds the first row posted after t.
+	after := func(r *row, t time.Time) int {
+		if r.at.After(t) {
+			return 1
+		}
+		return -1
+	}
+	i, _ := slices.BinarySearchFunc(a.byPosting, from, after)
+	j, _ := slices.BinarySearchFunc(a.byPosting, to, after)
+	return a.byPosting[i:j]
+}

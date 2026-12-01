@@ -2522,6 +2522,7 @@ budget on CI's 4-CPU runners, under `-race`:
 | `internal/history`'s `Reader` tests (`reader_test.go`, and the `Reader`'s reads in `TestViewsHoldNoAccountNumber`) | within the package's 45 s | about 4.5 s more CPU time, 62 s against 58 s, a second of it making their store; the package took 26 to 31 s with them and 22 to 27 s without, back to back on a busy 4-vCPU machine |
 | `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices` so far) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine; its two runs of an empty answer and a 404, and of a 403 and a cut connection, took it from 1.9 to 2.1 s to 2.4 to 2.7 s on a quiet one |
 | `internal/nytime`, `internal/nyse`, `internal/mask`, `internal/history/schwabfile` | 5 s together | 1.0 to 2.8 s each, 6.7 to 7.0 s together, run side by side |
+| `internal/valuation`, whose tests are pure | 5 s | 1.2 to 1.6 s, `TestSoundness`'s 4 seeds 0.2 s of it |
 | the whole `go test -race ./...` | no more than 20 s longer than before | (`internal/schwab`, the longest, takes 93 to 113 s) |
 
 A test that grows past 3 s under `-race` is cut down, but for
@@ -2537,4 +2538,6 @@ candles (about 55 s, without `-race`, 1.2 s of it the input's read). The
 same flag runs `TestPricesViewOneBasis` at the scale of 30 symbols of every
 weekday from 2000, 210,600 candles, read twice and then in the `prices` view
 (about 10 s, without `-race`); in CI it reads a few candles of three
-symbols.
+symbols. The valuation's `TestSoundness`, which checks the engine against
+histories drawn at random, draws 4 in CI and 1,000 under `make volume`
+(7 to 10 s, without `-race`).
