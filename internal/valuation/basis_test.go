@@ -242,18 +242,18 @@ func accountDay(t *testing.T, s *Series, id int64, d nytime.Date) Day {
 // it, and not one answered at that close.
 //
 // A split that the closes show, of a holding that the account holds no
-// credit of, as the held-out row, leaves its days before the last day it
-// may take effect on unpriced, and those of an anchor fetched before the
-// fifth session after it ended (split_without_row). A change of every close
-// before a day by 49/50, which history.CompareCloses takes for a split of
-// 50 for 49, is taken for one only with a row that credits it, and else
-// leaves the days before it unpriced, and those whose holdings come from
-// an anchor fetched before the fifth session after it ended, which may hold
-// the old quantity of a split with no row, as Monday and Tuesday from
-// Wednesday's anchor are (adjustment_unknown); a factor of 0.97, 0.73 or
-// 1.07, which is no split's, leaves only the days before it unpriced, 1.07
-// named as raising the closes, as no adjustment that Schwab is known to make
-// does; a split of 6 for 5 with its credit row is a split.
+// credit of, as the held-out row, leaves its days before the fifth session
+// after the last day it may take effect on unpriced, and those of an anchor
+// fetched before that session ended (split_without_row). A change of every
+// close before a day by 49/50, which history.CompareCloses takes for a
+// split of 50 for 49, is taken for one only with a row that credits it, and
+// else leaves the days before the fifth session after it unpriced, and
+// those whose holdings come from an anchor fetched before that session
+// ended, which may hold the old quantity of a split with no row, as Monday
+// and Tuesday from Wednesday's anchor are (adjustment_unknown); a factor of
+// 0.97, 0.73 or 1.07, which is no split's, leaves only the days before it
+// unpriced, 1.07 named as raising the closes, as no adjustment that Schwab
+// is known to make does; a split of 6 for 5 with its credit row is a split.
 func TestBasis(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
@@ -350,8 +350,9 @@ func TestBasis(t *testing.T) {
 			},
 			reason: Reason{
 				Code: "split_without_row", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"},
-				Text: "P2's closes of VTI before 2026-06-08 are P1's times 1/2, as of a 2-for-1 split, and the account holds no row that credits its shares of VTI on it: " +
-					"what it held before 2026-06-10, and what an anchor of the account fetched before the end of 2026-06-17 held, may be on the old basis, so that those days of VTI are not priced",
+				Text: "P2's closes of VTI before 2026-06-08 are P1's times 1/2, as of a 2-for-1 split, and the account holds no row that credits its shares of VTI on it, " +
+					"which may be booked as late as 2026-06-17, the fifth session after 2026-06-10: what it held before 2026-06-17, and what an anchor of the account " +
+					"fetched before the end of it held, may be on the old basis, so that those days of VTI are not priced",
 			},
 			reasonDays: []nytime.Date{"2026-06-05", "2026-06-09"},
 		},
@@ -535,8 +536,8 @@ func TestBasis(t *testing.T) {
 				Code: "adjustment_unknown", IDs: []string{"GHI"}, Refs: []string{"P1", "P2"},
 				Text: "P2's closes of GHI before 2026-06-08 are P1's times 49/50, as of a 50-for-49 split, a ratio strictly between 0.8 and 1.25, which the series " +
 					"takes for a split only with a row that credits it, and none does: its closes are not used before 2026-06-08, by when it took effect, nor are " +
-					"the days whose holdings come from an anchor fetched before the end of 2026-06-15, the fifth session after then, which may hold the old " +
-					"quantity of a split that no row credits",
+					"the days before 2026-06-15, the fifth session after then, as late as a row that credits it may be booked, or whose holdings come from an " +
+					"anchor fetched before its end, which may hold the old quantity of a split that no row credits",
 			},
 		},
 		{
@@ -929,8 +930,9 @@ func TestCreditRatio(t *testing.T) {
 		}
 		without := Reason{
 			Code: "split_without_row", IDs: []string{"VTI"}, Refs: c.others,
-			Text: c.known + ", and the account holds no row that credits its shares of VTI on it: what it held before 2026-06-08, " +
-				"and what an anchor of the account fetched before the end of 2026-06-15 held, may be on the old basis, so that those days of VTI are not priced",
+			Text: c.known + ", and the account holds no row that credits its shares of VTI on it, which may be booked as late as 2026-06-15, the fifth " +
+				"session after 2026-06-08: what it held before 2026-06-15, and what an anchor of the account fetched before the end of it held, may be on the " +
+				"old basis, so that those days of VTI are not priced",
 		}
 		d := accountDay(t, s, 2, "2026-06-04")
 		if i := slices.IndexFunc(d.Reasons, func(r Reason) bool { return r.Code == "split_without_row" }); d.Mark != Missing || i < 0 || !sameReason(d.Reasons[i], without) {
@@ -940,35 +942,43 @@ func TestCreditRatio(t *testing.T) {
 }
 
 // A split known from the closes, or from another account's credit, that an
-// account holding the stock holds no credit of leaves the account's days
-// of it unpriced (split_without_row, D22): those before the last day that
-// the split may take effect on, and those whose holdings come from an
-// anchor fetched before the fifth session after that day had ended. Of a
-// split of the closes from P1, read on Saturday 2026-06-06, to P2, read on
-// the next Saturday, that day is 2026-06-13, and an anchor of 100 shares on
-// Friday 2026-06-12 leaves the weekend that it stands for unpriced too,
-// though the weekend is not before then. An account that journaled its 100
-// old shares out before the split, its anchor of nothing fetched after the
-// fifth session, has its days before then unpriced; and so it has when 50
-// shares come to it inside the split's window by a row that the probes
-// have not settled, a share event into its holding of 0, which credits
-// none of the shares that it held before (R1). Nor is a stock dividend of
-// 5 shares to 100 inside the split's window, which no check settles (R8),
-// a credit of it: the days after its window whose holdings come from an
-// anchor before the split are unpriced, where its rows give 105 shares,
-// 10,972.50 on 2026-06-15, of the 210 that the account held. Another
-// account's credit, with one read and no split of the closes, is such a
-// split; and a credit of the account two weeks before a split of the
-// closes is no credit of it.
+// account holding the stock holds no credit of leaves the account's days of
+// it unpriced (split_without_row, D22): those before the fifth session
+// after the last day that the split may take effect on, the last day that
+// its own credit may be booked on, and those whose holdings come from an
+// anchor fetched before that session had ended. Of a split of the closes
+// from P1, read on Saturday 2026-06-06, to P2, read on the next Saturday,
+// the last day is 2026-06-13 and the fifth session after it 2026-06-22, and
+// an anchor of 100 shares on Friday 2026-06-12 leaves the days after then
+// that its path gives unpriced too. A path back from an anchor of 200
+// shares on 2026-06-23, of a split of the closes read on Wednesday
+// 2026-06-10, leaves the days before 2026-06-17, the fifth session after
+// then, unpriced: what they are worth at the new closes is right, but the
+// account may not have been credited by then, and so may have held 100
+// shares. An account that journaled its 100 old shares out before the
+// split, its anchor of nothing fetched after the fifth session, has its
+// days that held some unpriced; and so it has when 50 shares come to it
+// inside the split's window by a row that the probes have not settled, a
+// share event into its holding of 0, which credits none of the shares that
+// it held before (R1). Nor is a stock dividend of 5 shares to 100 inside
+// the split's window, which no check settles (R8), a credit of it: the days
+// after its window whose holdings come from an anchor before the split are
+// unpriced, where its rows give 105 shares, 10,972.50 on 2026-06-15, of the
+// 210 that the account held. Another account's credit, with one read and no
+// split of the closes, is such a split; and a credit of the account two
+// weeks before a split of the closes is no credit of it.
 //
 // A split of the closes of 5 for 4 or of 4 for 5, the band's edges, with no
 // credit row, is such a split too; one of 6 for 5, inside the band, is
 // taken for a split only with a row that credits it, but leaves the same
-// days unpriced (adjustment_unknown), since the closes cannot tell it from a
-// split with no row. Of each, read on 2026-06-06, 2026-06-11 and
-// 2026-06-20, no day whose holdings come from an anchor of 100 shares before
-// it is priced, before the split or after it, where the old quantity at the
-// new closes would be worth 4,000.00 of 5,000.00 after a split of 5 for 4.
+// days unpriced (adjustment_unknown), since the closes cannot tell it from
+// a split with no row. Of each, read on 2026-06-06, 2026-06-11 and
+// 2026-06-20, no day whose holdings come from an anchor of 100 shares
+// before it is priced, before the split or after it, where the old quantity
+// at the new closes would be worth 4,000.00 of 5,000.00 after a split of 5
+// for 4; and, read on 2026-06-24 instead of 2026-06-20, no day before
+// 2026-06-18, the fifth session after 2026-06-11, is priced back from an
+// anchor after it.
 func TestSplitWithoutRow(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
@@ -994,12 +1004,13 @@ func TestSplitWithoutRow(t *testing.T) {
 	}{
 		{
 			what: "an anchor before the end of the fifth session after the last day", prices: revised(splitRead(t, "P1", saturday), splitRead(t, "P2", at("2026-06-13", 7, 0))),
-			snapshots: []history.ValSnapshot{snapshotOf(t, "S2", 1, at("2026-06-12", 16, 5), 0, held{"VTI", 100_000_000, 104})}, from: "2026-06-12", to: "2026-06-16",
-			want: map[string]string{"2026-06-12..2026-06-14": "missing at S2 split_without_row", "2026-06-15..2026-06-16": "missing forward S2 split_without_row"},
+			snapshots: []history.ValSnapshot{snapshotOf(t, "S2", 1, at("2026-06-12", 16, 5), 0, held{"VTI", 100_000_000, 104})}, from: "2026-06-12", to: "2026-06-23",
+			want: map[string]string{"2026-06-12..2026-06-14": "missing at S2 split_without_row", "2026-06-15..2026-06-23": "missing forward S2 split_without_row"},
 			reason: Reason{
 				Code: "split_without_row", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"},
-				Text: "P2's closes of VTI before 2026-06-08 are P1's times 1/2, as of a 2-for-1 split, and the account holds no row that credits its shares of VTI on it: " +
-					"what it held before 2026-06-13, and what an anchor of the account fetched before the end of 2026-06-22 held, may be on the old basis, so that those days of VTI are not priced",
+				Text: "P2's closes of VTI before 2026-06-08 are P1's times 1/2, as of a 2-for-1 split, and the account holds no row that credits its shares of VTI on it, " +
+					"which may be booked as late as 2026-06-22, the fifth session after 2026-06-13: what it held before 2026-06-22, and what an anchor of the account " +
+					"fetched before the end of it held, may be on the old basis, so that those days of VTI are not priced",
 			},
 		},
 		{
@@ -1035,8 +1046,9 @@ func TestSplitWithoutRow(t *testing.T) {
 			from: "2026-06-01", to: "2026-06-12", want: map[string]string{"2026-06-01..2026-06-12": "missing forward S1 split_without_row"},
 			reason: Reason{
 				Code: "split_without_row", IDs: []string{"VTI"}, Refs: []string{"C2.1"},
-				Text: "C2.1, a Stock Split of VTI on 2026-06-05 in A2, credited a 2-for-1 split, and the account holds no row that credits its shares of VTI on it: " +
-					"what it held before 2026-06-12, and what an anchor of the account fetched before the end of 2026-06-22 held, may be on the old basis, so that those days of VTI are not priced",
+				Text: "C2.1, a Stock Split of VTI on 2026-06-05 in A2, credited a 2-for-1 split, and the account holds no row that credits its shares of VTI on it, " +
+					"which may be booked as late as 2026-06-22, the fifth session after 2026-06-12: what it held before 2026-06-22, and what an anchor of the account " +
+					"fetched before the end of it held, may be on the old basis, so that those days of VTI are not priced",
 			},
 		},
 		{
@@ -1044,6 +1056,14 @@ func TestSplitWithoutRow(t *testing.T) {
 			snapshots: []history.ValSnapshot{snapshotOf(t, "S1", 1, at("2026-06-03", 16, 5), 0, held{"VTI", 200_000_000, 199.5})}, from: "2026-06-03", to: "2026-06-09",
 			want: map[string]string{
 				"2026-06-03": "missing at S1 split_without_row basis_mismatch", "2026-06-04..2026-06-09": "missing forward S1 split_without_row basis_mismatch",
+			},
+		},
+		{
+			what:      "an anchor after the split, back across the sessions that a credit may be booked on",
+			prices:    revised(splitRead(t, "P1", saturday), splitRead(t, "P2", wednesday), splitRead(t, "P3", at("2026-06-24", 7, 0))),
+			snapshots: []history.ValSnapshot{snapshotOf(t, "S2", 1, at("2026-06-23", 16, 5), 0, held{"VTI", 200_000_000, 107})}, from: "2026-06-08", to: "2026-06-23",
+			want: map[string]string{
+				"2026-06-08..2026-06-16": "missing back S2 split_without_row", "2026-06-17..2026-06-22": "rebuilt back S2 one_sided", "2026-06-23": "exact at S2",
 			},
 		},
 	} {
@@ -1077,6 +1097,13 @@ func TestSplitWithoutRow(t *testing.T) {
 			snapshotOf(t, "S1", 1, at("2026-06-03", 16, 5), 0, held{"GHI", 100_000_000, 50}))
 		s := valued(t, in, "2026-06-03", "2026-06-18", now, nil)
 		sameDays(t, what, s, map[string]string{"2026-06-03": "missing at S1 " + c.code, "2026-06-04..2026-06-18": "missing forward S1 " + c.code})
+		in = basisInput(nil, nil, map[string]*history.ValPrices{"GHI": revised(servedRead(t, "P1", saturday, vtiCloses, split),
+			servedRead(t, "P2", at("2026-06-11", 7, 0), vtiCloses, adjusted), servedRead(t, "P3", at("2026-06-24", 7, 0), vtiCloses, adjusted))},
+			snapshotOf(t, "S2", 1, at("2026-06-23", 16, 5), 0, held{"GHI", int64(100_000_000 * c.p / c.q), 50 * c.q / c.p}))
+		s = valued(t, in, "2026-06-08", "2026-06-23", now, nil)
+		sameDays(t, what+", back from an anchor after it", s, map[string]string{
+			"2026-06-08..2026-06-17": "missing back S2 " + c.code, "2026-06-18..2026-06-22": "rebuilt back S2 one_sided", "2026-06-23": "exact at S2",
+		})
 	}
 }
 
@@ -1640,9 +1667,9 @@ func TestShareEvents(t *testing.T) {
 		{"a stock dividend that the checks settle", []history.ValSnapshot{s0(100_000_000, 200), snapshotOf(t, "S1", 1, at("2026-06-16", 16, 5), 0, held{"VTI", 200_000_000, 100})}, Reason{
 			Code: "split_without_row", IDs: []string{"VTI"}, Refs: []string{"C1.1"},
 			Text: "C1.1, a Stock Div Dist of VTI on 2026-06-05 in A1, moved its shares without cash, and the checks of prices before it show the closes " +
-				"before it on the basis of the shares after it, as of a 2-for-1 split, and the account holds no row that credits its shares of VTI on it: " +
-				"what it held before 2026-06-12, and what an anchor of the account fetched before the end of 2026-06-22 held, may be on the old basis, " +
-				"so that those days of VTI are not priced",
+				"before it on the basis of the shares after it, as of a 2-for-1 split, and the account holds no row that credits its shares of VTI on it, " +
+				"which may be booked as late as 2026-06-22, the fifth session after 2026-06-12: what it held before 2026-06-22, and what an anchor of the " +
+				"account fetched before the end of it held, may be on the old basis, so that those days of VTI are not priced",
 		}},
 		{"a stock dividend that nothing settles", []history.ValSnapshot{snapshotOf(t, "S1", 1, at("2026-06-16", 16, 5), 0, held{"VTI", 200_000_000, 100})}, Reason{
 			Code: "share_event", IDs: []string{"VTI"}, Refs: []string{"C1.1"},

@@ -1850,13 +1850,13 @@ var perturbations = []perturbation{
 // all one factor off, as for a dividend, leaves every day that held the
 // stock priced by an earlier session's close missing, adjustment_unknown;
 // and one whose factor is a split of 6 for 5, which no row credits, so too,
-// and the days that hold it whose anchor was fetched before the end of the
-// fifth session after it. A History trade flagged restated_quantity whose
-// own price checks changes no day, nor does a purchase of the money market
-// fund at 1.00 so flagged, which its unit checks; one whose quantity is
-// restated as by a later split, twice at half the price, leaves no day
-// wrong, the days that it changes missing for it, for a stretch over it,
-// for the check of its price or for a path below 0.
+// and the days that hold it before the fifth session after it, or whose
+// anchor was fetched before the end of that session. A History trade
+// flagged restated_quantity whose own price checks changes no day, nor does
+// a purchase of the money market fund at 1.00 so flagged, which its unit
+// checks; one whose quantity is restated as by a later split, twice at half
+// the price, leaves no day wrong, the days that it changes missing for it,
+// for a stretch over it, for the check of its price or for a path below 0.
 //
 // And the days show what the doubts of a row leave unknown (D27, D29), and
 // what the checks of a path's holdings find (D28), and no day is wrong. A
@@ -5363,9 +5363,10 @@ func unconfirmed(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 // It checks the days: no day is wrong; each day that held the stock
 // priced by the close of a session before that one is missing,
 // adjustment_unknown of it alone; and every other day is as it was, but,
-// of the split, for days that hold the stock whose anchor was fetched
-// before the end of the fifth session after it, which may hold the old
-// quantity, missing adjustment_unknown of it alone too. It returns how many
+// of the split, for days that hold the stock before the fifth session
+// after it, or whose anchor was fetched before the end of that session,
+// which may hold the old quantity, missing adjustment_unknown of it alone
+// too. It returns how many
 // days become missing for the dividend's factor, and how many for the
 // split's.
 func adjusted(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) (dividend, split int) {

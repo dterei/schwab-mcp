@@ -392,13 +392,14 @@ func (f *facts) sessionOf(d nytime.Date) (nytime.Date, bool) {
 //     strictly between 0.8 and 1.25, as 49/50 is of a factor of 0.98, is
 //     taken for a split only when a credit joins it (CompareCloses takes
 //     any factor within 1e-5 of a ratio of p and q up to 50 for a split);
-//     else it leaves the instrument's days before its first day on the new
-//     basis unpriced in every account, and those whose holdings come from
-//     an anchor fetched before the fifth session after then had ended,
-//     which may hold the old quantity of a split that no row credits, as
-//     split_without_row does (adjustment_unknown). Any other change of
-//     every close before a day by one factor, as a dividend's adjustment
-//     would be, leaves the days before it unpriced (adjustment_unknown).
+//     else it leaves the instrument's days before the fifth session after
+//     the last day that it may take effect on unpriced in every account,
+//     and those whose holdings come from an anchor fetched before that
+//     session had ended, which may hold the old quantity of a split that no
+//     row credits, as split_without_row does (adjustment_unknown). Any
+//     other change of every close before a day by one factor, as a
+//     dividend's adjustment would be, leaves the days before it unpriced
+//     (adjustment_unknown).
 //   - A credit's ratio is a split of the closes that it joins: one whose
 //     window its window meets, whose ratio takes what the account held
 //     before the credit to what it held after, within History's places, or
@@ -439,25 +440,28 @@ func (f *facts) sessionOf(d nytime.Date) (nytime.Date, bool) {
 //     before it: the account's days of the instrument from the window's
 //     first session on are unpriced (split_not_in_prices).
 //   - A split of the closes that is a split, a credit of another account
-//     that no such split holds, and a share event that the checks settle
-//     on the basis after it, which is a split's credit (D21), are splits
-//     that every account holding the instrument must credit: in an account
-//     that holds it, by a row or an anchor, and that holds no credit of it,
-//     nor a share event that is a split's credit, within its window, the
-//     days of the instrument before the last day that the split may take
-//     effect on, and those whose holdings come from an anchor fetched
-//     before the fifth session after it had ended, which may hold the old
-//     basis, are unpriced (split_without_row). That is strict: an account
-//     that sold the instrument before the split needs no credit, and its
-//     quantities are then on the old basis, which B of its credits would
-//     not convert. Any other share event credits no split: one into a
-//     holding of 0, as of shares received after the account sold those it
-//     held before, converts none of them; and one that the checks do not
-//     settle on the basis after it may be another event in the split's
-//     window, as a stock dividend of a few percent is. A share event that
-//     nothing settles, of another account, leaves such an account's days of
-//     the instrument before the end of its window unpriced, since the
-//     closes before it may be on the basis after it (share_event).
+//     that no such split holds, and a share event that the checks settle on
+//     the basis after it, which is a split's credit (D21), are splits that
+//     every account holding the instrument must credit: in an account that
+//     holds it, by a row or an anchor, and that holds no credit of it, nor
+//     a share event that is a split's credit, within its window, the days
+//     of the instrument before the fifth session after the last day that
+//     the split may take effect on, the last day that the account's credit
+//     of it may be booked on, and those whose holdings come from an anchor
+//     fetched before that session had ended, which may hold the old basis,
+//     are unpriced (split_without_row): a path back from a later anchor
+//     holds the new basis on the days before the credit, when the account
+//     held the old one. That is strict: an account that sold the instrument
+//     before the split needs no credit, and its quantities are then on the
+//     old basis, which B of its credits would not convert. Any other share
+//     event credits no split: one into a holding of 0, as of shares
+//     received after the account sold those it held before, converts none
+//     of them; and one that the checks do not settle on the basis after it
+//     may be another event in the split's window, as a stock dividend of a
+//     few percent is. A share event that nothing settles, of another
+//     account, leaves such an account's days of the instrument before the
+//     end of its window unpriced, since the closes before it may be on the
+//     basis after it (share_event).
 func (f *facts) basisOf(ip *instrumentPrices, id string, accounts []*account) {
 	changes := f.revisions(ip, id)
 	splits := slices.DeleteFunc(slices.Clone(changes), func(v *revision) bool { return !v.split() })
@@ -700,21 +704,23 @@ func (f *facts) revisions(ip *instrumentPrices, id string) []*revision {
 
 // untrusted returns the cut of v, a split of the closes of the instrument
 // id whose ratio is strictly between 0.8 and 1.25 and that no credit joins
-// (adjustment_unknown): its days before the last day that it may take
-// effect on, and those whose holdings come from an anchor fetched before
-// the fifth session after that day had ended, which may hold the old
-// quantity of a split that no row credits, as withoutRows leaves a split's.
+// (adjustment_unknown): its days before the fifth session after the last
+// day that it may take effect on, as late as a row that credits it may be
+// booked, and those whose holdings come from an anchor fetched before that
+// session had ended, which may hold the old quantity of a split that no row
+// credits, as withoutRows leaves a split's.
 func (v *revision) untrusted(id string) cut {
 	k := cut{before: v.last}
 	after := "the fifth session after then"
 	if end, fifth, ok := fifthEnd(v.last); ok {
-		k.fetched, after = end, fmt.Sprintf("%s, the fifth session after then", fifth)
+		k.before, k.fetched, after = fifth, end, fmt.Sprintf("%s, the fifth session after then", fifth)
 	}
 	k.reason = Reason{
 		Code: "adjustment_unknown", IDs: []string{id}, Refs: []string{v.Older, v.Newer},
 		Text: fmt.Sprintf("%s, a ratio strictly between 0.8 and 1.25, which the series takes for a split only with a row that credits it, and none does: "+
-			"its closes are not used before %s, by when it took effect, nor are the days whose holdings come from an anchor fetched before the end of %s, "+
-			"which may hold the old quantity of a split that no row credits", v.describe(id), v.last, after),
+			"its closes are not used before %s, by when it took effect, nor are the days before %s, as late as a row that credits it may be booked, "+
+			"or whose holdings come from an anchor fetched before its end, which may hold the old quantity of a split that no row credits",
+			v.describe(id), v.last, after),
 	}
 	return k
 }
@@ -1333,25 +1339,30 @@ type knownSplit struct {
 // withoutRows leaves unpriced, in each of accounts that holds the
 // instrument id, whose closes ip prices, the days of it that a split of it
 // that the account holds no credit of may leave on another basis than the
-// closes (split_without_row): every day before the last day that the split
-// may take effect on, and every day whose holdings come from an anchor
-// fetched before the fifth session after that day had ended, which may
-// hold the old basis. The splits are those of revisions that are splits,
-// and the credits of every account and its share events that are a
-// split's credits (D21, asSplit), events, that none of them holds, each
-// once: a credit within the window of a split already known is that split.
-// An account holds a credit of a split when it holds a credit of id, or a
-// share event of it that is a split's credit, whose window meets the
-// split's; any other share event of it credits none, as one into a holding
-// of 0 converts none of the shares that the account held before it. An
-// account that no counted row and no admitted anchor of id names holds it
-// on no day, so that the split is not one of what it held
-// (AccountSeries.Splits). And a share event of events that nothing
-// settles, which may be a distribution to every holder whose closes before
-// it Schwab adjusted, leaves unpriced, in each other account that holds id
-// and holds no such credit of it within its window, the days of it before
-// the end of its window (share_event): what the account held then may be
-// on the basis before it, and the closes on the basis after it.
+// closes (split_without_row): every day before the fifth session after the
+// last day that the split may take effect on, the last day that the
+// account's credit of it may be booked on, since a credit's window holds
+// the first day on the new basis within five sessions either side of it,
+// and every day whose holdings come from an anchor fetched before that
+// session had ended, which may hold the old basis. A day before then may
+// hold the old basis though its holdings come from a later anchor, whose
+// path back holds the new one: what it is worth is then right, but not what
+// it held. The splits are those of revisions that are splits, and the
+// credits of every account and its share events that are a split's credits
+// (D21, asSplit), events, that none of them holds, each once: a credit
+// within the window of a split already known is that split. An account
+// holds a credit of a split when it holds a credit of id, or a share event
+// of it that is a split's credit, whose window meets the split's; any other
+// share event of it credits none, as one into a holding of 0 converts none
+// of the shares that the account held before it. An account that no counted
+// row and no admitted anchor of id names holds it on no day, so that the
+// split is not one of what it held (AccountSeries.Splits). And a share
+// event of events that nothing settles, which may be a distribution to
+// every holder whose closes before it Schwab adjusted, leaves unpriced, in
+// each other account that holds id and holds no such credit of it within
+// its window, the days of it before the end of its window (share_event):
+// what the account held then may be on the basis before it, and the closes
+// on the basis after it.
 func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account, revisions []*revision, credits, events []*credit) {
 	var known []knownSplit
 	for _, v := range revisions {
@@ -1399,10 +1410,11 @@ func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account
 			if !ok {
 				continue
 			}
-			b.cuts = append(b.cuts, cut{before: k.last, fetched: end, reason: Reason{
+			b.cuts = append(b.cuts, cut{before: fifth, fetched: end, reason: Reason{
 				Code: "split_without_row", IDs: []string{id}, Refs: k.split.Refs,
-				Text: fmt.Sprintf("%s, and the account holds no row that credits its shares of %s on it: what it held before %s, and what an anchor of "+
-					"the account fetched before the end of %s held, may be on the old basis, so that those days of %s are not priced", k.what, id, k.last, fifth, id),
+				Text: fmt.Sprintf("%s, and the account holds no row that credits its shares of %s on it, which may be booked as late as %s, the fifth "+
+					"session after %s: what it held before %s, and what an anchor of the account fetched before the end of it held, may be on the old "+
+					"basis, so that those days of %s are not priced", k.what, id, fifth, k.last, fifth, id),
 			}})
 			b.splits = append(b.splits, k.split)
 		}
