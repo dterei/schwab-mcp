@@ -206,10 +206,9 @@ var settles = map[string]string{
 // candidates returns the rows that may explain Δ, delta, of the stretch
 // from x to y, whose counted rows posted between the anchors' fetches are
 // posted, of which unknown are those of unknown amount or quantity, and
-// whose tolerance is tol; each with Explains when Δ, less what it moved
-// taken the way that settling it would take it, alone or with another
-// candidate's, is within the tolerance and 50 millionths for each History
-// row among them.
+// whose tolerance is tol; each with Explains when Δ, with what it moved
+// taken out or put back as below, alone or with another candidate's, is
+// within the tolerance and 50 millionths for each History row among them.
 //
 // They are the rows of unknown amount or quantity, which keep the stretch
 // from being crossed; the uncounted rows posted between the fetches, or
@@ -219,22 +218,31 @@ var settles = map[string]string{
 // posted on its other side. A row is listed once, by the first of these
 // that it is.
 //
-// Each can move Δ one way only. Counting an uncounted row takes what it
-// moved out of Δ, as does posting between the fetches a row that the rule
-// places outside them; not counting a doubtful row puts it back into Δ, as
-// does posting outside them a row that the rule places between them.
+// Each is taken otherwise than the stretch takes it, one way only. An
+// uncounted row is taken as counted and posted between the fetches, which
+// takes what it moved out of Δ, as does posting between them a row that an
+// anchor places outside them by assumption; a doubtful row is taken as not
+// counted, which puts it back into Δ, as does posting outside them a row
+// placed between them. Its Settle need not make it so. Counted, an
+// uncounted row that the rule places outside the fetches is placed
+// outside them still, which leaves Δ as it is, so its Settle says where
+// the rule places it; and a row flagged reversal_signs, unpaired_reversal
+// or unpaired_sweep is reviewed or paired, which may leave it counted.
 func (a *account) candidates(x, y *anchor, posted, unknown []*row, delta holdings, tol tolerance) []Candidate {
 	type candidate struct {
 		Candidate
 		r *row
-		// sign is 1 when settling the row would count it among the rows
-		// posted between the fetches, which takes what it moved out of Δ,
-		// and -1 when it would take it out of them.
+		// sign is 1 when the row is taken as one of the counted rows posted
+		// between the fetches, which the stretch does not take it to be,
+		// so that what it moved comes out of Δ, and -1 when it is taken as
+		// not one of them, so that it goes back into Δ.
 		sign int64
 	}
 	var cs []candidate
 	listed := map[string]bool{}
-	add := func(r *row, why string, sign int64) {
+	// add lists r, why it may explain Δ, its sign, and what its Settle
+	// adds to the command that settles a row of that why.
+	add := func(r *row, why string, sign int64, more string) {
 		if listed[r.Ref] {
 			return
 		}
@@ -243,35 +251,42 @@ func (a *account) candidates(x, y *anchor, posted, unknown []*row, delta holding
 		if !ok {
 			settle = "schwabtx status -review, then schwabtx edit %s"
 		}
-		cs = append(cs, candidate{Candidate{Ref: r.Ref, Why: why, Settle: fmt.Sprintf(settle, r.Ref)}, r, sign})
+		cs = append(cs, candidate{Candidate{Ref: r.Ref, Why: why, Settle: fmt.Sprintf(settle, r.Ref) + more}, r, sign})
 	}
 	// between reports whether the rule places r between the fetches.
 	between := func(r *row) bool { return r.at.After(x.FetchedAt) && !r.at.After(y.FetchedAt) }
 	for _, r := range unknown {
-		add(r, "unknown_row", 1)
+		add(r, "unknown_row", 1, "")
 	}
 	for _, r := range a.uncounted {
 		_, atX := r.postedBy(x.FetchedAt)
 		_, atY := r.postedBy(y.FetchedAt)
-		if !r.undated && between(r) || atX || atY {
-			add(r, r.CountedWhy, 1)
+		switch {
+		case !r.undated && between(r):
+			add(r, r.CountedWhy, 1, "")
+		case !r.at.After(x.FetchedAt) && atX:
+			add(r, r.CountedWhy, 1, fmt.Sprintf("; counted, the posting rule places it before %s, outside this stretch, "+
+				"but the store does not know when it was posted", x.Snapshot))
+		case atY:
+			add(r, r.CountedWhy, 1, fmt.Sprintf("; counted, the posting rule places it after %s, outside this stretch, "+
+				"but the store does not know when it was posted", y.Snapshot))
 		}
 	}
 	for _, r := range posted {
 		for _, f := range doubts {
 			if slices.Contains(r.Flags, f) {
-				add(r, f, -1)
+				add(r, f, -1, "")
 			}
 		}
 		if r.Status == "PENDING" {
-			add(r, "pending", -1)
+			add(r, "pending", -1, "")
 		}
 	}
 	for _, r := range slices.Concat(x.assumed, y.assumed) {
 		if between(r) {
-			add(r, "posting_assumed", -1)
+			add(r, "posting_assumed", -1, "")
 		} else {
-			add(r, "posting_assumed", 1)
+			add(r, "posting_assumed", 1, "")
 		}
 	}
 	if len(unknown) == 0 {

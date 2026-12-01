@@ -247,12 +247,19 @@ type Candidate struct {
 	// questions it, pending, posting_assumed or unknown_row; Settle is
 	// the command that settles it, or why there is none.
 	Ref, Why, Settle string
-	// Explains says that settling it as Settle says would leave nothing
-	// unexplained, alone or with one other candidate: counting an
-	// uncounted row, or posting between the anchors a row that the
-	// posting rule places outside them, takes its cash and quantities from
-	// what the rows do not explain; not counting a counted row, or posting
-	// outside the anchors a row placed between them, adds them to it.
+	// Explains says that it would leave nothing unexplained, alone or with
+	// one other candidate, were each otherwise than the stretch takes it:
+	// an uncounted row counted and posted between the anchors, which takes
+	// its cash and quantities from what the rows do not explain; a counted
+	// row that a flag or PENDING questions not counted, which adds them to
+	// it; and a row that an anchor places by assumption posted on that
+	// anchor's other side, which does either. It does not say that Settle
+	// would settle the stretch. Counted, an uncounted row that the posting
+	// rule places outside the anchors, its posting window holding the fetch
+	// of one of them, is placed outside them still, as its Settle says,
+	// which leaves what the rows do not explain as it was; and Settle has a
+	// row flagged reversal_signs, unpaired_reversal or unpaired_sweep
+	// reviewed or paired, which may leave it counted.
 	Explains bool
 }
 

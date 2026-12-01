@@ -45,14 +45,16 @@ func TestStretch(t *testing.T) {
 // deposits of 100.00 and 150.00 explain it together. Every day is covered,
 // so the stretch is crossable, and it does not agree.
 //
-// A candidate explains Δ only the way that its command would settle it.
-// Counting a held-out deposit takes it out of Δ, so one of 250.00 does not
-// explain S2 holding 250.00 less than the rows give, and of two held-out
-// deposits of 500.00 and 250.00 against 250.00 only the second does. Not
-// counting a counted deposit puts it back: a near_duplicate deposit of
-// 250.00, posted between the fetches though dated before S1, is a
-// candidate, and explains S2 holding 250.00 less, but not 250.00 more,
-// than the rows give.
+// A candidate explains Δ taken one way only, otherwise than the stretch
+// takes it. Counting a held-out deposit takes it out of Δ, so one of
+// 250.00 does not explain S2 holding 250.00 less than the rows give, and
+// of two held-out deposits of 500.00 and 250.00 against 250.00 only the
+// second does. Not counting a counted deposit puts it back: a
+// near_duplicate deposit of 250.00, posted between the fetches though
+// dated before S1, is a candidate, and explains S2 holding 250.00 less,
+// but not 250.00 more, than the rows give. A sweep of 250.00 in, flagged
+// unpaired_sweep, is taken as not counted too, and explains S2 holding
+// 250.00 less, though its command pairs it, which leaves it counted.
 func testStretchRM2(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	week := coveredBy(dayRun{"2026-05-01", "2026-05-08"})
@@ -99,6 +101,8 @@ func testStretchRM2(t *testing.T) {
 	}
 	duplicate := apiRow("T9", "2026-04-28", at("2026-05-04", 7, 10), 25000)
 	duplicate.Kind, duplicate.Flags = "ACH_RECEIPT", []string{"near_duplicate"}
+	sweep := apiRow("T8", "2026-05-06", at("2026-05-06", 10, 0), 25000)
+	sweep.Kind, sweep.Flags = "JOURNAL", []string{"unpaired_sweep"}
 	for _, c := range []struct {
 		what      string
 		rows      []history.ValRow
@@ -127,11 +131,19 @@ func testStretchRM2(t *testing.T) {
 			"a near_duplicate deposit of 250.00, and S2 250.00 short", append(slices.Clone(rows), duplicate), nil, 754781, -25000,
 			map[string]bool{"T9 near_duplicate": true},
 		},
+		{
+			"an unpaired_sweep of 250.00 in, and S2 250.00 short", append(slices.Clone(rows), sweep), nil, 754781, -25000,
+			map[string]bool{"T8 unpaired_sweep": true},
+		},
 	} {
 		s := stretchOf(t, week, c.rows, c.uncounted, s1, withCash(c.cash))
 		if s.Agrees || s.CashCents != c.delta || len(s.Micros) > 0 || !reflect.DeepEqual(explains(s), c.want) {
 			t.Errorf("%s: %+v, want Δ %d and the candidates' Explains %v", c.what, s, c.delta, c.want)
 		}
+	}
+	s = stretchOf(t, week, append(slices.Clone(rows), sweep), nil, s1, withCash(754781))
+	if want := "schwabtx edit T8 -pair REF2, REF2 its opposite"; len(s.Candidates) != 1 || s.Candidates[0].Settle != want {
+		t.Errorf("an unpaired_sweep of 250.00 in, and S2 250.00 short: %+v, want T8 settled by %q", s.Candidates, want)
 	}
 }
 
@@ -297,14 +309,19 @@ func testStretchCrossable(t *testing.T) {
 // dated 2026-04-30 and posted 2026-05-01 was posted at about 21:00 on
 // 04-30, before S1, fetched at 00:05 on 05-01, which holds it, while the
 // rule places it after S1. Held out, the stretch before S1 is 3.21 over,
-// and the row explains it, while the stretch after agrees; counted, the
-// stretch before S1 is 3.21 over and the one after 3.21 short, and the
-// row, which S1 places by assumption, explains each, posted before S1. A
-// row of 05-01 was posted after S1, fetched at 16:05 that day, which does
-// not hold it, while the rule places it before S1. Held out, the stretch
-// after S1 is 3.21 over, and the row explains it; counted, the stretch
-// before S1 is 3.21 short and the one after 3.21 over, and the row
-// explains each, posted after S1.
+// and the row explains it, were it counted and posted before S1, while the
+// stretch after agrees. Its command counts it, but the rule places it
+// after S1 still: counted, the stretch before S1 is 3.21 over as it was,
+// and the one after 3.21 short, and the row, which S1 places by
+// assumption, explains each, posted before S1. So its Settle says that,
+// counted, the rule places it after S1, outside the stretch. Were S2 to
+// hold 3.21 more than S1 as well, the stretch after S1, where the rule
+// places the row, would list it held out with its command alone. A row of
+// 05-01 was posted after S1, fetched at 16:05 that day, which does not
+// hold it, while the rule places it before S1. Held out, the stretch after
+// S1 is 3.21 over, and the row explains it, its Settle saying that the
+// rule places it before S1; counted, the stretch before S1 is 3.21 short
+// and the one after 3.21 over, and the row explains each, posted after S1.
 func testStretchNearAnchor(t *testing.T) {
 	// snapshot returns a snapshot of account 1 fetched at five past hour on d.
 	snapshot := func(ref string, d nytime.Date, hour int, cents int64) history.ValSnapshot {
@@ -322,6 +339,12 @@ func testStretchNearAnchor(t *testing.T) {
 		return []Candidate{{Ref: "C1.1", Why: why, Settle: settle, Explains: true}}
 	}
 	held := explainedBy("held_out", "schwabtx edit C1.1 -link none, if no API row is it")
+	// outside is held where the rule places C1.1 outside the stretch, side
+	// (before or after) S1.
+	outside := func(side string) []Candidate {
+		return explainedBy("held_out", "schwabtx edit C1.1 -link none, if no API row is it; counted, the posting rule places it "+
+			side+" S1, outside this stretch, but the store does not know when it was posted")
+	}
 	assumed := explainedBy("posting_assumed", "none: the store does not know when C1.1 was posted")
 	stretch := func(from, to string, cents int64, candidates []Candidate) Stretch {
 		return Stretch{AccountID: 1, From: from, To: to, Crossable: true, Agrees: cents == 0, CashCents: cents, Candidates: candidates}
@@ -339,8 +362,18 @@ func testStretchNearAnchor(t *testing.T) {
 				snapshot("S1", "2026-05-01", 0, 1_000_321),
 				snapshot("S2", "2026-05-01", 16, 1_000_321),
 			},
-			[]Stretch{stretch("S0", "S1", 321, held), stretch("S1", "S2", 0, nil)},
+			[]Stretch{stretch("S0", "S1", 321, outside("after")), stretch("S1", "S2", 0, nil)},
 			[]Stretch{stretch("S0", "S1", 321, assumed), stretch("S1", "S2", -321, assumed)},
+		},
+		{
+			"the same, S2 holding 3.21 more than S1", fileRow("C1.1", "2026-04-30", "2026-05-01", 321),
+			[]history.ValSnapshot{
+				snapshot("S0", "2026-04-29", 16, 1_000_000),
+				snapshot("S1", "2026-05-01", 0, 1_000_321),
+				snapshot("S2", "2026-05-01", 16, 1_000_642),
+			},
+			[]Stretch{stretch("S0", "S1", 321, outside("after")), stretch("S1", "S2", 321, held)},
+			[]Stretch{stretch("S0", "S1", 321, assumed), stretch("S1", "S2", 0, nil)},
 		},
 		{
 			"a 16:05 snapshot and a row of that day", fileRow("C1.1", "2026-05-01", "2026-05-01", 321),
@@ -349,7 +382,7 @@ func testStretchNearAnchor(t *testing.T) {
 				snapshot("S1", "2026-05-01", 16, 1_000_000),
 				snapshot("S2", "2026-05-04", 16, 1_000_321),
 			},
-			[]Stretch{stretch("S0", "S1", 0, nil), stretch("S1", "S2", 321, held)},
+			[]Stretch{stretch("S0", "S1", 0, nil), stretch("S1", "S2", 321, outside("before"))},
 			[]Stretch{stretch("S0", "S1", -321, assumed), stretch("S1", "S2", 321, assumed)},
 		},
 	} {
