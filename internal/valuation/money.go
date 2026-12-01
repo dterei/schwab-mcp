@@ -41,11 +41,21 @@ func dollarCents(v float64) (int64, bool) {
 // number that fits: the product taken exactly and rounded once.
 func holdingCents(micros int64, price float64, basis Ratio) (int64, bool) {
 	p := new(big.Rat).SetFloat64(price)
-	if p == nil || basis.Num <= 0 || basis.Den <= 0 {
+	if p == nil {
+		return 0, false
+	}
+	return valueCents(micros, p, basis)
+}
+
+// valueCents returns the value in cents of micros millionths of a unit at
+// price, in dollars a unit, exactly, the quantity multiplied by basis
+// first, and whether it is a number that fits: the product rounded once.
+func valueCents(micros int64, price *big.Rat, basis Ratio) (int64, bool) {
+	if basis.Num <= 0 || basis.Den <= 0 {
 		return 0, false
 	}
 	v := new(big.Rat).SetFrac64(micros, 1)
-	v.Quo(v, million).Mul(v, p).Mul(v, big.NewRat(basis.Num, basis.Den))
+	v.Quo(v, million).Mul(v, price).Mul(v, big.NewRat(basis.Num, basis.Den))
 	return roundCents(v)
 }
 

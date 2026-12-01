@@ -472,8 +472,9 @@ func (a *trueAccount) heldAt(t time.Time) holdings {
 func (tr *truth) render(t *testing.T) *history.ValuationInput {
 	t.Helper()
 	in := &history.ValuationInput{Instruments: map[string]history.ValInstrument{}, Prices: map[string]*history.ValPrices{}}
-	for _, id := range tr.ids {
+	for i, id := range tr.ids {
 		in.Instruments[id] = history.ValInstrument{ID: id, Kind: "stock", Symbol: id, AssetType: "EQUITY", Multiplier: 1}
+		in.Prices[id] = tr.read(t, fmt.Sprintf("P%d", i+1), id)
 	}
 	for _, a := range tr.accounts {
 		masked := fmt.Sprintf("...%03d", a.id)
@@ -491,6 +492,18 @@ func (tr *truth) render(t *testing.T) *history.ValuationInput {
 			strings.Compare(x.Ref, y.Ref))
 	})
 	return in
+}
+
+// read returns the closes of the stock id as the store reads its prices:
+// one read, of the ref, that asked for every day from 14 days before tr's
+// first day to 14 after its last, answered at 07:00 New York on the day
+// after the last session of those days, when Schwab had settled each
+// candle; its candles those of tr's sessions of those days, each stamped
+// at midnight in Chicago, 01:00 New York, on its session's day.
+func (tr *truth) read(t *testing.T, ref, id string) *history.ValPrices {
+	t.Helper()
+	answered := nyAt(t, mustDays(t, tr.priced[len(tr.priced)-1], 1), 7, 0)
+	return readOf(t, ref, mustDays(t, tr.from, -14), mustDays(t, tr.to, 14), answered, tr.closes[id])
 }
 
 // row returns e as a counted row of the account: of an API row, what it
@@ -628,7 +641,8 @@ func stretchOutcome(t *testing.T, in *history.ValuationInput) *outcome {
 
 // outcomeOf returns what the engine makes of in, a rendering of tr, with
 // its series from 10 days before tr's first day to the last day ended at
-// tr's now, priced by tr's closes, every day's holdings kept.
+// tr's now, priced by the prices step from in's reads of prices and its
+// snapshots, every day's holdings kept.
 func outcomeOf(t *testing.T, tr *truth, in *history.ValuationInput) *outcome {
 	t.Helper()
 	o := stretchOutcome(t, in)
@@ -638,25 +652,10 @@ func outcomeOf(t *testing.T, tr *truth, in *history.ValuationInput) *outcome {
 		keep = append(keep, d)
 	}
 	var err error
-	if o.series, err = compute(in, Options{From: from, Now: tr.now, Holdings: keep}, tr.prices()); err != nil {
+	if o.series, err = Compute(in, Options{From: from, Now: tr.now, Holdings: keep}); err != nil {
 		t.Fatal(err)
 	}
 	return o
-}
-
-// prices returns tr's closes as the prices step gives them: each stock's
-// close of each session, as a read P1 served it.
-func (tr *truth) prices() *prices {
-	p := &prices{ids: map[string]*instrumentPrices{}}
-	for _, id := range tr.ids {
-		ip := &instrumentPrices{sessions: map[nytime.Date]observation{}}
-		for d, c := range tr.closes[id] {
-			ip.sessions[d] = observation{price: &Price{Source: "close", Session: d, PerUnit: c, From: "P1"}}
-		}
-		ip.otherwise.reasons = []Reason{{Code: "no_candle", IDs: []string{id}, Text: "the truth has no close of the day's session"}}
-		p.ids[id] = ip
-	}
-	return p
 }
 
 // misplaced returns the events of a that the engine, whose counted rows
@@ -950,7 +949,8 @@ var perturbations = []perturbation{
 // candidates, and when one or two of them put it off, each explains it.
 //
 // Of each day of the series, from 10 days before the history to the last
-// day ended when it is valued, priced by the truth's closes, every exact
+// day ended when it is valued, priced by the prices step from one read of
+// each stock's daily prices that served the truth's closes, every exact
 // and rebuilt day rests on the rows of covered days only, those its path
 // crosses and, from an anchor taken from 04:00 before a session opened,
 // every day after it to that session's, as on a dividend posted that
@@ -961,24 +961,27 @@ var perturbations = []perturbation{
 // the truth's cash, off by exactly what the anchor's cash is off, a cent a
 // position at most when it is the liquidation value less the positions'
 // market values; its value is the truth's within those bounds at the day's
-// closes, each rounded up to the cent. A holding that the day takes as 0
-// (dust) is within those bounds of 0 as the path rebuilt it, its note
-// naming that many History rows, and is held to the truth as the path
-// rebuilt it: the truth may be up to twice the bounds from 0, as a few
-// partial sales by History rows leave it. An exact or rebuilt day is noted
-// history_not_established when its path crosses a day that api_file alone
-// covers, and only then. A day whose anchor misplaces a row is not held to
-// the truth: the doubts of R4, posting_assumed, are to make those days
-// missing. Of an account whose coverage leaves out no day, no day from the
-// day before its first covered day to the last is missing but the days of
-// a crossable stretch that does not agree because an anchor misplaces a
-// row, and every day when none of its snapshots is admitted; that first
-// day is noted empty_before_history when the account held nothing before
-// its history and its anchor's cash is the truth's, and only then, and the
-// days before it are before_history. Of an account whose coverage leaves
-// out a few days, every missing day is not_whole, naming those days, with
-// the edit that says complete the History file of unknown completeness
-// that covers them, if one does; before_history; or disagrees, as before.
+// closes, each rounded up to the cent, and an exact day's, but one noted
+// unconfirmed, the truth's to the cent. Each stock that it holds is priced
+// by the close of its last session, never another's. A holding that the
+// day takes as 0 (dust) is within those bounds of 0 as the path rebuilt
+// it, its note naming that many History rows, and is held to the truth as
+// the path rebuilt it: the truth may be up to twice the bounds from 0, as
+// a few partial sales by History rows leave it. An exact or rebuilt day is
+// noted history_not_established when its path crosses a day that api_file
+// alone covers, and only then. A day whose anchor misplaces a row is not
+// held to the truth: the doubts of R4, posting_assumed, are to make those
+// days missing. Of an account whose coverage leaves out no day, no day
+// from the day before its first covered day to the last is missing but the
+// days of a crossable stretch that does not agree because an anchor
+// misplaces a row, and every day when none of its snapshots is admitted;
+// that first day is noted empty_before_history when the account held
+// nothing before its history and its anchor's cash is the truth's, and
+// only then, and the days before it are before_history. Of an account
+// whose coverage leaves out a few days, every missing day is not_whole,
+// naming those days, with the edit that says complete the History file of
+// unknown completeness that covers them, if one does; before_history; or
+// disagrees, as before.
 //
 // Each perturbation, made at a row posted between the anchors of a
 // crossable stretch that agrees, and placed by neither by assumption,
@@ -1009,6 +1012,18 @@ var perturbations = []perturbation{
 // amount is made unknown makes missing only days that name it,
 // unknown_row, all before its day or all from its day on.
 //
+// And the days show what leaves a holding unpriced (D25), and no day is
+// wrong. A candle dropped from a stock's read, as of a halt, leaves its
+// session's days that hold the stock to the mark of the anchor that stands
+// for each, when that anchor holds the stock, and else missing, no_candle,
+// never priced by another session's close; with the anchor's market value
+// of the stock made 0 as well, its days are missing, zero_mark. A stock
+// whose read is taken away, or refused, leaves each day that holds it
+// missing, no_price_read, an anchor's days too. A candle stamped at
+// midnight in New York, as Schwab stamps an evening's, notes the days that
+// its close prices close_provisional, and changes no mark or value. No
+// other day changes.
+//
 // What no stretch can see is not checked: a row missing before the first
 // anchor or after the last, which looks like holdings before the history,
 // or coverage that holds a day whole without all its rows, where a
@@ -1023,6 +1038,7 @@ func TestSoundness(t *testing.T) {
 	made := make([]atomic.Int64, len(perturbations))
 	var misplaced, clean, rounded, joined atomic.Int64
 	var held, empty, later, cut, unknownFile, voided, unknownRows atomic.Int64
+	var halted, noCandle, zeroMarks, unreadDays, provisional atomic.Int64
 	t.Run("seeds", func(t *testing.T) {
 		for seed := range uint64(*seeds) {
 			t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
@@ -1046,6 +1062,12 @@ func TestSoundness(t *testing.T) {
 				unknownFile.Add(int64(cutCoverage(t, rnd, tr, o, true)))
 				voided.Add(int64(dropInside(t, rnd, tr, o)))
 				unknownRows.Add(int64(unknownAmount(t, rnd, tr, o)))
+				m, c := dropCandle(t, rnd, tr, o)
+				halted.Add(int64(m))
+				noCandle.Add(int64(c))
+				zeroMarks.Add(int64(zeroMark(t, rnd, tr, o)))
+				unreadDays.Add(int64(unread(t, rnd, tr, o)))
+				provisional.Add(int64(provisionalCandle(t, rnd, tr, o)))
 				if t.Failed() {
 					t.Logf("the truth: %d accounts from %s to %s, %s", len(tr.accounts), tr.from, tr.to, tr.describe())
 				}
@@ -1067,6 +1089,11 @@ func TestSoundness(t *testing.T) {
 		{unknownFile.Load(), "days cut off by days that a History file of unknown completeness covers"},
 		{voided.Load(), "days voided by a dropped row"},
 		{unknownRows.Load(), "days missing for a row of unknown amount"},
+		{halted.Load(), "days of a dropped candle that an anchor's mark prices"},
+		{noCandle.Load(), "days missing for a dropped candle"},
+		{zeroMarks.Load(), "days missing for a mark of 0"},
+		{unreadDays.Load(), "days missing for a stock unread"},
+		{provisional.Load(), "days noted for a provisional candle"},
 	} {
 		t.Logf("%d %s", c.n, c.what)
 		if c.n == 0 {
@@ -1399,10 +1426,10 @@ func seriesOf(t *testing.T, o *outcome, id int64) AccountSeries {
 	return AccountSeries{}
 }
 
-// ceilCents returns micros millionths at price, in cents, rounded up.
-func ceilCents(micros int64, price float64) int64 {
-	r := new(big.Rat).SetFloat64(price)
-	r.Mul(r, big.NewRat(micros, 10_000))
+// ceilCents returns micros millionths at price, in dollars a unit, in
+// cents, rounded up.
+func ceilCents(micros int64, price *big.Rat) int64 {
+	r := new(big.Rat).Mul(price, big.NewRat(micros, 10_000))
 	q, m := new(big.Int).QuoRem(r.Num(), r.Denom(), new(big.Int))
 	if m.Sign() > 0 {
 		q.Add(q, big.NewInt(1))
@@ -1418,13 +1445,19 @@ func ceilCents(micros int64, price float64) int64 {
 // whose rows posted before the fetch the anchor holds. An exact day's
 // anchor was taken outside a session, and stands for the day's last
 // session. An exact or rebuilt day is noted history_not_established when
-// its path crosses a day that api_file alone covers, and only then.
+// its path crosses a day that api_file alone covers, and only then. Each
+// holding that it prices is priced by the close of the day's last session,
+// never another's, as the read of the stock's prices served it, the truth's;
+// or, on a day that an anchor stands for, by the anchor's mark: the market
+// value of its positions of the stock over their quantity.
 //
 // Its holdings are what the account held at the end of the day, each
 // instrument within 50 millionths for each History row of it on the path
 // from the day's anchor; its cash the truth's, off by what the anchor's
-// cash is off; and its value the truth's at the day's closes, off by as
-// much, and within those bounds, each rounded up to the cent. A holding
+// cash is off; and its value the truth's at the prices of the day, the
+// truth's close of the day's last session, or the mark that prices the
+// holding, off by as much, and within those bounds, each rounded up to the
+// cent; an exact day's, but one noted unconfirmed, to the cent. A holding
 // that the day takes as 0, noted dust, is within those bounds of 0 as the
 // path rebuilt it, and its note names that many History rows; it is held
 // to the truth as the path rebuilt it, since the truth may be up to twice
@@ -1479,6 +1512,37 @@ func checkTruth(t *testing.T, tr *truth, o *outcome, what string) (n, later int)
 				t.Errorf("%saccount %d's %s, %s from %s: noted history_not_established %v, its path crossing a day of api_file alone %v",
 					what, ta.id, day.Day, day.Path, day.Anchor, noted, crosses)
 			}
+			// price is what each stock is worth a share at the end of the day:
+			// the anchor's mark of it, when that prices the holding, else the
+			// truth's close of the day's last session.
+			price := map[string]*big.Rat{}
+			for _, id := range tr.ids {
+				price[id] = new(big.Rat).SetFloat64(tr.closes[id][session])
+			}
+			for _, h := range day.Holdings {
+				switch p := h.Price; {
+				case p == nil:
+					t.Errorf("%saccount %d's %s, %s, holds %s unpriced", what, ta.id, day.Day, day.Mark, h.ID)
+				case p.Source == priceClose:
+					basis := ""
+					if v := o.input.Prices[h.ID]; v != nil {
+						basis = v.Basis.Ref
+					}
+					if p.Session != session || p.PerUnit != tr.closes[h.ID][session] || p.From != basis {
+						t.Errorf("%saccount %d's %s prices %s at %v, the close of %s as %s served it; want %v, the close of %s as %s served it",
+							what, ta.id, day.Day, h.ID, p.PerUnit, p.Session, p.From, tr.closes[h.ID][session], session, basis)
+					}
+				case p.Source == priceMark:
+					if day.Path != pathAt || p.From != day.Anchor || p.Session != session {
+						t.Errorf("%saccount %d's %s, %s from %s, prices %s by the mark of %s of the session %s; want its anchor's, of %s",
+							what, ta.id, day.Day, day.Path, day.Anchor, h.ID, p.From, p.Session, session)
+						continue
+					}
+					price[h.ID] = markPrice(x, h.ID)
+				default:
+					t.Errorf("%saccount %d's %s prices %s by its %s", what, ta.id, day.Day, h.ID, p.Source)
+				}
+			}
 			off, clean := offs[x]
 			if !clean {
 				continue
@@ -1508,7 +1572,7 @@ func checkTruth(t *testing.T, tr *truth, o *outcome, what string) (n, later int)
 						what, ta.id, day.Day, formatMicros(m), id, day.Path, day.Anchor, r.Text, formatMicros(historyTolerance*onPath), onPath)
 				}
 				got.addMicros(id, m)
-				dust, _ := holdingCents(got.micros[id], tr.closes[id][session], Ratio{1, 1})
+				dust, _ := valueCents(got.micros[id], price[id], Ratio{1, 1})
 				cents += dust
 			}
 			value, slack := want.cash+off, int64(0)
@@ -1518,13 +1582,16 @@ func checkTruth(t *testing.T, tr *truth, o *outcome, what string) (n, later int)
 					t.Errorf("%saccount %d holds %s %s at the end of %s, %s from %s; want %s within %s",
 						what, ta.id, formatMicros(got.micros[id]), id, day.Day, day.Path, day.Anchor, formatMicros(want.micros[id]), formatMicros(bound))
 				}
-				cents, _ := holdingCents(want.micros[id], tr.closes[id][session], Ratio{1, 1})
+				cents, _ := valueCents(want.micros[id], price[id], Ratio{1, 1})
 				value += cents
-				slack += ceilCents(bound, tr.closes[id][session])
+				slack += ceilCents(bound, price[id])
 			}
 			if got.cash != want.cash+off {
 				t.Errorf("%saccount %d holds %s of cash at the end of %s, %s from %s; want %s, the truth's %s and its anchor's %s",
 					what, ta.id, formatCents(got.cash), day.Day, day.Path, day.Anchor, formatCents(want.cash+off), formatCents(want.cash), formatCents(off))
+			}
+			if day.Mark == Exact && !slices.Contains(codes(day.Notes), "unconfirmed") {
+				slack = 0
 			}
 			if abs(cents-value) > slack {
 				t.Errorf("%saccount %d is worth %s at the end of %s, %s from %s; want %s within %s",
@@ -1803,3 +1870,292 @@ func unknownAmount(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 
 // sameCents reports whether a and b are both nil or the same amount.
 func sameCents(a, b *int64) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
+
+// markPrice returns x's mark of the instrument id: the market value of its
+// positions of id over their quantity, long less short, a unit's, exactly.
+func markPrice(x *anchor, id string) *big.Rat {
+	value, micros := new(big.Rat), int64(0)
+	for _, p := range x.snap.Positions {
+		if p.Instrument == id {
+			value.Add(value, new(big.Rat).SetFloat64(*p.MarketValue))
+			micros += *p.LongMicros - *p.ShortMicros
+		}
+	}
+	return value.Mul(value, big.NewRat(1_000_000, micros))
+}
+
+// heldOn returns d's holding of the instrument id, nil when it keeps none.
+func heldOn(d Day, id string) *Holding {
+	for i := range d.Holdings {
+		if d.Holdings[i].ID == id {
+			return &d.Holdings[i]
+		}
+	}
+	return nil
+}
+
+// A pricePick is a stock that an exact or rebuilt day of an account holds,
+// priced by the close of the day's last session.
+type pricePick struct {
+	account int64
+	day     nytime.Date
+	id      string
+	session nytime.Date
+	ref     string
+}
+
+// pricePicks returns the stocks that the exact and rebuilt days of o, what
+// the engine makes of tr, hold priced by a close, with their days: all of
+// them, and those of days that an anchor stands for that holds a position
+// of the stock.
+func pricePicks(t *testing.T, o *outcome) (all, anchored []pricePick) {
+	t.Helper()
+	for _, as := range o.series.Accounts {
+		a := o.accounts[as.AccountID]
+		for _, d := range as.Days {
+			if d.Mark == Missing {
+				continue
+			}
+			for _, h := range d.Holdings {
+				if h.Price == nil || h.Price.Source != priceClose {
+					continue
+				}
+				p := pricePick{as.AccountID, d.Day, h.ID, h.Price.Session, h.Price.From}
+				all = append(all, p)
+				if d.Path == pathAt && anchorOf(t, a, d.Anchor).held.micros[h.ID] != 0 {
+					anchored = append(anchored, p)
+				}
+			}
+		}
+	}
+	return all, anchored
+}
+
+// drawPicks returns up to two of picks, drawn by rnd: one of first, when
+// there is one, and one of all, of another stock or session.
+func drawPicks(rnd *rand.Rand, all, first []pricePick) []pricePick {
+	var out []pricePick
+	for _, from := range [][]pricePick{first, all} {
+		if len(from) == 0 {
+			continue
+		}
+		p := from[rnd.IntN(len(from))]
+		if !slices.ContainsFunc(out, func(q pricePick) bool { return q.id == p.id && q.session == p.session }) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// onlyReasons reports whether d is missing for the reason of the code alone,
+// about the instrument id alone, once or more.
+func onlyReasons(d Day, code, id string) bool {
+	return d.Mark == Missing && len(d.Reasons) > 0 && !slices.ContainsFunc(d.Reasons, func(r Reason) bool {
+		return r.Code != code || !slices.Equal(r.IDs, []string{id})
+	})
+}
+
+// dropCandle drops, each in turn, the candle of a session from the read of
+// a stock that an exact or rebuilt day of o, what the engine makes of tr,
+// holds priced by it: of a day that an anchor holding the stock stands for,
+// as of a halt, and of any day. It checks the days: no day is wrong, and
+// none is priced by another session's close; a day whose last session it
+// is, which held the stock priced, is exact, the stock priced by the mark
+// of the anchor that stands for it, when that anchor holds the stock at a
+// market value that is not 0; missing zero_mark when it holds it at 0; and
+// else missing no_candle, naming the stock alone; and every other day is as
+// it was. It returns how many days a mark prices, and how many become
+// missing.
+func dropCandle(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) (marked, missing int) {
+	t.Helper()
+	all, anchored := pricePicks(t, o)
+	for _, at := range drawPicks(rnd, all, anchored) {
+		in := tr.render(t)
+		v := in.Prices[at.id]
+		v.Bars = slices.DeleteFunc(v.Bars, func(b history.PriceBar) bool { return b.Day == at.session })
+		after := outcomeOf(t, tr, in)
+		what := fmt.Sprintf("%s's candle of %s dropped", at.id, at.session)
+		checkTruth(t, tr, after, what)
+		for _, as := range o.series.Accounts {
+			a, now := after.accounts[as.AccountID], seriesOf(t, after, as.AccountID)
+			for i, was := range as.Days {
+				d := now.Days[i]
+				if was.Mark == Missing || heldOn(was, at.id) == nil || tr.sessionOf(t, d.Day) != at.session {
+					if d.Mark != was.Mark || !sameCents(d.Cents, was.Cents) {
+						t.Errorf("%s: account %d's %s is %s %v, was %s %v", what, as.AccountID, d.Day, d.Mark, d.Cents, was.Mark, was.Cents)
+					}
+					continue
+				}
+				x := anchorOf(t, a, d.Anchor)
+				var worth *big.Rat
+				if d.Path == pathAt && x.held.micros[at.id] != 0 {
+					worth = new(big.Rat).Mul(markPrice(x, at.id), big.NewRat(x.held.micros[at.id], 1_000_000))
+				}
+				switch {
+				case worth != nil && worth.Sign() != 0:
+					if p := heldOn(d, at.id).Price; d.Mark != Exact || p == nil || p.Source != priceMark {
+						t.Errorf("%s: account %d's %s, which %s holding %s stands for, is %s %v; want exact, priced by its mark",
+							what, as.AccountID, d.Day, x.Snapshot, at.id, d.Mark, d.Reasons)
+					}
+					marked++
+				case worth != nil:
+					missing++
+					if !onlyReasons(d, "zero_mark", at.id) {
+						t.Errorf("%s: account %d's %s, which %s, holding %s at 0, stands for, is %s %v; want missing zero_mark",
+							what, as.AccountID, d.Day, x.Snapshot, at.id, d.Mark, d.Reasons)
+					}
+				default:
+					missing++
+					if !onlyReasons(d, "no_candle", at.id) || !slices.Equal(d.Reasons[0].Refs, []string{at.ref}) {
+						t.Errorf("%s: account %d's %s, %s from %s, is %s %v; want missing no_candle of %s, naming %s",
+							what, as.AccountID, d.Day, d.Path, d.Anchor, d.Mark, d.Reasons, at.id, at.ref)
+					}
+				}
+			}
+		}
+	}
+	return marked, missing
+}
+
+// zeroMark makes, each in turn, the market value of a stock 0 in the
+// snapshot of an anchor that stands for a day of o, what the engine makes
+// of tr, that holds the stock priced by a close, its holding figures and
+// liquidation value less by as much, so that its cash is as it was; and
+// drops the stock's candle of the day's session, as of a halt, so that the
+// mark would price it: up to two such, drawn by rnd. It checks the days: no
+// day is wrong; the anchor is admitted still; and each day that it stands
+// for whose last session that is and that holds the stock is missing,
+// zero_mark naming the stock and the anchor, never valued at 0. It returns
+// how many days become missing so.
+func zeroMark(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
+	t.Helper()
+	_, anchored := pricePicks(t, o)
+	n := 0
+	for _, at := range drawPicks(rnd, anchored, anchored) {
+		days := seriesOf(t, o, at.account).Days
+		day := days[slices.IndexFunc(days, func(d Day) bool { return d.Day == at.day })]
+		in := tr.render(t)
+		v := in.Prices[at.id]
+		v.Bars = slices.DeleteFunc(v.Bars, func(b history.PriceBar) bool { return b.Day == at.session })
+		s := &in.Snapshots[slices.IndexFunc(in.Snapshots, func(v history.ValSnapshot) bool { return v.Ref == day.Anchor })]
+		for i, p := range s.Positions {
+			if p.Instrument != at.id {
+				continue
+			}
+			cents, _ := dollarCents(*p.MarketValue)
+			figure := "longMarketValue"
+			if *p.ShortMicros > 0 {
+				figure = "shortMarketValue"
+			}
+			s.Positions[i].MarketValue = new(0.0)
+			s.Figures[figure] = new(*s.Figures[figure] - cents)
+			s.LiquidationCents = new(*s.LiquidationCents - cents)
+			s.Figures["liquidationValue"] = s.LiquidationCents
+		}
+		after := outcomeOf(t, tr, in)
+		what := fmt.Sprintf("%s's value of %s 0, and its candle of %s dropped", day.Anchor, at.id, at.session)
+		checkTruth(t, tr, after, what)
+		if x := anchorOf(t, after.accounts[at.account], day.Anchor); !x.Admitted {
+			t.Errorf("%s: %s is refused, %v", what, x.Snapshot, x.Refused)
+		}
+		for _, d := range seriesOf(t, after, at.account).Days {
+			if d.Path != pathAt || d.Anchor != day.Anchor || heldOn(d, at.id) == nil || tr.sessionOf(t, d.Day) != at.session {
+				continue
+			}
+			n++
+			if !onlyReasons(d, "zero_mark", at.id) || !slices.Equal(d.Reasons[0].Refs, []string{day.Anchor}) {
+				t.Errorf("%s: account %d's %s is %s %v; want missing zero_mark of %s, naming %s", what, at.account, d.Day, d.Mark, d.Reasons, at.id, day.Anchor)
+			}
+		}
+	}
+	return n
+}
+
+// unread takes away, each in turn, the reads of up to two stocks that an
+// exact or rebuilt day of o, what the engine makes of tr, holds priced, as
+// the input gives a ticker that schwabtx prices has not read, or whose one
+// read Schwab refused. It checks the days: no day is wrong; each day that
+// held the stock priced is missing, no_price_read naming it alone, a day
+// that an anchor holding it stands for too; and every other day is as it
+// was. It returns how many days become missing.
+func unread(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
+	t.Helper()
+	all, _ := pricePicks(t, o)
+	var ids []string
+	for _, p := range all {
+		if !slices.Contains(ids, p.id) {
+			ids = append(ids, p.id)
+		}
+	}
+	rnd.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] })
+	n := 0
+	for k, id := range ids[:min(2, len(ids))] {
+		in := tr.render(t)
+		r := in.Prices[id].Basis
+		in.Prices[id] = &history.ValPrices{}
+		what := id + " unread"
+		if k == 1 {
+			r.Outcome, r.HTTPStatus, r.Candles = "refused", 400, 0
+			in.Prices[id].Reads = []history.ValPriceRead{r}
+			what = id + "'s one read refused"
+		}
+		after := outcomeOf(t, tr, in)
+		checkTruth(t, tr, after, what)
+		for _, as := range o.series.Accounts {
+			now := seriesOf(t, after, as.AccountID)
+			for i, was := range as.Days {
+				d := now.Days[i]
+				if was.Mark != Missing && heldOn(was, id) != nil {
+					n++
+					if !onlyReasons(d, "no_price_read", id) {
+						t.Errorf("%s: account %d's %s is %s %v; want missing no_price_read of %s", what, as.AccountID, d.Day, d.Mark, d.Reasons, id)
+					}
+				} else if d.Mark != was.Mark || !sameCents(d.Cents, was.Cents) {
+					t.Errorf("%s: account %d's %s is %s %v, was %s %v", what, as.AccountID, d.Day, d.Mark, d.Cents, was.Mark, was.Cents)
+				}
+			}
+		}
+	}
+	return n
+}
+
+// provisionalCandle stamps, each in turn, the candle of a session of a
+// stock that an exact or rebuilt day of o, what the engine makes of tr,
+// holds priced by it at midnight in New York, as Schwab stamps the newest
+// candle on its session's evening: up to two such. It checks the days:
+// none changes its mark or value; and those whose last session it is that
+// hold the stock priced by its close are noted close_provisional, naming
+// it, and no others. It returns how many days are noted.
+func provisionalCandle(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
+	t.Helper()
+	all, _ := pricePicks(t, o)
+	n := 0
+	for _, at := range drawPicks(rnd, all, all) {
+		in := tr.render(t)
+		bars := in.Prices[at.id].Bars
+		bars[slices.IndexFunc(bars, func(b history.PriceBar) bool { return b.Day == at.session })].Stamp = nyAt(t, at.session, 0, 0).UnixMilli()
+		after := outcomeOf(t, tr, in)
+		what := fmt.Sprintf("%s's candle of %s stamped at midnight", at.id, at.session)
+		for _, as := range o.series.Accounts {
+			now := seriesOf(t, after, as.AccountID)
+			for i, was := range as.Days {
+				d := now.Days[i]
+				if d.Mark != was.Mark || !sameCents(d.Cents, was.Cents) {
+					t.Errorf("%s: account %d's %s is %s %v, was %s %v", what, as.AccountID, d.Day, d.Mark, d.Cents, was.Mark, was.Cents)
+				}
+				h := heldOn(was, at.id)
+				want := was.Mark != Missing && h != nil && h.Price.Source == priceClose && h.Price.Session == at.session
+				noted := slices.ContainsFunc(d.Notes, func(r Reason) bool { return r.Code == "close_provisional" })
+				if want {
+					n++
+				}
+				if noted != want || noted && !slices.ContainsFunc(d.Notes, func(r Reason) bool {
+					return r.Code == "close_provisional" && slices.Equal(r.IDs, []string{at.id}) && slices.Equal(r.Refs, []string{at.ref})
+				}) {
+					t.Errorf("%s: account %d's %s is noted %v; want close_provisional of %s %v", what, as.AccountID, d.Day, d.Notes, at.id, want)
+				}
+			}
+		}
+	}
+	return n
+}

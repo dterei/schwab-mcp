@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/dterei/schwab-mcp/internal/history"
@@ -170,10 +169,7 @@ func (c covered) String() string {
 	for i, r := range c.runs {
 		parts[i] = r.String()
 	}
-	if n := len(parts); n > 1 {
-		return strings.Join(parts[:n-1], ", ") + " and " + parts[n-1]
-	}
-	return strings.Join(parts, "")
+	return joinAnd(parts)
 }
 
 // String writes r as its first and last day, or its one day; a side left

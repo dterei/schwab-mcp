@@ -45,10 +45,22 @@
 // unconfirmed when nothing confirms the rows posted between its anchor's
 // fetch and its end.
 //
-// So far the engine admits anchors, places and sums the rows, checks the
-// stretches, finds each day's path and marks the day by the prices it is
-// given; the prices step that finds them, the total and the issues, and
-// Compute, which gives the series, are still to come.
+// A holding is priced by an observation of its day, and by nothing else: a
+// stock's or an ETF's close of the day's last session, as the latest read
+// of its daily prices that served candles served it, used even when Schwab
+// may yet change it (close_provisional), and never another session's; a
+// money market fund's unit, 1, when its anchors value it at its quantity
+// and its trades are at 1.00; or, on a day that an anchor stands for, the
+// anchor's market value of it over its quantity, its mark, which prices an
+// option, a bond, a security known by its CUSIP alone, a fund whose closes
+// nothing has verified, and a stock on a session that its read served no
+// candle of, as of a halt. A mark of 0 is no price, a future is never
+// priced, and no trade's price is ever used. Until the basis of a price
+// across a split is worked out, a stock's days before a split or a share
+// event that moved it are not priced.
+//
+// So far Compute gives each account's days, their paths, prices and marks,
+// and the stretches; the total and the issues are still to come.
 //
 // Every row that counts moves cash by its amount and each instrument by
 // its legs, whatever its category. Instruments are named by their ids,
