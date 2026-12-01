@@ -110,7 +110,8 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                                                            of a pair dropped (dropInside) leaves its days to the
 //	                                                            paths that reach them then
 //	                   negative_cash, a note                    drawn: CASH accounts
-//	D29 signs          the sign of an option's end              wrongSign, unsettledSign, drawn: ends of either sign
+//	D29 signs          the sign of an option's end              wrongSign, unsettledSign, drawn: ends of either sign;
+//	                                                            unknownAmount, of an end whose amount is not known
 //	D30 history        empty_before_history, before_history     drawn
 //	D31 total          account_missing                          checkSeries, of every series
 //	R8 small ratios    share_event unsettled                    none: no check lies within a day's move of the band's

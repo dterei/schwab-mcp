@@ -27,11 +27,16 @@ import (
 var optionEnds = []string{"expired", "assigned", "exercised", "exchange or exercise"}
 
 // isOptionEnd reports whether r is a History row that ends the option id
-// (D29): of an action of optionEnds, of no cash, moving the option by a
-// quantity that the store read.
+// (D29): of an action of optionEnds, of no cash or of an amount that the
+// store could not read, moving the option by a quantity that it read. Its
+// sign is settled whether or not its amount is known: a row of unknown
+// amount breaks the paths that it enters (unknown_row), but its quantity,
+// in the sign that History wrote, would hold the option past it on the
+// path from an anchor on its other side, which the checks of R2 look at
+// whole, and leave days that the row does not enter to no path.
 func isOptionEnd(r *row, id string, instruments map[string]history.ValInstrument) bool {
 	return r.Source == "file" && slices.Contains(optionEnds, strings.ToLower(r.Kind)) && instruments[id].Kind == "option" &&
-		r.moved.cash == 0 && !r.cashUnknown && r.moved.micros[id] != 0
+		r.moved.cash == 0 && r.moved.micros[id] != 0
 }
 
 // opens reports whether r opens a position of the option id (R2): a move of

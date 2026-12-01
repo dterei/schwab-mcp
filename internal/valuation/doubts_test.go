@@ -515,15 +515,19 @@ func TestPostingAssumed(t *testing.T) {
 // A History row that ends an option, Expired, Assigned or Exercised, takes
 // the sign that brings the contract's holding to 0 from its first opening
 // row (D29): a call bought to open on Monday and written Expired +1 on its
-// expiration, the Friday after, as History may write a long's, is taken
-// as -1, so that the path back from an anchor after it holds the call from
+// expiration, the Friday after, as History may write a long's, is taken as
+// -1, so that the path back from an anchor after it holds the call from
 // Monday to Thursday and none before; so too when History's Buy to Open,
-// which no flag marks, opens it. With no opening row, it takes the sign
-// against what an anchor before its expiration holds of it: +1 held, -1.
-// With neither, it keeps the sign written, and the days that it enters by
-// their path are missing (option_end_sign, a doubt): an anchor before the
-// expiration that holds none of it, or one after the expiration that holds
-// it, settles nothing.
+// which no flag marks, opens it; and so too when its amount is not known:
+// it breaks the paths that it enters, and the path back from the anchor
+// after it gives the days from Friday on, where taken as written it would
+// hold the call short before Monday's buy to open, as a row of its end
+// missing would leave it (option_without_end, R2). With no opening row, it
+// takes the sign against what an anchor before its expiration holds of it:
+// +1 held, -1. With neither, it keeps the sign written, and the days that
+// it enters by their path are missing (option_end_sign, a doubt): an anchor
+// before the expiration that holds none of it, or one after the expiration
+// that holds it, settles nothing.
 func TestOptionEndSign(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
@@ -552,6 +556,14 @@ func TestOptionEndSign(t *testing.T) {
 	if h := heldOn(dayOf(t, s, "2026-05-05"), call); h == nil || h.Micros != 1_000_000 {
 		t.Errorf("an Expired row of a long written +1: 2026-05-05 holds %+v of the call, want 1", h)
 	}
+	unknown := expired
+	unknown.AmountCents = nil
+	s = valued(t, cover(inputOf([]history.ValRow{open, unknown}, nil, snapshotOf(t, "S0", 1, at("2026-05-01", 16, 5), 100000), after)),
+		"2026-05-01", "2026-05-11", now, nil)
+	sameDays(t, "an Expired row of a long written +1, of an amount not known", s, map[string]string{
+		"2026-05-01..2026-05-03": "exact at S0", "2026-05-04..2026-05-07": "missing forward S0 unpriced",
+		"2026-05-08..2026-05-10": "rebuilt back S1 one_sided", "2026-05-11": "exact at S1",
+	})
 	buyToOpen := fileRow("C1.2", "2026-05-04", "2026-05-04", -30000, history.ValMove{Instrument: call, Micros: new(int64(1_000_000)), Price: new(3.0)})
 	buyToOpen.Kind = "Buy to Open"
 	s = valued(t, cover(inputOf([]history.ValRow{buyToOpen, expired}, nil, after)), "2026-05-01", "2026-05-11", now, nil)
