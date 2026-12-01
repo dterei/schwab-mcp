@@ -82,10 +82,12 @@ func (a *account) stretchesOf() []Stretch {
 // y held, less what x held, less what the counted rows posted between
 // their fetches moved. On every day between them a rebuild back from y and
 // one forward from x differ by Δ, so one comparison settles the stretch. It
-// is crossable when a carrier covers every day from x's market date to
-// y's and no counted row of unknown amount or quantity was posted between
-// their fetches; it agrees when Δ is known and within the tolerance. When
-// it does not agree, the rows that may explain Δ are its candidates.
+// is crossable when a carrier covers every day from x's market date to the
+// last day whose rows y may hold, the day of a fetch before a session
+// opened among them, and no counted row of unknown amount or quantity was
+// posted between their fetches; it agrees when Δ is known and within the
+// tolerance. When it does not agree, the rows that may explain Δ are its
+// candidates.
 func (a *account) stretch(x, y *anchor) Stretch {
 	delta := y.open.clone()
 	delta.add(x.open, -1)
@@ -101,7 +103,7 @@ func (a *account) stretch(x, y *anchor) Stretch {
 	}
 	posted := a.postedIn(x.FetchedAt, y.FetchedAt)
 	tol := toleranceOf(x, y, posted)
-	s.Crossable = len(unknown) == 0 && a.carriers.covered.every(x.MarketDate, y.MarketDate)
+	s.Crossable = len(unknown) == 0 && a.carriers.covered.every(x.MarketDate, y.through)
 	s.Agrees = len(unknown) == 0 && tol.within(delta)
 	if !s.Agrees {
 		s.Candidates = a.candidates(x, y, posted, unknown, delta, tol)

@@ -106,34 +106,42 @@ type place struct {
 //   - before the calendar's first session, nowhere (before_calendar);
 //   - with no admitted anchor, nowhere (no_anchor);
 //   - on a day of a crossable stretch that does not agree, from its first
-//     anchor's market date to the day before its second's, nowhere
-//     (disagrees): the row that Δ measures may be on any of them, or have
-//     been posted after the first anchor's fetch and booked on or before
-//     its market date, so that the first anchor's days are in doubt too,
-//     while the second's keep their mark (D17);
-//   - else from the anchor that stands for the day (at): the first, by
-//     fetch, of those fetched outside a session whose market date is the
-//     day's last session, so that a Friday evening's, or one taken at
-//     00:05 on Saturday, stands for Friday, Saturday and Sunday; of them,
-//     the first that starts no crossable stretch that does not agree and
-//     whose holdings at the end of the day no row of unknown amount,
-//     quantity or day enters;
+//     anchor's market date to the day before the last day whose rows its
+//     second may hold, nowhere (disagrees): the row that Δ measures may be
+//     on any of them, or have been posted after the first anchor's fetch
+//     and booked on or before its market date, so that the first anchor's
+//     days are in doubt too, or, when the second was fetched on a later
+//     session's day before that session opened, booked on that day and
+//     posted before the fetch, so that the second's days before it are in
+//     doubt as well; the second's other days keep their mark (D17);
+//   - else from the anchor that stands for the day (at): of those fetched
+//     outside a session whose market date is the day's last session, so
+//     that a Friday evening's, or one taken at 00:05 on Saturday or on
+//     Monday before the open, stands for Friday, Saturday and Sunday, the
+//     first by fetch after the last crossable stretch between two of them
+//     that does not agree, whose holdings at the end of the day no row of
+//     unknown amount, quantity or day enters, and whose path to the day
+//     crosses only covered days (standing);
 //   - else along the rows, H(D) = O + L(D), from A, the latest anchor
 //     whose market date is on or before the day, forward, or from B, the
 //     next, back: from A when both paths reach it, whose stretch then
 //     agrees; from the one that reaches it when one does (one_sided);
-//   - else nowhere, with what breaks each path: the days no carrier
-//     covers, the first of them going forward and the last going back
-//     (not_whole, or before_history going back past the first day that a
-//     carrier covers), and each row of unknown amount, quantity or day
-//     that enters the day's holdings by the path (unknown_row).
+//   - else nowhere, with what keeps each anchor that might stand for the
+//     day from it, and what breaks each path: the days no carrier covers,
+//     the first of them going forward and the last going back (not_whole,
+//     or before_history going back past the first day that a carrier
+//     covers), and each row of unknown amount, quantity or day that enters
+//     the day's holdings by the anchor or the path (unknown_row).
 //
 // A path forward from A crosses every day from its market date to the
 // day, that day's rows among them; a path back from B every day after the
-// day to B's market date. The day before the first day that a carrier
-// covers, reached back with nothing held and no cash, is noted
-// empty_before_history: it is the account's start, as far as the store
-// knows (D30).
+// day to B's market date. An anchor fetched on a session's day before the
+// session opened holds the rows of that day posted before its fetch, which
+// a path from it, or its holdings at the end of a day it stands for, undo:
+// they cross every day after the day to that one too. The day before the
+// first day that a carrier covers, reached back with nothing held and no
+// cash, is noted empty_before_history: it is the account's start, as far
+// as the store knows (D30).
 func (a *account) place(c calendarDay) place {
 	p := place{calendarDay: c, covered: a.carriers.covered.has(c.day)}
 	switch {
@@ -156,13 +164,12 @@ func (a *account) place(c calendarDay) place {
 		return -1
 	})
 	k--
-	if k >= 0 && k < len(a.stretches) {
-		if s := a.stretches[k]; s.Crossable && !s.Agrees {
-			p.reasons = []Reason{disagreeing(s)}
-			return p
-		}
+	if rs := a.inDoubt(k, c.day); len(rs) > 0 {
+		p.reasons = rs
+		return p
 	}
-	if e := a.standing(c); e >= 0 {
+	e, unstood := a.standing(c)
+	if e >= 0 {
 		x := a.chain[e]
 		p.from, p.path = x, pathAt
 		var dust []Reason
@@ -197,7 +204,7 @@ func (a *account) place(c calendarDay) place {
 		if !reachY {
 			p.notes = append(p.notes, oneSided(x, "forward"))
 		}
-		p.notes = append(p.notes, a.carriers.established(x.MarketDate, c.day)...)
+		p.notes = append(p.notes, a.carriers.established(x.MarketDate, max(c.day, x.through))...)
 	case reachY:
 		p.from, p.path = y, pathBack
 		p.held, dust = a.heldAt(y, c.day)
@@ -208,9 +215,9 @@ func (a *account) place(c calendarDay) place {
 				Text: fmt.Sprintf("the account held nothing at the end of %s, the day before its history, as the store holds it, starts", c.day),
 			})
 		}
-		p.notes = append(p.notes, a.carriers.established(mustAddDays(c.day, 1), y.MarketDate)...)
+		p.notes = append(p.notes, a.carriers.established(mustAddDays(c.day, 1), y.through)...)
 	default:
-		for _, r := range slices.Concat(forward, back) {
+		for _, r := range slices.Concat(unstood, forward, back) {
 			if !slices.ContainsFunc(p.reasons, func(o Reason) bool { return sameReason(o, r) }) {
 				p.reasons = append(p.reasons, r)
 			}
@@ -221,22 +228,69 @@ func (a *account) place(c calendarDay) place {
 	return p
 }
 
-// standing returns the index in a's chain of the anchor that stands for
-// the day c, -1 for none (D18, D19): the first, by fetch, of the anchors
-// fetched outside a session whose market date is the day's last session,
-// that starts no crossable stretch that does not agree, whose window is in
-// doubt (D17), and whose holdings at the end of the day no row of unknown
-// amount, quantity or day enters.
-func (a *account) standing(c calendarDay) int {
-	i, _ := slices.BinarySearchFunc(a.chain, c.session, func(x *anchor, s nytime.Date) int { return cmp.Compare(x.MarketDate, s) })
-	for ; i < len(a.chain) && a.chain[i].MarketDate == c.session; i++ {
-		x := a.chain[i]
-		failing := i < len(a.stretches) && a.stretches[i].Crossable && !a.stretches[i].Agrees
-		if !x.InSession && !failing && len(a.unknownIn(x, c.day)) == 0 {
-			return i
+// inDoubt returns the reason disagrees of each of a's crossable stretches
+// that do not agree whose days hold d (D17): from its first anchor's market
+// date to the day before the last day whose rows its second may hold. k is
+// the index in a's chain of the latest anchor whose market date is on or
+// before d, -1 for none: no stretch from a later anchor holds d, and, the
+// last days of the anchors' rows being in order, no stretch before the
+// last whose second's last day is d or earlier.
+func (a *account) inDoubt(k int, d nytime.Date) []Reason {
+	var out []Reason
+	for j := min(k, len(a.stretches)-1); j >= 0 && d < a.chain[j+1].through; j-- {
+		if s := a.stretches[j]; s.Crossable && !s.Agrees {
+			out = append(out, disagreeing(s))
 		}
 	}
-	return -1
+	slices.Reverse(out)
+	return out
+}
+
+// standing returns the index in a's chain of the anchor that stands for
+// the day c, -1 for none (D18, D19): of the anchors fetched outside a
+// session whose market date is the day's last session, the first, by
+// fetch, after the last crossable stretch between two of them that does
+// not agree, whose holdings at the end of the day no row of unknown
+// amount, quantity or day enters, and whose path to the day crosses only
+// covered days: every day after it to the last day whose rows the anchor
+// may hold. When none does, it returns what keeps each of them from it:
+// each such row (unknown_row), and the first of those days that no
+// carrier covers (not_whole).
+//
+// The anchors of a market date up to the first of such a stretch stand for
+// no day, their windows in doubt (D17). The second, and the anchors after
+// it, hold what the rows do not explain, which was posted between the two:
+// booked on or before the day, which their holdings take, or after it, on
+// a day whose rows the second may hold, which inDoubt leaves to no anchor.
+func (a *account) standing(c calendarDay) (int, []Reason) {
+	first, _ := slices.BinarySearchFunc(a.chain, c.session, func(x *anchor, s nytime.Date) int { return cmp.Compare(x.MarketDate, s) })
+	end := first
+	for end < len(a.chain) && a.chain[end].MarketDate == c.session {
+		end++
+	}
+	from := first
+	for j := first; j+1 < end; j++ {
+		if s := a.stretches[j]; s.Crossable && !s.Agrees {
+			from = j + 1
+		}
+	}
+	var why []Reason
+	for i := from; i < end; i++ {
+		x := a.chain[i]
+		if x.InSession {
+			continue
+		}
+		unknown := a.unknownIn(x, c.day)
+		g, gapped := a.carriers.covered.firstOut(mustAddDays(c.day, 1), x.through)
+		if len(unknown) == 0 && !gapped {
+			return i, nil
+		}
+		if gapped {
+			why = append(why, a.carriers.gapAt(g, false))
+		}
+		why = append(why, unknown...)
+	}
+	return -1, why
 }
 
 // confirmed reports whether the window of the day d of the anchor at index
@@ -269,26 +323,28 @@ func (a *account) confirmed(e int, d nytime.Date) bool {
 }
 
 // forward returns what breaks the path forward from x, an anchor whose
-// market date is on or before d, to d: the first day from x's market date
-// to d that no carrier covers, and each row of unknown amount, quantity or
-// day that enters what the account held at the end of d by x's path. None
-// when the path reaches d.
+// market date is on or before d, to d: the first day that no carrier
+// covers from x's market date to d, or, when it is later, to the last day
+// whose rows x may hold, whose rows booked after d the path undoes; and
+// each row of unknown amount, quantity or day that enters what the account
+// held at the end of d by x's path. None when the path reaches d.
 func (a *account) forward(x *anchor, d nytime.Date) []Reason {
 	var out []Reason
-	if g, ok := a.carriers.covered.firstOut(x.MarketDate, d); ok {
+	if g, ok := a.carriers.covered.firstOut(x.MarketDate, max(d, x.through)); ok {
 		out = append(out, a.carriers.gapAt(g, false))
 	}
 	return append(out, a.unknownIn(x, d)...)
 }
 
 // back returns what breaks the path back from y, an anchor whose market
-// date is after d, to d: the last day after d to y's market date that no
-// carrier covers, and each row of unknown amount, quantity or day that
-// enters what the account held at the end of d by y's path. None when the
-// path reaches d.
+// date is after d, to d: the last day that no carrier covers after d to
+// the last day whose rows y may hold, its market date or the day of a
+// fetch before a session opened; and each row of unknown amount, quantity
+// or day that enters what the account held at the end of d by y's path.
+// None when the path reaches d.
 func (a *account) back(y *anchor, d nytime.Date) []Reason {
 	var out []Reason
-	if g, ok := a.carriers.covered.lastOut(mustAddDays(d, 1), y.MarketDate); ok {
+	if g, ok := a.carriers.covered.lastOut(mustAddDays(d, 1), y.through); ok {
 		out = append(out, a.carriers.gapAt(g, true))
 	}
 	return append(out, a.unknownIn(y, d)...)

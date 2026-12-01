@@ -17,12 +17,15 @@ import (
 // account's observation of an instrument on a day, such as an anchor's
 // mark, takes the place of the session's close; a session's close prices
 // every day whose last session it is; and a price that every other day
-// takes is of the day's last session. The holdings are kept, with their
-// symbols and kinds, on the days asked for only, and on an exact day with
-// Schwab's market value of each.
+// takes is of the day's last session. An account's observation prices only
+// that account's days: account 2, which holds VTI too, takes the session's
+// close on the day that account 1's mark prices. The holdings are kept,
+// with their symbols and kinds, on the days asked for only, and on an exact
+// day with Schwab's market value of each.
 func TestMarks(t *testing.T) {
 	s1 := snapshotOf(t, "S1", 1, nyAt(t, "2026-05-01", 20, 30), 100000, held{"VTI", 10_000_000, 250}, held{"OPT", -2_000_000, 155})
-	in := covering(inputOf(nil, nil, s1), "api", dayRun{"2026-04-27", "2026-05-10"})
+	s2 := snapshotOf(t, "S2", 2, nyAt(t, "2026-05-01", 20, 30), 100000, held{"VTI", 10_000_000, 250})
+	in := covering(inputOf(nil, nil, s1, s2), "api", dayRun{"2026-04-27", "2026-05-10"})
 	in.Instruments = map[string]history.ValInstrument{
 		"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI"},
 		"OPT": {ID: "OPT", Kind: "option", Symbol: "OPT 260619P00045000"},
@@ -62,6 +65,9 @@ func TestMarks(t *testing.T) {
 		if day := dayOf(t, s, d); day.Cents == nil || *day.Cents != cents || day.KnownCents != nil || *day.CashCents != 100000 {
 			t.Errorf("%s: %+v, want %d cents, its cash 100000", d, day, cents)
 		}
+	}
+	if day := s.Accounts[1].Days[1]; s.Accounts[1].AccountID != 2 || day.Day != "2026-05-02" || day.Cents == nil || *day.Cents != 350000 {
+		t.Errorf("account 2's 2026-05-02: %+v, want 350000 cents, at the close of 250", day)
 	}
 	want := []Holding{
 		{ID: "OPT", Symbol: "OPT 260619P00045000", Kind: "option", Micros: -2_000_000, Basis: Ratio{1, 1}, Price: markOf(155), Cents: new(int64(-31000)), SchwabCents: new(int64(-31000))},

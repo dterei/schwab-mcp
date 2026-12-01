@@ -32,10 +32,13 @@
 // side of it, back from the later or forward from the earlier, across
 // days that a carrier covers: the API's coverage, a History export's
 // established complete, or a transactions -json file's, which the store
-// takes for the API's until the sync. A day that no carrier covers breaks
-// a path that would cross it, as does a row of unknown amount, quantity
-// or day that would enter the day's holdings; a crossable stretch that
-// does not agree leaves its days to no path. Each day is then exact,
+// takes for the API's until the sync. An anchor taken on a session's day
+// before the session opens, as on Monday morning, holds the rows posted
+// that morning, such as a dividend, so its days, and the paths from it,
+// cross that day too. A day that no carrier covers breaks a path that
+// would cross it, as does a row of unknown amount, quantity or day that
+// would enter the day's holdings; a crossable stretch that does not agree
+// leaves its days to no path. Each day is then exact,
 // rebuilt or missing by the prices of what it held, an exact day noted
 // unconfirmed when nothing confirms the rows posted between its anchor's
 // fetch and its end.

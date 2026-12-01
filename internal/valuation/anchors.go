@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/dterei/schwab-mcp/internal/history"
+	"github.com/dterei/schwab-mcp/internal/nyse"
+	"github.com/dterei/schwab-mcp/internal/nytime"
 )
 
 // Where an anchor's cash comes from (Anchor.CashFrom).
@@ -40,6 +42,15 @@ type anchor struct {
 	// assumed are the counted rows whose posting window its fetch falls
 	// inside, which it places by assumption, in order.
 	assumed []*row
+	// through is the last day whose rows its holdings may hold: its market
+	// date, or, when it was fetched on a later session's day, before that
+	// session opened, that day, whose rows posted before the fetch it holds,
+	// such as a dividend posted that morning or a fill just after midnight.
+	// A fetch on a day without a session, as at 00:05 on a Saturday, is
+	// taken to hold no row booked on that day, and no fetch to hold one
+	// booked on a later day, though an evening's fill of the overnight
+	// session may be booked on the next session's day (probe Q2).
+	through nytime.Date
 }
 
 // admit returns v as an anchor, admitted when it proves itself (A1-A4 and
@@ -68,6 +79,12 @@ func admit(v *history.ValSnapshot) *anchor {
 	a.MarketDate, a.InSession = v.MarketDate, v.InSessionDate != ""
 	if a.InSession {
 		a.MarketDate = v.InSessionDate
+	}
+	a.through = a.MarketDate
+	if f := nytime.DateOf(v.FetchedAt); a.MarketDate != "" && f > a.MarketDate {
+		if _, ok, err := nyse.On(f); err == nil && ok {
+			a.through = f
+		}
 	}
 	refuse := func(code string, ids []string, format string, args ...any) {
 		a.Refused = append(a.Refused, Reason{Code: code, IDs: ids, Refs: []string{v.Ref}, Text: fmt.Sprintf(format, args...)})
