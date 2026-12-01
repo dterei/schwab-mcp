@@ -188,13 +188,41 @@ func (r dayRun) String() string {
 	return string(r.From) + " to " + string(r.To)
 }
 
-// addDays returns n days after d, and whether d is a date.
+// addDays returns n days after d, and whether d is a date. Most of the
+// engine's steps through runs of days stay within a month, which it takes
+// by rewriting the day's two digits: parsing and formatting a time for each
+// step was a large part of the engine's work.
 func addDays(d nytime.Date, n int) (nytime.Date, bool) {
-	day, err := time.Parse(time.DateOnly, string(d))
-	if err != nil {
+	y, m, day, ok := dateParts(d)
+	if !ok {
 		return "", false
 	}
-	return nytime.Date(day.AddDate(0, 0, n).Format(time.DateOnly)), true
+	if to := day + n; 1 <= to && to <= 28 {
+		return d[:8] + nytime.Date([]byte{byte('0' + to/10), byte('0' + to%10)}), true
+	}
+	return nytime.Date(time.Date(y, m, day+n, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)), true
+}
+
+// dateParts returns the year, month and day of d, and whether d is a date
+// as time.DateOnly writes one, which time.Parse would read.
+func dateParts(d nytime.Date) (y int, m time.Month, day int, ok bool) {
+	if len(d) != len(time.DateOnly) || d[4] != '-' || d[7] != '-' {
+		return 0, 0, 0, false
+	}
+	var v [3]int
+	for i, field := range [][2]int{{0, 4}, {5, 7}, {8, 10}} {
+		for _, c := range []byte(d[field[0]:field[1]]) {
+			if c < '0' || c > '9' {
+				return 0, 0, 0, false
+			}
+			v[i] = v[i]*10 + int(c-'0')
+		}
+	}
+	y, m, day = v[0], time.Month(v[1]), v[2]
+	if m < time.January || m > time.December || day < 1 || day > 28 && day > time.Date(y, m+1, 0, 0, 0, 0, 0, time.UTC).Day() {
+		return 0, 0, 0, false
+	}
+	return y, m, day, true
 }
 
 // mustAddDays returns n days after d, a date that the engine has already

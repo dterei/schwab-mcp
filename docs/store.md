@@ -2522,7 +2522,7 @@ budget on CI's 4-CPU runners, under `-race`:
 | `internal/history`'s `Reader` tests (`reader_test.go`, and the `Reader`'s reads in `TestViewsHoldNoAccountNumber`) | within the package's 45 s | about 4.5 s more CPU time, 62 s against 58 s, a second of it making their store; the package took 26 to 31 s with them and 22 to 27 s without, back to back on a busy 4-vCPU machine |
 | `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices` so far) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine; its two runs of an empty answer and a 404, and of a 403 and a cut connection, took it from 1.9 to 2.1 s to 2.4 to 2.7 s on a quiet one |
 | `internal/nytime`, `internal/nyse`, `internal/mask`, `internal/history/schwabfile` | 5 s together | 1.0 to 2.8 s each, 6.7 to 7.0 s together, run side by side |
-| `internal/valuation`, whose tests are pure | 5 s | 4.4 to 4.7 s, a second of it the race detector's wait as the binary exits, `TestSoundness`'s 4 seeds about 3 s of it, since its truths draw every kind of instrument that the engine prices, splits, sweeps and exercises, and its perturbations the errors that its inventory lists, among them a row that the store holds wrongly for each doubt that exists for one, and what each guard of a fund's price is for; `TestWindowsOfDailySnapshots`, which counts the rows that finding the windows visits rather than timing it, 0.2 s |
+| `internal/valuation`, whose tests are pure | 5 s | 4.1 to 4.6 s, a second of it the race detector's wait as the binary exits, `TestSoundness`'s 4 seeds 2.5 to 2.9 s of it, since its truths draw every kind of instrument that the engine prices, splits, sweeps and exercises, and its perturbations the errors that its inventory lists, among them a row that the store holds wrongly for each doubt that exists for one, and what each guard of a fund's price is for, while each seed checks what draws nothing from its random stream beside the rest, on the CPUs that the seeds that end first leave idle; 4.8 to 4.9 s and 3.2 to 3.4 s, run in turn with them on one 4-vCPU machine, before the engine stepped through a month's days without parsing a date and each outcome's accounts were worked out once; `TestWindowsOfDailySnapshots`, which counts the rows that finding the windows visits rather than timing it, 0.2 s |
 | the whole `go test -race ./...` | no more than 20 s longer than before | (`internal/schwab`, the longest, takes 93 to 113 s) |
 
 A test that grows past 3 s under `-race` is cut down, but for
@@ -2540,10 +2540,12 @@ weekday from 2000, 210,600 candles, read twice and then in the `prices` view
 (about 10 s, without `-race`); in CI it reads a few candles of three
 symbols. The valuation's `TestSoundness`, which checks the engine against
 histories drawn at random, every day of them valued, draws 4 in CI and
-1,000 under `make volume` (about 143 s, without `-race`; 46 s before the
+1,000 under `make volume` (about 130 s, without `-race`; 46 s before the
 basis of a price and its perturbations came in, 80 s before the doubts of
 rows and the checks of holdings and theirs did, 88 s before every kind of
-instrument and the rest of the rules' perturbations did, and 126 s before
-the rows that the store holds wrongly, the guards of a fund's price and
-the pairs that each seed draws apart did). Before the surfaces, 3,000
-seeds passed, in about 7 minutes.
+instrument and the rest of the rules' perturbations did, 126 s before the
+rows that the store holds wrongly, the guards of a fund's price and the
+pairs that each seed draws apart did, and about 150 s with them, before
+the engine stepped through a month's days without parsing a date and each
+seed checked what draws nothing from its random stream beside the rest).
+Before the surfaces, 3,000 seeds passed, in about 6 minutes.

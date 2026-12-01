@@ -91,14 +91,13 @@ func typed(v history.ValSnapshot, id, asset string) history.ValSnapshot {
 // security or only a position of it says MUTUAL_FUND: here its anchor's
 // mark, 80.50, is more than half a cent a share from its read's close of
 // 80, which leaves them not verified, as its reason says; a fund of no
-// read is named so too. A money market fund
-// is one that some admitted anchor holds as a MUTUAL_FUND, though another
-// does not, every admitted anchor values at its quantity within a cent,
-// though one is a cent off and a refused snapshot 2 cents, and every
-// counted row giving a price trades at 1.00; it is not when an anchor
-// values it 2 cents off, as 1000.019 for 1000 is once rounded to the cent,
-// a row trades it at 1.01, or no anchor holds it as a MUTUAL_FUND, each
-// named.
+// read is named so too. A money market fund is one that some admitted
+// anchor holds as a MUTUAL_FUND, though another does not, every admitted
+// anchor values at its quantity within a cent, though one is a cent off and
+// a refused snapshot 2 cents, and every counted row giving a price trades
+// at 1.00; it is not when an anchor values it 2 cents off, as 1000.019 for
+// 1000 is once rounded to the cent, a row trades it at 1.01, or no anchor
+// holds it as a MUTUAL_FUND, each named.
 func TestPrices(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-11", 12, 0)

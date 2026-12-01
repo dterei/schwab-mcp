@@ -55,7 +55,7 @@ func TestMarks(t *testing.T) {
 			otherwise: observation{reasons: []Reason{unpriced}},
 		},
 	}}
-	s, err := compute(in, Options{From: "2026-05-01", To: "2026-05-05", Now: nyAt(t, "2026-05-06", 12, 0), Holdings: []nytime.Date{"2026-05-01", "2026-05-04"}}, pr)
+	s, _, err := compute(in, Options{From: "2026-05-01", To: "2026-05-05", Now: nyAt(t, "2026-05-06", 12, 0), Holdings: []nytime.Date{"2026-05-01", "2026-05-04"}}, pr)
 	if err != nil {
 		t.Fatal(err)
 	}

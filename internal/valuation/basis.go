@@ -543,10 +543,10 @@ func (f *facts) basisOf(ip *instrumentPrices, id string, accounts []*account) {
 // quantity may be restated (doubtsOf) that no stretch settles, and that its
 // own price does not settle: a trade's price of it, checked against the
 // close of its day's session as the basis read served it times B of its
-// day (sighting.inBand), within the band. A row whose price checks has its
-// quantity on its day's basis; else the days whose holdings it enters by
-// their path are not priced (quantity_basis_unknown), since its quantity
-// may be on another.
+// day (row.priceChecks). A row whose price checks has its quantity on its
+// day's basis; else the days whose holdings it enters by their path are
+// not priced (quantity_basis_unknown), since its quantity may be on
+// another.
 func (f *facts) restatedCuts(ip *instrumentPrices, b *accountBasis, a *account, id string) {
 	for _, d := range a.restated {
 		r := d.r
@@ -554,19 +554,26 @@ func (f *facts) restatedCuts(ip *instrumentPrices, b *accountBasis, a *account, 
 			continue
 		}
 		if s, ok := f.sessionOf(r.Day); ok {
-			served, basis, known := ip.closeOf(s), Ratio{}, false
-			if served != nil {
-				basis, known = b.at(r.Day)
-			}
-			i := slices.IndexFunc(r.Moves, func(m history.ValMove) bool { return m.Instrument == id && m.Price != nil && *m.Price > 0 })
-			if known && i >= 0 {
-				if price := new(big.Rat).SetFloat64(*r.Moves[i].Price); price != nil && (sighting{price: price}).inBand(served, basis) {
+			if served := ip.closeOf(s); served != nil {
+				if basis, known := b.at(r.Day); known && r.priceChecks(id, served, basis) {
 					continue
 				}
 			}
 		}
 		b.cuts = append(b.cuts, cut{row: r, reason: d.reason})
 	}
+}
+
+// priceChecks reports whether r's own price of the instrument id, a
+// trade's, is within the band of served, a close or a unit, times basis
+// (sighting.inBand); false when r gives none.
+func (r *row) priceChecks(id string, served *big.Rat, basis Ratio) bool {
+	i := slices.IndexFunc(r.Moves, func(m history.ValMove) bool { return m.Instrument == id && m.Price != nil && *m.Price > 0 })
+	if i < 0 {
+		return false
+	}
+	price := new(big.Rat).SetFloat64(*r.Moves[i].Price)
+	return price != nil && (sighting{price: price}).inBand(served, basis)
 }
 
 // restatedUnchecked adds to the observations pr, in each of accounts, the
@@ -577,13 +584,19 @@ func (f *facts) restatedCuts(ip *instrumentPrices, b *accountBasis, a *account, 
 // close checks the row's own price, so that its quantity may be on another
 // basis than its day's, and the days whose holdings it enters by their
 // path are not priced (quantity_basis_unknown), those that hold none of
-// the instrument as well (account.restatedIn).
+// the instrument as well (account.restatedIn). But a money market fund's
+// unit checks a row's price as a close of B 1 would, and settles a row of
+// it that gives a price, since every such row trades it at 1.00 for the
+// fund to take its unit (moneyMarket); a row that gives none is cut.
 func (f *facts) restatedUnchecked(pr *prices, accounts []*account) {
 	for _, a := range accounts {
 		for _, d := range a.restated {
 			for _, id := range d.r.exact {
 				ip := pr.ids[id]
 				if d.settled || d.r.moved.micros[id] == 0 || ip == nil || ip.closes != nil {
+					continue
+				}
+				if u := ip.otherwise.price; u != nil && u.Source == priceUnit && d.r.priceChecks(id, new(big.Rat).SetFloat64(u.PerUnit), Ratio{1, 1}) {
 					continue
 				}
 				if ip.basis == nil {
@@ -1430,9 +1443,9 @@ func (ip *instrumentPrices) closeOf(s nytime.Date) *big.Rat {
 
 // inBand reports whether s is within the band of served, the close of its
 // session as a read served it, times basis (D26): a trade's price; a mark
-// of any market value that Schwab's, rounded to
-// the cent, may have been, over its quantity, since a cent of a small
-// quantity is a large part of a share's price.
+// of any market value that Schwab's, rounded to the cent, may have been,
+// over its quantity, since a cent of a small quantity is a large part of a
+// share's price.
 func (s sighting) inBand(served *big.Rat, basis Ratio) bool {
 	if in, sure := s.inBandFloat(served, float64(basis.Num)/float64(basis.Den)); sure {
 		return in

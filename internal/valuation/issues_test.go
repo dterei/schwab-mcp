@@ -253,18 +253,19 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 // the export of the row that the store lacks, or by nothing yet, for what
 // a probe must settle. A stretch that does not agree is settled by the
 // commands of its candidates that explain it, or of every candidate when
-// none does, or, with none, by an import of the History of its days. Days that no carrier covers are filled by a History
-// export of them, or by a transactions -json file that holds a row from
-// before the first of them that a path to the missing days crosses, since
-// such a file covers only the days strictly between its oldest row's day
-// and its newest's. That is the later of their first day, when they have
-// one, and the first day that such a path crosses: the market date of the
-// latest admitted anchor on or before the issue's first day, as S1's
-// 2026-07-31, of a path forward into 2026-08-04 to 2026-11-05, and S0's
-// 2025-11-03, of a path forward into the days to 2025-12-31, which have no
-// first day; or, when no admitted anchor's market date is on or before it,
-// the day after it, which the path back crosses first, as of account 2,
-// whose S4, of a market date before it, is refused.
+// none does, or, with none, by an import of the History of its days. Days
+// that no carrier covers are filled by a History export of them, or by a
+// transactions -json file that holds a row from before the first of them
+// that a path to the missing days crosses, since such a file covers only
+// the days strictly between its oldest row's day and its newest's. That is
+// the later of their first day, when they have one, and the first day that
+// such a path crosses: the market date of the latest admitted anchor on or
+// before the issue's first day, as S1's 2026-07-31, of a path forward into
+// 2026-08-04 to 2026-11-05, and S0's 2025-11-03, of a path forward into the
+// days to 2025-12-31, which have no first day; or, when no admitted
+// anchor's market date is on or before it, the day after it, which the path
+// back crosses first, as of account 2, whose S4, of a market date before
+// it, is refused.
 func TestIssueFixes(t *testing.T) {
 	anchor := func(ref string, market nytime.Date, admitted bool) Anchor {
 		return Anchor{Snapshot: ref, MarketDate: market, Admitted: admitted}

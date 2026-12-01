@@ -20,9 +20,9 @@ import (
 // nyAt returns the instant of the clock time hour:minute in New York on
 // the date d.
 func nyAt(t *testing.T, d nytime.Date, hour, minute int) time.Time {
-	t.Helper()
 	day, err := time.Parse(time.DateOnly, string(d))
 	if err != nil {
+		t.Helper()
 		t.Fatal(err)
 	}
 	return time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, nytime.NewYork())
@@ -177,12 +177,12 @@ func accounts(t *testing.T, in *history.ValuationInput) map[int64]*account {
 
 // anchorOf returns a's anchor of the snapshot ref.
 func anchorOf(t *testing.T, a *account, ref string) *anchor {
-	t.Helper()
 	for _, x := range a.anchors {
 		if x.Snapshot == ref {
 			return x
 		}
 	}
+	t.Helper()
 	t.Fatalf("account %d has no anchor %s", a.ID, ref)
 	return nil
 }

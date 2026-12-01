@@ -180,16 +180,18 @@
 // (quantity_basis_unknown): its own price, checked against its day's close
 // times B, settles it, or a stretch whose snapshots agree, and else the days
 // it enters are unpriced, those whose path holds none of its instrument
-// too, since they may hold some. Of an instrument that takes no close, as
-// one of no read or a fund whose closes nothing else verifies, only a
-// stretch settles it, and its price, in doubt as its quantity is, verifies
-// no fund's closes. A History row linked to an API row never
-// counts, so that the API row's quantity is the one used, which RS §3.3
-// shows on its day's basis, though whether the API restates one is still
-// open (S2). A change of identity, as a reverse split, is two rows of two
-// securities (D24), which the uniform rule applies to, and whose old CUSIP a
-// path holds below 0. An id that two securities may share, which your
-// decision or two CUSIPs say, is never priced (id_conflict).
+// too, since they may hold some. A money market fund's unit checks its
+// price as a close of B 1 would, and settles it, since every row of one
+// that gives a price trades it at 1.00 (D25). Of any other instrument that
+// takes no close, as one of no read or a fund whose closes nothing else
+// verifies, only a stretch settles it, and its price, in doubt as its
+// quantity is, verifies no fund's closes. A History row linked to an API
+// row never counts, so that the API row's quantity is the one used, which
+// RS §3.3 shows on its day's basis, though whether the API restates one is
+// still open (S2). A change of identity, as a reverse split, is two rows of
+// two securities (D24), which the uniform rule applies to, and whose old
+// CUSIP a path holds below 0. An id that two securities may share, which
+// your decision or two CUSIPs say, is never priced (id_conflict).
 //
 // Compute gives, of the set of accounts that the input was read for, every
 // calendar day of each account, with where its holdings come from, their
@@ -225,9 +227,8 @@
 // its cause alone, a text that says its cause in words that do not grow
 // with its days, and its fix; a day that no path reaches is never priced,
 // so that fixing what keeps a path from it may bring other reasons of the
-// day to light.
-// The stretches say what the rows do not explain between each pair of
-// anchors.
+// day to light. The stretches say what the rows do not explain between each
+// pair of anchors.
 //
 // The rules do not yet value an option at 0 from its expiration, move an
 // assignment's stock trade to its option's end, or chain a reverse split's

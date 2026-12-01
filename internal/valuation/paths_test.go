@@ -32,7 +32,7 @@ func valued(t *testing.T, in *history.ValuationInput, from, to nytime.Date, now 
 	for d := from; d <= to; d = mustDays(t, d, 1) {
 		keep = append(keep, d)
 	}
-	s, err := compute(in, Options{From: from, To: to, Now: now, Holdings: keep}, pr)
+	s, _, err := compute(in, Options{From: from, To: to, Now: now, Holdings: keep}, pr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +598,7 @@ func TestCalendarDays(t *testing.T) {
 		{Options{Now: at("2026-05-02", 10, 0)}, "2026-04-26", "2026-05-02"},
 		{Options{From: "2026-04-28", To: "2026-05-05", Now: at("2026-05-02", 10, 0)}, "2026-04-28", "2026-05-02"},
 	} {
-		s, err := compute(in, c.o, flat(nil))
+		s, _, err := compute(in, c.o, flat(nil))
 		if err != nil {
 			t.Errorf("valued at %v, from %q to %q: %v", c.o.Now, c.o.From, c.o.To, err)
 			continue
@@ -613,7 +613,7 @@ func TestCalendarDays(t *testing.T) {
 		"From after To":    {From: "2026-05-02", To: "2026-05-01", Now: at("2026-05-03", 12, 0)},
 		"From after Now's": {From: "2026-05-03", Now: at("2026-05-02", 12, 0)},
 	} {
-		if _, err := compute(in, o, flat(nil)); err == nil {
+		if _, _, err := compute(in, o, flat(nil)); err == nil {
 			t.Errorf("%s: no error", what)
 		}
 	}

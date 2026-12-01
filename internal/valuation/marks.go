@@ -262,8 +262,9 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 
 // restatedIn returns the reasons quantity_basis_unknown of a's rows whose
 // quantity may be restated, which neither a stretch nor their own price
-// settles (restatedCuts), or a stretch alone, of an instrument that takes no
-// close (restatedUnchecked), that enter the day p by its path and move an
+// settles, checked against a close (restatedCuts) or a money market fund's
+// unit, or a stretch alone, of any other instrument that takes no close
+// (restatedUnchecked), that enter the day p by its path and move an
 // instrument that the day holds none of, as pr says: what the day holds of
 // it is not known, though the path holds none (D23), as a sale of every
 // share that a later split restates, twice as many at half the price,
@@ -425,27 +426,29 @@ func (x *anchor) marketValue(id string) *int64 {
 // first day that a path reaches. It is a pure function of in and o: the
 // same input gives the same series.
 func Compute(in *history.ValuationInput, o Options) (*Series, error) {
-	return compute(in, o, nil)
+	s, _, err := compute(in, o, nil)
+	return s, err
 }
 
 // compute works out the series of in that o asks for, as Compute does, each
-// holding priced as pr says, or, when pr is nil, by the prices step. An
-// account's days are placed, every one, before any is marked, so that the
-// prices step can find the days that each anchor stands for, the windows
-// of those days can be found in one pass (windows), and a check of a whole
-// path can come between.
-func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, error) {
+// holding priced as pr says, or, when pr is nil, by the prices step, and
+// returns it with the accounts that it works it out of. An account's days
+// are placed, every one, before any is marked, so that the prices step can
+// find the days that each anchor stands for, the windows of those days can
+// be found in one pass (windows), and a check of a whole path can come
+// between.
+func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*account, error) {
 	if o.Now.IsZero() {
-		return nil, errors.New("valuation: Options.Now is not set")
+		return nil, nil, errors.New("valuation: Options.Now is not set")
 	}
 	for _, d := range []nytime.Date{o.From, o.To} {
 		if _, ok := addDays(d, 0); d != "" && !ok {
-			return nil, fmt.Errorf("valuation: %q is not a date", d)
+			return nil, nil, fmt.Errorf("valuation: %q is not a date", d)
 		}
 	}
 	accounts, err := accountsOf(in)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	to := lastEnded(o.Now)
 	if o.To != "" {
@@ -456,11 +459,11 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, error)
 		from = firstReached(accounts, to)
 	}
 	if from > to {
-		return nil, fmt.Errorf("valuation: the series would start on %s, after its last day, %s", from, to)
+		return nil, nil, fmt.Errorf("valuation: the series would start on %s, after its last day, %s", from, to)
 	}
 	days, err := calendar(from, to)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	keep := map[nytime.Date]bool{}
 	for _, d := range o.Holdings {
@@ -494,5 +497,5 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, error)
 	s.Total = totalOf(s.Accounts, days)
 	s.TotalFlows = flowsOf(in.Flows, from, to, func(f history.CashFlow) bool { return !f.Internal })
 	s.Issues = issuesOf(s)
-	return s, nil
+	return s, accounts, nil
 }

@@ -230,10 +230,10 @@ const maxFlips = 10
 // anchor of its chain places by assumption and that moved something,
 // posting_assumed of the anchor (R4); and, apart, the counted rows of
 // shares whose quantity may be restated (restated), which the prices step
-// settles by their own price when no stretch does
-// (quantity_basis_unknown). A row that moved nothing, as a History row of
-// 0.0000 shares and no cash, is in no doubt: it moved less than History's
-// places. Then it settles them by the stretches (settleDoubts).
+// settles by their own price when no stretch does (quantity_basis_unknown).
+// A row that moved nothing, as a History row of 0.0000 shares and no cash,
+// is in no doubt: it moved less than History's places. Then it settles them
+// by the stretches (settleDoubts).
 func (a *account) doubtsOf() {
 	for _, r := range a.uncounted {
 		var code, what string

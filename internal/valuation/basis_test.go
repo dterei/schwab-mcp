@@ -207,12 +207,11 @@ func accountDay(t *testing.T, s *Series, id int64, d nytime.Date) Day {
 // holds a read that lacks the split. A buy of 50 old shares on Thursday at
 // 199.00, on that path, checks at 1.99 times the close, near 2/1: the days
 // from Friday up to Tuesday, whose anchor's mark checks, are not priced
-// (basis_mismatch). Schwab's
-// figure beside an anchor's day takes the anchor's quantity at the day's
-// B, as the day's holding does, so that the anchor of 100 shares the day
-// before Thursday, at half its close times 2, is worth Schwab's value of
-// it; and so it is when a buy posted after the anchor's fetch makes the
-// day's holding 110 shares, the buy the window's.
+// (basis_mismatch). Schwab's figure beside an anchor's day takes the
+// anchor's quantity at the day's B, as the day's holding does, so that the
+// anchor of 100 shares the day before Thursday, at half its close times 2,
+// is worth Schwab's value of it; and so it is when a buy posted after the
+// anchor's fetch makes the day's holding 110 shares, the buy the window's.
 //
 // DM Appendix A's split rows, dated on the payable day, the ex-date and two
 // days late, each give 20,000, 20,200, 20,200, 20,200, 30,300, 30,400 and
@@ -1741,10 +1740,11 @@ func TestSpinOffs(t *testing.T) {
 // History row linked to an API row never counts, so that the API row's
 // quantity is the one used. Its own price settles it, when it checks
 // against its day's close times B: a buy of 10 shares at 200.00 of closes
-// of 200.00. So does a stretch over it whose snapshots agree. Else the
-// days whose holdings it enters by their path are not priced
-// (quantity_basis_unknown): of a buy without a price, the days before it,
-// by the path back from an anchor after it.
+// of 200.00. So does a money market fund's unit, against which a buy of it
+// at 1.00 checks as against a close, and a stretch over it whose snapshots
+// agree. Else the days whose holdings it enters by their path are not
+// priced (quantity_basis_unknown): of a buy without a price, the days
+// before it, by the path back from an anchor after it.
 func TestRestatedQuantity(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	buy := func(price float64) history.ValRow {
@@ -1758,6 +1758,11 @@ func TestRestatedQuantity(t *testing.T) {
 	}
 	s0 := snapshotOf(t, "S0", 1, at("2026-05-20", 16, 5), 0, held{"VTI", 100_000_000, 200})
 	s1 := snapshotOf(t, "S1", 1, at("2026-06-16", 16, 5), -200000, held{"VTI", 110_000_000, 200})
+	// VTI as a money market fund, which S1 holds as a MUTUAL_FUND worth its
+	// quantity, bought at 1.00.
+	fund := buy(1)
+	fund.AmountCents = new(int64(-1000))
+	fundS1 := typed(snapshotOf(t, "S1", 1, at("2026-06-16", 16, 5), -1000, held{"VTI", 110_000_000, 1}), "VTI", mutualFund)
 	for _, c := range []struct {
 		what      string
 		row       history.ValRow
@@ -1766,6 +1771,10 @@ func TestRestatedQuantity(t *testing.T) {
 	}{
 		{
 			what: "a row whose own price checks", row: buy(200), snapshots: []history.ValSnapshot{s1},
+			want: map[string]string{"2026-05-20..2026-06-15": "rebuilt back S1 one_sided", "2026-06-16": "exact at S1"},
+		},
+		{
+			what: "a row of a money market fund whose unit checks its own price", row: fund, snapshots: []history.ValSnapshot{fundS1},
 			want: map[string]string{"2026-05-20..2026-06-15": "rebuilt back S1 one_sided", "2026-06-16": "exact at S1"},
 		},
 		{
@@ -1812,11 +1821,15 @@ func TestRestatedQuantity(t *testing.T) {
 // before it are fund_unverified. The sale's own price, being in doubt,
 // takes no part in a fund's verification: a fund that the anchor's mark of
 // 200.00 verifies takes its closes, which a stock's check then holds to the
-// sale's price, and which settle a sale at 200.00 and not one at 100.00.
+// sale's price, and which settle a sale at 200.00 and not one at 100.00. A
+// money market fund, which the anchor values at its quantity, takes its
+// unit, which checks a sale at 1.00 as a close would, so that every day is
+// rebuilt; but not one of no price, whose days from it on are missing.
 func TestRestatedToNone(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	for _, c := range []struct {
-		what         string
+		what string
+		// price is the sale's, 0 for none, and mark the anchor's.
 		price, mark  float64
 		unread       bool
 		asset        string
@@ -1834,8 +1847,18 @@ func TestRestatedToNone(t *testing.T) {
 			"rebuilt forward S0 one_sided",
 		},
 		{"of a fund that nothing verifies", 200, 201, false, mutualFund, "missing forward S0 fund_unverified", "missing forward S0 quantity_basis_unknown"},
+		{"of a money market fund, at 1.00", 1, 1, false, mutualFund, "rebuilt forward S0 one_sided", "rebuilt forward S0 one_sided"},
+		{
+			"of a money market fund, of no price", 0, 1, false, mutualFund, "rebuilt forward S0 one_sided",
+			"missing forward S0 quantity_basis_unknown",
+		},
 	} {
-		x := fileRow("C1.1", "2026-06-03", "2026-06-03", 400000, history.ValMove{Instrument: "VTI", Micros: new(int64(-20_000_000)), Price: new(c.price)})
+		m := history.ValMove{Instrument: "VTI", Micros: new(int64(-20_000_000))}
+		cents := int64(2000 * c.mark)
+		if c.price > 0 {
+			m.Price, cents = new(c.price), int64(2000*c.price)
+		}
+		x := fileRow("C1.1", "2026-06-03", "2026-06-03", cents, m)
 		x.Kind, x.Category, x.Flags = "Sell", "sell", []string{"restated_quantity"}
 		in := basisInput([]history.ValRow{x}, nil, map[string]*history.ValPrices{"VTI": flatRead(t, 200)},
 			typed(snapshotOf(t, "S0", 1, at("2026-05-20", 16, 5), 0, held{"VTI", 20_000_000, c.mark}), "VTI", c.asset))

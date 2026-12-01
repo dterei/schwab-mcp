@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -76,7 +77,8 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                                                            (TestShareEvents)
 //	                   a share event into a holding of 0, R1    none (TestShareEvents)
 //	D23, R6 spin-offs  spin_off_parent, spin_off_window         spunOff, whose parent's closes the truth never adjusts
-//	D23 restated       quantity_basis_unknown                   restatedRow
+//	D23 restated       quantity_basis_unknown                   restatedRow, of a stock; restatedFund, of the money market
+//	                                                            fund, whose unit settles it
 //	D24 identity       negative_holding, disagrees, unpriced    renamed
 //	D25 observations   no_candle, a halt's mark                 dropCandle
 //	                   a candle of a session not closed when    beforeOnly, liveness (TestCloses)
@@ -274,9 +276,9 @@ func dateOf(t time.Time) nytime.Date { return nytime.Date(t.Format(time.DateOnly
 
 // mustDays returns n days after d.
 func mustDays(t *testing.T, d nytime.Date, n int) nytime.Date {
-	t.Helper()
 	out, ok := addDays(d, n)
 	if !ok {
+		t.Helper()
 		t.Fatalf("%q is not a date", d)
 	}
 	return out
@@ -288,20 +290,20 @@ func mustDays(t *testing.T, d nytime.Date, n int) nytime.Date {
 // half the time one of them a fund that trades and is valued at its close
 // (drawSplit), each account's shares of it credited by a History row
 // booked on the payable day, the ex-date or two days late, "as of" it on
-// the next session's day. Each account holds cash and
-// some shares before its history, or now and then nothing; trades,
-// deposits and withdrawals, dividends, transfers of shares, some of them
-// of less than a hundred millionths, and interest move them, in millionths
-// of a share, as API rows with a time and without one, and as History
-// rows, "as of" an earlier day when posted later, which write four places
-// of a quantity, 0.0000 for less than 50 millionths; snapshots are taken
-// at 16:05 New York, at 00:05 the next day, as a schedule in Pacific time
-// takes them, and now and then in session, at 20:30, before interest
-// posted in the evening, and before the open, after a dividend posted that
-// morning, and now and then Schwab's answer leaves out the liquidation
-// value or a position; and the store's coverage holds every day whole, as
-// runs of api, file and api_file, but, now and then, a few days, which a
-// History file of unknown completeness covers half the time.
+// the next session's day. Each account holds cash and some shares before
+// its history, or now and then nothing; trades, deposits and withdrawals,
+// dividends, transfers of shares, some of them of less than a hundred
+// millionths, and interest move them, in millionths of a share, as API rows
+// with a time and without one, and as History rows, "as of" an earlier day
+// when posted later, which write four places of a quantity, 0.0000 for less
+// than 50 millionths; snapshots are taken at 16:05 New York, at 00:05 the
+// next day, as a schedule in Pacific time takes them, and now and then in
+// session, at 20:30, before interest posted in the evening, and before the
+// open, after a dividend posted that morning, and now and then Schwab's
+// answer leaves out the liquidation value or a position; and the store's
+// coverage holds every day whole, as runs of api, file and api_file, but,
+// now and then, a few days, which a History file of unknown completeness
+// covers half the time.
 func newTruth(t *testing.T, rnd *rand.Rand) *truth {
 	t.Helper()
 	start := time.Date(2001, time.January, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, rnd.IntN(9280))
@@ -369,20 +371,19 @@ func newTruth(t *testing.T, rnd *rand.Rand) *truth {
 // day, so that each seed draws the history it drew before but for the
 // closes after the split and what follows from them, and from when,
 // another, the instants that the credits were posted and the split
-// applied at: three times in four, a
-// split of one of tr's stocks, of 2, 3, 3/2 or 4 for 1, whose ex-date is
-// one of sessions, those from 14 days before tr's first day to 14 after its
-// last, from the fourth of tr's days to the fourth before its last, each
-// account's credit booked on the session before it, on it or the second
-// after it, and posted from 16:00 that day to the next session's open;
-// applied to the closes before it at its open half the time, and else at an
-// instant up to the close of the fifth session after the earliest credit; a
-// read of its prices answered at 20:00 on a session from the third before
-// it, before the split was applied, which the store holds half the time;
-// and, half the time, one of tr's other stocks a fund. A reverse split is
-// not drawn: History writes it as two rows of two securities (D24), whose
-// basis the series leaves to a later version of its rules
-// (TestBasisUnhandled).
+// applied at: three times in four, a split of one of tr's stocks, of 2, 3,
+// 3/2 or 4 for 1, whose ex-date is one of sessions, those from 14 days
+// before tr's first day to 14 after its last, from the fourth of tr's days
+// to the fourth before its last, each account's credit booked on the
+// session before it, on it or the second after it, and posted from 16:00
+// that day to the next session's open; applied to the closes before it at
+// its open half the time, and else at an instant up to the close of the
+// fifth session after the earliest credit; a read of its prices answered at
+// 20:00 on a session from the third before it, before the split was
+// applied, which the store holds half the time; and, half the time, one of
+// tr's other stocks a fund. A reverse split is not drawn: History writes it
+// as two rows of two securities (D24), whose basis the series leaves to a
+// later version of its rules (TestBasisUnhandled).
 func (tr *truth) drawSplit(t *testing.T, sessions []nyse.Session, extra, when *rand.Rand) {
 	t.Helper()
 	var inside []nyse.Session
@@ -1049,6 +1050,22 @@ func (a *trueAccount) heldAt(t time.Time) holdings {
 	return h
 }
 
+// heldAtSnapshots returns what a held at the instant of each of its
+// snapshots, in their order, as heldAt does, adding each event once in
+// order of posting.
+func (a *trueAccount) heldAtSnapshots() []holdings {
+	events := slices.SortedStableFunc(slices.Values(a.events), func(x, y *event) int { return x.posted.Compare(y.posted) })
+	h, next := a.opening.clone(), 0
+	out := make([]holdings, len(a.snapshots))
+	for k, s := range a.snapshots {
+		for ; next < len(events) && !events[next].posted.After(s.at); next++ {
+			h.add(events[next].moved, 1)
+		}
+		out[k] = h.clone()
+	}
+	return out
+}
+
 // render returns what the store would read of tr.
 func (tr *truth) render(t *testing.T) *history.ValuationInput {
 	t.Helper()
@@ -1073,8 +1090,9 @@ func (tr *truth) render(t *testing.T) *history.ValuationInput {
 		for _, e := range a.events {
 			in.Rows = append(in.Rows, e.row(a.id))
 		}
-		for _, s := range a.snapshots {
-			in.Snapshots = append(in.Snapshots, tr.snapshot(t, a, s))
+		held := a.heldAtSnapshots()
+		for k, s := range a.snapshots {
+			in.Snapshots = append(in.Snapshots, tr.snapshot(t, a, s, held[k]))
 		}
 		in.Coverage = append(in.Coverage, a.coverage...)
 	}
@@ -1225,21 +1243,21 @@ func (e *event) row(account int64) history.ValRow {
 	return x
 }
 
-// snapshot returns s, of a, as the store reads a snapshot: its market date
-// and session from the calendar; a position of each instrument a held at
-// s's instant (position); its cash; and Schwab's figures of them, each
-// rounded to the cent once from the sum of the market values before they
-// were rounded, so that the positions' market values sum to the holding
-// figures, and the liquidation value less them to the cash, within a cent
-// a position. What s's answer leaves out is left out: the liquidation
-// value, or the position of the largest market value, when that is at
-// least 2 cents a position, so that Schwab's figures show it.
-func (tr *truth) snapshot(t *testing.T, a *trueAccount, s *trueSnapshot) history.ValSnapshot {
-	t.Helper()
-	h := a.heldAt(s.at)
+// snapshot returns s, of a, which held h at its instant, as the store
+// reads a snapshot: its market date and session from the calendar; a
+// position of each instrument of h (position); its cash; and Schwab's
+// figures of them, each rounded to the cent once from the sum of the
+// market values before they were rounded, so that the positions' market
+// values sum to the holding figures, and the liquidation value less them
+// to the cash, within a cent a position. What s's answer leaves out is
+// left out: the liquidation value, or the position of the largest market
+// value, when that is at least 2 cents a position, so that Schwab's
+// figures show it.
+func (tr *truth) snapshot(t *testing.T, a *trueAccount, s *trueSnapshot, h holdings) history.ValSnapshot {
 	v := history.ValSnapshot{Ref: s.ref, AccountID: a.id, FetchedAt: s.at.UTC()}
 	last, err := nyse.LastClosed(s.at)
 	if err != nil {
+		t.Helper()
 		t.Fatal(err)
 	}
 	v.MarketDate = last.Date
@@ -1367,19 +1385,23 @@ func stretchOutcome(t *testing.T, in *history.ValuationInput) *outcome {
 // outcomeOf returns what the engine makes of in, a rendering of tr, with
 // its series from 10 days before tr's first day to the last day ended at
 // tr's now, priced by the prices step from in's reads of prices and its
-// snapshots, every day's holdings kept.
+// snapshots, every day's holdings kept, as Compute works it out, and the
+// accounts that it works it out of.
 func outcomeOf(t *testing.T, tr *truth, in *history.ValuationInput) *outcome {
 	t.Helper()
-	o := stretchOutcome(t, in)
 	from := mustDays(t, tr.from, -10)
 	var keep []nytime.Date
 	for d := from; d <= lastEnded(tr.now); d = mustDays(t, d, 1) {
 		keep = append(keep, d)
 	}
-	o.options = Options{From: from, Now: tr.now, Holdings: keep}
-	var err error
-	if o.series, err = Compute(in, o.options); err != nil {
+	o := &outcome{input: in, accounts: map[int64]*account{}, stretches: map[int64][]Stretch{}, options: Options{From: from, Now: tr.now, Holdings: keep}}
+	series, accounts, err := compute(in, o.options, nil)
+	if err != nil {
 		t.Fatal(err)
+	}
+	o.series = series
+	for _, a := range accounts {
+		o.accounts[a.ID], o.stretches[a.ID] = a, a.stretches
 	}
 	return o
 }
@@ -1412,12 +1434,12 @@ func (a *trueAccount) misplaced(rows map[string]*row, t time.Time) ([]*event, ho
 // standsFor returns the session whose holdings a snapshot taken at holds:
 // the session under way, or else the last closed.
 func standsFor(t *testing.T, at time.Time) nytime.Date {
-	t.Helper()
 	if s, ok := nyse.During(at); ok {
 		return s.Date
 	}
 	s, err := nyse.LastClosed(at)
 	if err != nil {
+		t.Helper()
 		t.Fatal(err)
 	}
 	return s.Date
@@ -1656,13 +1678,13 @@ var perturbations = []perturbation{
 // notes as posting_assumed, by exactly what they moved. Those are rows
 // posted in the evening (R4's interest "as of" the day before a 00:05
 // snapshot, or posted after a 16:05 one, and a split's credit "as of" its
-// day, posted before the next session's open), or anchors taken in session: one
-// taken at or after 16:00 New York, or before 09:30, misplaces no row
-// posted in the session of its posted date. The stretches join the
-// admitted anchors, a refused snapshot's neighbours among them. A stretch
-// is crossable when every day is covered from its first anchor's market
-// date to the last day whose rows its second may hold, the day that one
-// was taken when it was taken from 04:00 before a session opened, and only
+// day, posted before the next session's open), or anchors taken in session:
+// one taken at or after 16:00 New York, or before 09:30, misplaces no row
+// posted in the session of its posted date. The stretches join the admitted
+// anchors, a refused snapshot's neighbours among them. A stretch is
+// crossable when every day is covered from its first anchor's market date
+// to the last day whose rows its second may hold, the day that one was
+// taken when it was taken from 04:00 before a session opened, and only
 // then; what its rows do not explain is what its anchors' misplaced rows
 // put them off by, within its tolerance, so that it agrees when neither
 // misplaces one; when it does not agree, the rows misplaced are its
@@ -1695,51 +1717,51 @@ var perturbations = []perturbation{
 // unit, 1; and an option, a bond or a security known by its CUSIP alone by
 // the mark of the anchor that stands for the day, and on no other day. A
 // day of a CASH account is noted negative_cash when its cash is below 0,
-// and only then. A holding that the day takes as 0
-// (dust) is within those bounds of 0 as the path rebuilt it, its note
-// naming that many History rows, and is held to the truth as the path
-// rebuilt it: the truth may be up to twice the bounds from 0, as a few
-// partial sales by History rows leave it. An exact or rebuilt day is noted
-// history_not_established when its path crosses a day that api_file alone
-// covers, and only then. A day whose anchor misplaces a row is held to the
-// truth as well, and is missing: its doubt of R4, posting_assumed, which no
-// stretch settles, leaves every path from the anchor to none. Of an
-// account whose coverage leaves out no day, no day from the day before its
-// first covered day to the last is missing but the days of a crossable
-// stretch that does not agree because an anchor misplaces a row, the days
-// of the paths from an anchor that places a row by assumption that no
-// stretch settles, posting_assumed: none beside the anchor that agrees
-// would not, were the row on the other side of its fetch, however its other
-// doubts that no stretch settles were taken (stretchSettled, as the
-// stretches say apart from the engine's verdict); and every day when none
-// of its snapshots is admitted; that first day is
-// noted empty_before_history when the account held nothing before its
-// history and its anchor's cash is the truth's, and only then, and the days
-// before it are before_history. Of an account whose coverage leaves out a
-// few days, every missing day is not_whole, naming those days, with the
-// edit that says complete the History file of unknown completeness that
-// covers them, if one does; before_history; disagrees or posting_assumed,
-// as before. And by design (liveness), with every kind of instrument that
-// the engine prices, stocks, ETFs, funds, a money market fund, calls with
-// their ends, bonds and securities known by their CUSIP alone, and with
-// splits, transfers, journals between accounts, sweeps and snapshots of
-// the morning and the evening, a day may be missing only as checkDays
-// names: unpriced, for an instrument that takes no close on a day that no
-// anchor stands for; fund_unverified, for the money market fund when no
-// admitted anchor holds it; and sweep_split or assignment_unaligned, for
-// one row of a sweep and its opposite on two days, or of an exercise and
-// the purchase of its shares sessions later, that an anchor's path takes
-// without the other, which the truth draws as the rows book them, so that
-// the days that they leave missing, which parted draws in every seed too,
-// are counted, and not held to a truth that the rows would get wrong. And
-// a day may be missing for the basis of the split's stock of an account that
-// held it only before the split, which needs no credit and whose B leaves
-// its old shares on the old basis (split_without_row, or a check that
-// fails); for the ratio of a credit of less than a share, which more than
-// one ratio fits, or between the anchors either side of it that place it
-// with certainty, whose rows do not explain what they held of the stock,
-// or with none that does (split_ratio_unknown); or for a fund that no
-// trade and no snapshot verifies (fund_unverified).
+// and only then. A holding that the day takes as 0 (dust) is within those
+// bounds of 0 as the path rebuilt it, its note naming that many History
+// rows, and is held to the truth as the path rebuilt it: the truth may be
+// up to twice the bounds from 0, as a few partial sales by History rows
+// leave it. An exact or rebuilt day is noted history_not_established when
+// its path crosses a day that api_file alone covers, and only then. A day
+// whose anchor misplaces a row is held to the truth as well, and is
+// missing: its doubt of R4, posting_assumed, which no stretch settles,
+// leaves every path from the anchor to none. Of an account whose coverage
+// leaves out no day, no day from the day before its first covered day to
+// the last is missing but the days of a crossable stretch that does not
+// agree because an anchor misplaces a row, the days of the paths from an
+// anchor that places a row by assumption that no stretch settles,
+// posting_assumed: none beside the anchor that agrees would not, were the
+// row on the other side of its fetch, however its other doubts that no
+// stretch settles were taken (stretchSettled, as the stretches say apart
+// from the engine's verdict); and every day when none of its snapshots is
+// admitted; that first day is noted empty_before_history when the account
+// held nothing before its history and its anchor's cash is the truth's, and
+// only then, and the days before it are before_history. Of an account whose
+// coverage leaves out a few days, every missing day is not_whole, naming
+// those days, with the edit that says complete the History file of unknown
+// completeness that covers them, if one does; before_history; disagrees or
+// posting_assumed, as before. And by design (liveness), with every kind of
+// instrument that the engine prices, stocks, ETFs, funds, a money market
+// fund, calls with their ends, bonds and securities known by their CUSIP
+// alone, and with splits, transfers, journals between accounts, sweeps and
+// snapshots of the morning and the evening, a day may be missing only as
+// checkDays names: unpriced, for an instrument that takes no close on a day
+// that no anchor stands for; fund_unverified, for the money market fund
+// when no admitted anchor holds it; and sweep_split or
+// assignment_unaligned, for one row of a sweep and its opposite on two
+// days, or of an exercise and the purchase of its shares sessions later,
+// that an anchor's path takes without the other, which the truth draws as
+// the rows book them, so that the days that they leave missing, which
+// parted draws in every seed too, are counted, and not held to a truth that
+// the rows would get wrong. And a day may be missing for the basis of the
+// split's stock of an account that held it only before the split, which
+// needs no credit and whose B leaves its old shares on the old basis
+// (split_without_row, or a check that fails); for the ratio of a credit of
+// less than a share, which more than one ratio fits, or between the anchors
+// either side of it that place it with certainty, whose rows do not explain
+// what they held of the stock, or with none that does
+// (split_ratio_unknown); or for a fund that no trade and no snapshot
+// verifies (fund_unverified).
 //
 // Each perturbation, made at a row posted between the anchors of a
 // crossable stretch that agrees, and placed by neither by assumption,
@@ -1768,26 +1790,26 @@ var perturbations = []perturbation{
 // for, though the second, of the same market date, would stand for them
 // too; and it changes no other day's mark or value, but that a row of the
 // split's stock may leave its credit's ratio not known, or whether the
-// basis read holds a split of the closes that the credit's rows then do
-// not fit (split_not_in_prices). A row of any day
-// whose amount is made unknown makes missing only days that name it,
-// unknown_row, all before its day or all from its day on; one whose day is
-// taken away makes every day of its account missing, each that was valued
-// naming it, and every stretch of its account uncrossable. A History file
-// filtered by type or symbol covers no day, as one of unknown completeness
-// does not (R5). A snapshot's answer of no account number, with a position
-// unread or a figure that is no number, or beside another of its instant
-// that differs, is refused (A1, A3, A4, A5), and no day rests on it; every
-// answer of an account refused leaves it no anchor, and every day of it
-// missing, no_anchor (D18). A row of an exact day's window posted before the day ended, dropped with its
-// day's coverage, leaves the day noted unconfirmed when its anchor stands
-// for it still, and no exact day that is not so noted is wrong (D19). A
-// sale dropped before an account's first anchor, of more than it held on
-// a day before, leaves every day of the path back from that anchor
-// missing, negative_holding (D28, DC example A); and a change of identity
-// that History writes as two rows of two securities leaves no day wrong,
-// the days that it changes missing for a path below 0, a stretch that does
-// not agree or a CUSIP that no anchor prices (D24).
+// basis read holds a split of the closes that the credit's rows then do not
+// fit (split_not_in_prices). A row of any day whose amount is made unknown
+// makes missing only days that name it, unknown_row, all before its day or
+// all from its day on; one whose day is taken away makes every day of its
+// account missing, each that was valued naming it, and every stretch of its
+// account uncrossable. A History file filtered by type or symbol covers no
+// day, as one of unknown completeness does not (R5). A snapshot's answer of
+// no account number, with a position unread or a figure that is no number,
+// or beside another of its instant that differs, is refused (A1, A3, A4,
+// A5), and no day rests on it; every answer of an account refused leaves it
+// no anchor, and every day of it missing, no_anchor (D18). A row of an
+// exact day's window posted before the day ended, dropped with its day's
+// coverage, leaves the day noted unconfirmed when its anchor stands for it
+// still, and no exact day that is not so noted is wrong (D19). A sale
+// dropped before an account's first anchor, of more than it held on a day
+// before, leaves every day of the path back from that anchor missing,
+// negative_holding (D28, DC example A); and a change of identity that
+// History writes as two rows of two securities leaves no day wrong, the
+// days that it changes missing for a path below 0, a stretch that does not
+// agree or a CUSIP that no anchor prices (D24).
 //
 // And the days show what leaves a holding unpriced (D25), and no day is
 // wrong. A candle dropped from a stock's read, as of a halt, leaves its
@@ -1829,11 +1851,12 @@ var perturbations = []perturbation{
 // stock priced by an earlier session's close missing, adjustment_unknown;
 // and one whose factor is a split of 6 for 5, which no row credits, so too,
 // and the days that hold it whose anchor was fetched before the end of the
-// fifth session after it. A History trade
-// flagged restated_quantity whose own price checks changes no day; one
-// whose quantity is restated as by a later split, twice at half the price,
-// leaves no day wrong, the days that it changes missing for it, for a
-// stretch over it, for the check of its price or for a path below 0.
+// fifth session after it. A History trade flagged restated_quantity whose
+// own price checks changes no day, nor does a purchase of the money market
+// fund at 1.00 so flagged, which its unit checks; one whose quantity is
+// restated as by a later split, twice at half the price, leaves no day
+// wrong, the days that it changes missing for it, for a stretch over it,
+// for the check of its price or for a path below 0.
 //
 // And the days show what the doubts of a row leave unknown (D27, D29), and
 // what the checks of a path's holdings find (D28), and no day is wrong. A
@@ -1849,48 +1872,47 @@ var perturbations = []perturbation{
 // stock, flagged symbol_unsure, both posted after the account's last
 // snapshot, which a day that counted them as the store does would get
 // wrong, leave missing only days that name them by their doubts, or a
-// stretch that does not agree. Rows of no event of the
-// truth, a History deposit held out, one linked to an API row that does not
-// count, counted deposits that are near_duplicate, PENDING or an unpaired
-// sweep, a payment of TD Ameritrade's history whose description is a trade,
-// and a sweep out and back of one account, each unpaired, which offset each
-// other in a stretch that holds both, leave missing only days that name
-// them, or a stretch that does not agree; the uncounted ones are named by
-// no day when a stretch settles them; and the counted ones in doubt that a
-// stretch that does not agree holds between its fetches are its
-// candidates. A row of the truth held out, waiting for you or linked to an
-// API row that does not count leaves missing only days that name it,
-// waiting_row or linked_api_uncounted, or a stretch that does not agree,
-// or, of a row of the split's stock, the split's ratio or whether the read
-// holds a split of the closes (split_ratio_unknown, split_not_in_prices). A
-// call bought on a session and expired
-// days later, with no snapshot between, whose History Expired row writes
-// +1, is settled to -1 by its opening row (D29): no day changes but those
-// that hold the call, which no mark prices; one held from before the
-// history, which no row opens, is settled by an anchor that holds it
-// before its end, and else leaves the days that the row enters missing,
-// option_end_sign, or for a path that holds it below 0. A call without the
-// row of its end, bought after the account's last snapshot that is kept, leaves
-// missing the days of the path forward that hold it after its expiration
-// (option_without_end); a covered call written before its first snapshot
-// that is kept leaves missing the days of the path back to its expiration,
-// which holds it long before the opening sale (R2); and each day that is
-// not missing holds of the call what the truth, which holds it from its
-// opening to its expiration, holds. A journal of shares booked as a share
-// event, as an API row of the RECEIVE_AND_DELIVER kind, or else a History
-// Stock Div Dist row, whose basis the truth's closes take as the shares'
-// before it, leaves missing only days of the stock, share_event, or
-// fund_unverified of a fund whose checks fall in its window (D23). A
-// spin-off of a stock in a copy of
-// the truth leaves no exact or rebuilt day of the account before it holding
-// a stock that it held then, a parent that Schwab may adjust the closes of
-// (spin_off_parent), nor any whose last session is within five sessions of
-// it holding the new shares (spin_off_window, R6). A stock of two
-// securities that share its id leaves each day that held it missing,
-// id_conflict alone, and no other day changes (D12). A perturbation that
-// takes a row or a day's coverage away from a stretch that settled the rows
-// that its anchors place by assumption leaves the days of the paths from
-// them missing, posting_assumed, or to another anchor or path.
+// stretch that does not agree. Rows of no event of the truth, a History
+// deposit held out, one linked to an API row that does not count, counted
+// deposits that are near_duplicate, PENDING or an unpaired sweep, a payment
+// of TD Ameritrade's history whose description is a trade, and a sweep out
+// and back of one account, each unpaired, which offset each other in a
+// stretch that holds both, leave missing only days that name them, or a
+// stretch that does not agree; the uncounted ones are named by no day when
+// a stretch settles them; and the counted ones in doubt that a stretch that
+// does not agree holds between its fetches are its candidates. A row of the
+// truth held out, waiting for you or linked to an API row that does not
+// count leaves missing only days that name it, waiting_row or
+// linked_api_uncounted, or a stretch that does not agree, or, of a row of
+// the split's stock, the split's ratio or whether the read holds a split of
+// the closes (split_ratio_unknown, split_not_in_prices). A call bought on a
+// session and expired days later, with no snapshot between, whose History
+// Expired row writes +1, is settled to -1 by its opening row (D29): no day
+// changes but those that hold the call, which no mark prices; one held from
+// before the history, which no row opens, is settled by an anchor that
+// holds it before its end, and else leaves the days that the row enters
+// missing, option_end_sign, or for a path that holds it below 0. A call
+// without the row of its end, bought after the account's last snapshot that
+// is kept, leaves missing the days of the path forward that hold it after
+// its expiration (option_without_end); a covered call written before its
+// first snapshot that is kept leaves missing the days of the path back to
+// its expiration, which holds it long before the opening sale (R2); and
+// each day that is not missing holds of the call what the truth, which
+// holds it from its opening to its expiration, holds. A journal of shares
+// booked as a share event, as an API row of the RECEIVE_AND_DELIVER kind,
+// or else a History Stock Div Dist row, whose basis the truth's closes take
+// as the shares' before it, leaves missing only days of the stock,
+// share_event, or fund_unverified of a fund whose checks fall in its window
+// (D23). A spin-off of a stock in a copy of the truth leaves no exact or
+// rebuilt day of the account before it holding a stock that it held then, a
+// parent that Schwab may adjust the closes of (spin_off_parent), nor any
+// whose last session is within five sessions of it holding the new shares
+// (spin_off_window, R6). A stock of two securities that share its id leaves
+// each day that held it missing, id_conflict alone, and no other day
+// changes (D12). A perturbation that takes a row or a day's coverage away
+// from a stretch that settled the rows that its anchors place by assumption
+// leaves the days of the paths from them missing, posting_assumed, or to
+// another anchor or path.
 //
 // And of every series, the history's and each perturbed one's, the total
 // of each day is the sum of the accounts' values, exact when every one is
@@ -1940,7 +1962,7 @@ func TestSoundness(t *testing.T) {
 	var doubted, settled, phantom, heldOutDays, signed, forwardEnd, backEnd, shareDays, parentDays, windowDays, conflicted atomic.Int64
 	var unanchoredDays, sweepDays, assignedDays, filteredFile atomic.Int64
 	var refused, undatedDays, unconfirmedDays, adjustedDays, restatedDays, endSign, unitDays, soldDays, renamedDays atomic.Int64
-	var noAnchorDays, smallSplitDays, fundWrong, symbolWrong, valuedOff, typedOff, unseenDays atomic.Int64
+	var noAnchorDays, smallSplitDays, fundWrong, symbolWrong, valuedOff, typedOff, unseenDays, restatedFunds atomic.Int64
 	kinds := []string{"etf", "fund", "money market fund", "option", "bond", "cusip"}
 	kindDays := map[string]*atomic.Int64{}
 	for _, k := range kinds {
@@ -1953,9 +1975,36 @@ func TestSoundness(t *testing.T) {
 				rnd := rand.New(rand.NewPCG(seed, 5))
 				tr := newTruth(t, rnd)
 				o := outcomeOf(t, tr, tr.render(t))
-				if again, err := Compute(o.input, o.options); err != nil || !reflect.DeepEqual(again, o.series) {
-					t.Errorf("the same input, valued again, gives another series (%v)", err)
-				}
+				// What draws nothing from rnd is checked beside what does, in
+				// a subtest of its own, so that a seed's checks take the CPUs
+				// that the seeds that end first leave idle, and rnd draws for
+				// each perturbation what it drew before.
+				var apart sync.WaitGroup
+				apart.Go(func() {
+					t.Run("apart", func(t *testing.T) {
+						if again, err := Compute(o.input, o.options); err != nil || !reflect.DeepEqual(again, o.series) {
+							t.Errorf("the same input, valued again, gives another series (%v)", err)
+						}
+						based.Add(int64(rebased(o)))
+						withoutRow.Add(int64(dropCredit(t, tr)))
+						b, l := beforeOnly(t, tr, o)
+						notInPrices.Add(int64(b))
+						lacked.Add(int64(l))
+						undone.Add(int64(undoSplit(t, tr, o)))
+						unverified.Add(int64(fundOff(t, tr, o)))
+						mf, sy := mistaken(t, tr, o)
+						fundWrong.Add(int64(mf))
+						symbolWrong.Add(int64(sy))
+						sw, ex := parted(t, tr, o)
+						sweepDays.Add(int64(sw))
+						assignedDays.Add(int64(ex))
+						vo, to := unitWithheld(t, tr, o)
+						valuedOff.Add(int64(vo))
+						typedOff.Add(int64(to))
+						unseenDays.Add(int64(unseenFund(t, tr, o)))
+						restatedFunds.Add(int64(restatedFund(t, tr, o)))
+					})
+				})
 				sm, nm, is, ws := checkSeries(t, o, "")
 				summed.Add(int64(sm))
 				named.Add(int64(nm))
@@ -1990,25 +2039,12 @@ func TestSoundness(t *testing.T) {
 				zeroMarks.Add(int64(zeroMark(t, rnd, tr, o)))
 				unreadDays.Add(int64(unread(t, rnd, tr, o)))
 				provisional.Add(int64(provisionalCandle(t, rnd, tr, o)))
-				based.Add(int64(rebased(o)))
-				withoutRow.Add(int64(dropCredit(t, tr)))
-				b, l := beforeOnly(t, tr, o)
-				notInPrices.Add(int64(b))
-				lacked.Add(int64(l))
-				undone.Add(int64(undoSplit(t, tr, o)))
 				reused.Add(int64(reusedTicker(t, rnd, tr, o)))
-				unverified.Add(int64(fundOff(t, tr, o)))
 				m, st := flagged(t, rnd, tr, o)
 				doubted.Add(int64(m))
 				settled.Add(int64(st))
 				phantom.Add(int64(phantoms(t, rnd, tr, o)))
 				heldOutDays.Add(int64(heldOut(t, rnd, tr, o)))
-				mf, sy := mistaken(t, tr, o)
-				fundWrong.Add(int64(mf))
-				symbolWrong.Add(int64(sy))
-				sw, ex := parted(t, tr, o)
-				sweepDays.Add(int64(sw))
-				assignedDays.Add(int64(ex))
 				signed.Add(int64(wrongSign(t, rnd, tr, o)))
 				f, b := endless(t, rnd, tr)
 				forwardEnd.Add(int64(f))
@@ -2029,12 +2065,9 @@ func TestSoundness(t *testing.T) {
 				restatedDays.Add(int64(restatedRow(t, rnd, tr, o)))
 				endSign.Add(int64(unsettledSign(t, rnd, tr, o)))
 				unitDays.Add(int64(unitOff(t, rnd, tr, o)))
-				vo, to := unitWithheld(t, tr, o)
-				valuedOff.Add(int64(vo))
-				typedOff.Add(int64(to))
-				unseenDays.Add(int64(unseenFund(t, tr, o)))
 				soldDays.Add(int64(soldBefore(t, rnd, tr)))
 				renamedDays.Add(int64(renamed(t, rnd, tr, o)))
+				apart.Wait()
 				if t.Failed() {
 					t.Logf("the truth: %d accounts from %s to %s, %s", len(tr.accounts), tr.from, tr.to, tr.describe())
 				}
@@ -2089,6 +2122,7 @@ func TestSoundness(t *testing.T) {
 		{adjustedDays.Load(), "days missing for closes adjusted as for a dividend"},
 		{smallSplitDays.Load(), "days missing for a split of the closes of 6 for 5 that no row credits"},
 		{restatedDays.Load(), "days missing for a restated quantity"},
+		{restatedFunds.Load(), "days valued from a purchase of the money market fund flagged restated_quantity, which its unit settles"},
 		{endSign.Load(), "days missing option_end_sign"},
 		{unitDays.Load(), "days missing for a money market fund traded at 1.01"},
 		{valuedOff.Load(), "days missing for a money market fund that every snapshot values at more than its quantity"},
@@ -2376,12 +2410,12 @@ func (tr *truth) byID(id int64) *trueAccount { return tr.accounts[id-1] }
 
 // sessionOf returns the last session on or before d of those tr prices.
 func (tr *truth) sessionOf(t *testing.T, d nytime.Date) nytime.Date {
-	t.Helper()
 	i, found := slices.BinarySearch(tr.priced, d)
 	if !found {
 		i--
 	}
 	if i < 0 {
+		t.Helper()
 		t.Fatalf("the truth prices no session on or before %s", d)
 	}
 	return tr.priced[i]
@@ -3216,29 +3250,30 @@ func rebased(o *outcome) int {
 
 // withReads returns tr rendered with the read of its split's stock answered
 // before Schwab applied the split, beside the read after it, which shows
-// the split against it, when before says so, and without it otherwise.
+// the split against it, when before says so, and without it otherwise. It
+// renders a copy of tr whose split says so, so that tr, which other checks
+// of its seed read meanwhile, does not change.
 func (tr *truth) withReads(t *testing.T, before bool) *history.ValuationInput {
 	t.Helper()
-	was := tr.split.twoReads
-	tr.split.twoReads = before
-	defer func() { tr.split.twoReads = was }()
-	return tr.render(t)
+	c, sp := *tr, *tr.split
+	sp.twoReads, c.split = before, &sp
+	return c.render(t)
 }
 
 // dropCredit drops, each in turn, the credit row of the truth's split of
 // each account that has one, of tr rendered with the read of the split's
-// stock answered before Schwab applied the split, so that the split of the closes from
-// it to the read after shows the split (D22). It checks the days against
-// those of tr so rendered: no day is wrong; each day of the account that
-// becomes missing names split_without_row, basis_mismatch,
+// stock answered before Schwab applied the split, so that the split of the
+// closes from it to the read after shows the split (D22). It checks the
+// days against those of tr so rendered: no day is wrong; each day of the
+// account that becomes missing names split_without_row, basis_mismatch,
 // price_check_failed, disagrees of a stretch whose rows lack the credit,
 // negative_holding of a path that carries the old quantity past the split
 // into sales of the new, or posting_assumed of an anchor that such a
 // stretch no longer settles; and every day of the other accounts is as it
-// was, but for days
-// that become missing split_without_row, of an account that holds no
-// credit of the split, since the credit narrowed the days that the split
-// may take effect on. It returns how many days become missing.
+// was, but for days that become missing split_without_row, of an account
+// that holds no credit of the split, since the credit narrowed the days
+// that the split may take effect on. It returns how many days become
+// missing.
 func dropCredit(t *testing.T, tr *truth) int {
 	t.Helper()
 	if tr.split == nil {
@@ -3301,9 +3336,9 @@ func dropCredit(t *testing.T, tr *truth) int {
 // split_without_row, of an account that credits no split, since the split
 // of the closes from the read before to the read after, when the read
 // before served the ex-date, narrows the days that the split may take
-// effect on to that date, more than another account's credit does. It returns how
-// many days are split_not_in_prices, and how many of an account whose
-// credit's split a check before its window shows the read to lack are
+// effect on to that date, more than another account's credit does. It
+// returns how many days are split_not_in_prices, and how many of an account
+// whose credit's split a check before its window shows the read to lack are
 // priced, those before the window, at B 1.
 func beforeOnly(t *testing.T, tr *truth, o *outcome) (missing, lacked int) {
 	t.Helper()
@@ -3361,13 +3396,16 @@ func beforeOnly(t *testing.T, tr *truth, o *outcome) (missing, lacked int) {
 // missing split_not_in_prices.
 func undoSplit(t *testing.T, tr *truth, o *outcome) int {
 	t.Helper()
-	sp := tr.split
-	if sp == nil {
+	if tr.split == nil {
 		return 0
 	}
+	// A copy of tr whose split is undone, so that tr, which other checks of
+	// its seed read meanwhile, does not change.
+	c, sp := *tr, *tr.split
+	tr = &c
+	tr.split = &sp
 	ref, answered := fmt.Sprintf("P%d", len(tr.ids)+2), tr.answered(t)
 	sp.undone = ref
-	defer func() { sp.undone = "" }()
 	in := tr.render(t)
 	in.Prices[sp.id] = revised(tr.readAt(t, fmt.Sprintf("P%d", len(tr.ids)+1), sp.id, sp.before),
 		tr.readAt(t, fmt.Sprintf("P%d", slices.Index(tr.ids, sp.id)+1), sp.id, answered), tr.readAt(t, ref, sp.id, answered.Add(24*time.Hour)))
@@ -4651,14 +4689,14 @@ func shares(m history.ValMove) bool { return m.Instrument != "" && m.Micros != n
 // holds out a History row inside the API's coverage that no API row is, or
 // waiting for you, since more than one API row may be it, as a stream of
 // its own draws (waiting_row); and linked to an API row that does not
-// count, so that neither counts (linked_api_uncounted). It checks the days: no day is wrong; and each
-// day that becomes missing names it, by that code, or a stretch that does
-// not agree, as one over it does, or, of a row of the split's stock, which
-// leaves what the rows between the anchors either side of the credit give
-// of the stock off by the row, as a row dropped does, the split's ratio
-// (split_ratio_unknown), or whether the read holds a split of the closes
-// that the credit's rows then do not fit (split_not_in_prices). It returns
-// how many days become missing.
+// count, so that neither counts (linked_api_uncounted). It checks the days:
+// no day is wrong; and each day that becomes missing names it, by that
+// code, or a stretch that does not agree, as one over it does, or, of a row
+// of the split's stock, which leaves what the rows between the anchors
+// either side of the credit give of the stock off by the row, as a row
+// dropped does, the split's ratio (split_ratio_unknown), or whether the
+// read holds a split of the closes that the credit's rows then do not fit
+// (split_not_in_prices). It returns how many days become missing.
 func heldOut(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	rows := tr.render(t).Rows
@@ -5349,12 +5387,11 @@ func adjusted(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) (dividend, sp
 // one (D25), as the store would read it: every snapshot that holds it
 // values each position of it at a cent a share more, or two cents when
 // that is more, beyond the cent that its check allows, its figures with
-// it, as of a fund worth that; and its positions are
-// of an asset type other than MUTUAL_FUND, EQUITY, though its instrument
-// is one. It checks the days: no day is wrong; no day prices the fund by a
-// unit; and each day that becomes missing is fund_unverified of it. It
-// returns how many days become missing for the values, and how many for
-// the asset type.
+// it, as of a fund worth that; and its positions are of an asset type other
+// than MUTUAL_FUND, EQUITY, though its instrument is one. It checks the
+// days: no day is wrong; no day prices the fund by a unit; and each day
+// that becomes missing is fund_unverified of it. It returns how many days
+// become missing for the values, and how many for the asset type.
 func unitWithheld(t *testing.T, tr *truth, o *outcome) (valued, typed int) {
 	t.Helper()
 	if tr.mmf == "" || !anchored(o, tr.mmf) {
@@ -5498,7 +5535,6 @@ func restatedRow(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 		return 0
 	}
 	i := fit[rnd.IntN(len(fit))]
-
 	ref, id, account, day := in.Rows[i].Ref, in.Rows[i].Moves[0].Instrument, in.Rows[i].AccountID, in.Rows[i].Day
 	n := 0
 	for _, restate := range []string{"", "twice", "whole"} {
@@ -5538,6 +5574,49 @@ func restatedRow(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 			return naming(ref, "quantity_basis_unknown", "disagrees")(r) || r.Code == "disagrees" ||
 				slices.Contains([]string{"basis_mismatch", "price_check_failed", "negative_holding"}, r.Code) && slices.Equal(r.IDs, []string{id})
 		})
+	}
+	return n
+}
+
+// restatedFund adds to a copy of tr, when an anchor holds tr's money market
+// fund, in an account and of an amount drawn from a stream of its own, a
+// History purchase of the fund at 1.00, flagged restated_quantity (D23),
+// posted in the first session of a date after the account's last snapshot,
+// which only the path forward reaches and no stretch shows. The fund's
+// unit, 1 on every day, checks its price as a close would, and settles it.
+// It checks the days against the copy: no day is wrong; and no day that o,
+// what the engine makes of tr, values changes its mark or value, the
+// purchase being worth what it cost. It returns how many days from the
+// purchase on are valued.
+func restatedFund(t *testing.T, tr *truth, o *outcome) int {
+	t.Helper()
+	if tr.mmf == "" || !anchored(o, tr.mmf) {
+		return 0
+	}
+	first, _ := time.Parse(time.DateOnly, string(tr.from))
+	rnd := rand.New(rand.NewPCG(uint64(first.Unix()), 43))
+	ta := tr.accounts[rnd.IntN(len(tr.accounts))]
+	s := sessionAfter(t, nytime.DateOf(ta.snapshots[len(ta.snapshots)-1].at), 1)
+	c := tr.copied()
+	ca := c.byID(ta.id)
+	cents := int64(100+rnd.IntN(4900)) * 100
+	moved := holdings{cash: -cents}
+	moved.addMicros(c.mmf, cents*10_000)
+	e := ca.appendEvent("Buy", s.Date, s.Open.Add(time.Duration(1+rnd.IntN(300))*time.Minute), moved, 1, false, false)
+	slices.SortStableFunc(ca.events, func(x, y *event) int { return cmp.Compare(x.day, y.day) })
+	c.now = later(c.now, s.Close.Add(time.Minute))
+	in := c.render(t)
+	x := &in.Rows[slices.IndexFunc(in.Rows, func(x history.ValRow) bool { return x.AccountID == ta.id && x.Ref == e.ref })]
+	x.Flags = append(slices.Clone(x.Flags), "restated_quantity")
+	after := outcomeOf(t, c, in)
+	what := fmt.Sprintf("%s, a purchase of %s at 1.00, flagged restated_quantity", e.ref, c.mmf)
+	checkTruth(t, c, after, what)
+	changedFor(t, o, after, what, func(Reason) bool { return false })
+	n := 0
+	for _, d := range seriesOf(t, after, ta.id).Days {
+		if d.Day >= s.Date && d.Mark != Missing {
+			n++
+		}
 	}
 	return n
 }

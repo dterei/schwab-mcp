@@ -98,12 +98,15 @@ const everyDay nytime.Date = "9999-12-31"
 //   - A money market fund takes a unit, 1, on every day: a fund that some
 //     admitted anchor holds as a MUTUAL_FUND, that every admitted anchor
 //     holding it values at its quantity, within a cent, and that every
-//     counted row giving a price trades at 1.00.
+//     counted row giving a price trades at 1.00. The unit checks such a
+//     row's price as a close does, which settles its quantity when it may
+//     be restated (restatedUnchecked).
 //   - Any other fund with a ticker takes closes, as a stock does, once its
 //     closes are verified (verify): every trade of it, but one by a row
-//     whose quantity may be restated, and every anchor's mark of it on a
-//     session that its basis read served a close of is within half a cent
-//     a share of that close times its basis, and one is.
+//     whose quantity may be restated, which no stretch settles, and every
+//     anchor's mark of it on a session that its basis read served a close
+//     of is within half a cent a share of that close times its basis, and
+//     one is.
 //   - An anchor's mark prices, on a day that the anchor stands for, the
 //     holding of an instrument that takes no close (an option, a bond, a
 //     security known by its CUSIP alone, one of no kind that the store
@@ -281,9 +284,8 @@ func markOf(x *anchor, id string, c calendarDay) (observation, bool) {
 // facts are what the prices step reads of the input besides its reads of
 // prices, by instrument id: the positions of its admitted anchors, the
 // prices that its counted rows moved it at, and its events of a basis,
-// share events and spin-offs; and,
-// of each account, its counted rows that have a day by each instrument
-// that they move, and its Cash In Lieu rows.
+// share events and spin-offs; and, of each account, its counted rows that
+// have a day by each instrument that they move, and its Cash In Lieu rows.
 type facts struct {
 	in        *history.ValuationInput
 	positions map[string][]position

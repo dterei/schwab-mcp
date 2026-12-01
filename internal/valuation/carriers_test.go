@@ -105,3 +105,31 @@ func TestCarriers(t *testing.T) {
 		sameDays(t, "a History file whose coverage is "+source, s, want)
 	}
 }
+
+// addDays gives the date that time's own arithmetic gives, n days after a
+// date, for every day of 1999 to 2001 and of 2099 to 2101, 2000's leap day
+// and the ends of months among them, by steps within a month and across
+// months and years; and it reads as a date only what time.Parse does.
+func TestAddDays(t *testing.T) {
+	for _, first := range []string{"1999-01-01", "2099-01-01"} {
+		start, _ := time.Parse(time.DateOnly, first)
+		for day := start; day.Year() < start.Year()+3; day = day.AddDate(0, 0, 1) {
+			d := nytime.Date(day.Format(time.DateOnly))
+			for _, n := range []int{0, 1, -1, 2, -2, 6, 27, -27, 28, 31, -31, 365, -366, 1000} {
+				want := nytime.Date(day.AddDate(0, 0, n).Format(time.DateOnly))
+				if got, ok := addDays(d, n); !ok || got != want {
+					t.Fatalf("addDays(%s, %d) = %s, %v; want %s", d, n, got, ok, want)
+				}
+			}
+		}
+	}
+	for _, d := range []nytime.Date{
+		"", "2026-1-01", "2026-01-1", "2026/01/01", "2026-00-10", "2026-13-01", "2026-01-00", "2026-01-32", "2026-02-29",
+		"2100-02-29", "2026-04-31", "20260-1-01", "2026-01-01 ", "x026-01-01", "2026-0a-01", "2026-01-0a", "+026-01-01",
+	} {
+		_, err := time.Parse(time.DateOnly, string(d))
+		if got, ok := addDays(d, 1); ok || err == nil {
+			t.Errorf("addDays(%q, 1) = %s, %v; time.Parse gives %v; want neither to read it", d, got, ok, err)
+		}
+	}
+}
