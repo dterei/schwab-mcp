@@ -502,11 +502,14 @@ func (a *account) historyRows(x *anchor, d nytime.Date, id string) int {
 // being no earlier. Were one fetched earlier, the rows posted between the
 // two fetches would leave the first prefix as they joined it. So finding
 // every day's window costs a's rows and the windows' rows, and not every
-// row for each day.
-func (a *account) windows(places []place) {
+// row for each day: it returns how many rows it visits, each time that one
+// joins or leaves the window and each time that it puts one in a day's.
+func (a *account) windows(places []place) int {
 	// in are the rows of the window, by index in a's rows.
 	in := map[int]bool{}
+	visits := 0
 	toggle := func(r *row) {
+		visits++
 		if in[r.index] {
 			delete(in, r.index)
 		} else {
@@ -532,7 +535,9 @@ func (a *account) windows(places []place) {
 		for _, k := range slices.Sorted(maps.Keys(in)) {
 			p.window = append(p.window, a.rows[k])
 		}
+		visits += len(in)
 	}
+	return visits
 }
 
 // noAnchor returns the reason no_anchor of a, which has no admitted

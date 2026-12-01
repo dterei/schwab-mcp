@@ -212,15 +212,17 @@ func TestSchwabFigure(t *testing.T) {
 
 // The rows of each exact day's window are found without a scan of every
 // row for each day (windows), so that what Compute costs grows with the
-// rows and with the days, and not with their product: an account of ten
-// years, 2016 to 2025, with a snapshot at 16:05 after each session, so
-// that every day is exact, and ten API rows on each session, 25,140 in
-// all, the last posted at 17:30, after the snapshot, is valued in under
-// half a second, or five under the race detector, where a scan of every
-// row for each day takes about two seconds, or twenty. Each day's window
-// names the row of its last session posted after its anchor's fetch.
+// rows and with the days, and not with their product: of an account of two
+// years, 2024 and 2025, with a snapshot at 16:05 after each session, so
+// that every day is exact, and ten API rows on each session, 5,020 in all,
+// the last posted at 17:30, after the snapshot, finding every day's window
+// visits each row at most twice, as it joins the windows and as it leaves
+// them, and each day's window once, where a scan of every row for each day
+// would visit each row once for each of its 730 days. That holds on any
+// machine, at any speed. Each day's window names the row of its last
+// session posted after its anchor's fetch.
 func TestWindowsOfDailySnapshots(t *testing.T) {
-	sessions, err := nyse.Between("2016-01-04", "2025-12-31")
+	sessions, err := nyse.Between("2024-01-02", "2025-12-31")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,9 +245,7 @@ func TestWindowsOfDailySnapshots(t *testing.T) {
 		cash++
 	}
 	in := inputOf(rows, nil, snapshots...)
-	start := time.Now()
-	s, err := Compute(in, Options{From: "2016-01-04", To: "2025-12-31", Now: nyAt(t, "2026-01-02", 12, 0)})
-	took := time.Since(start)
+	s, err := Compute(in, Options{From: "2024-01-02", To: "2025-12-31", Now: nyAt(t, "2026-01-02", 12, 0)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,13 +258,14 @@ func TestWindowsOfDailySnapshots(t *testing.T) {
 			t.Fatalf("%s is %s, its figure %+v; want exact, its window %s", d.Day, d.Mark, d.Schwab, late[cal[j].session])
 		}
 	}
-	limit := 500 * time.Millisecond
-	if raceOn {
-		limit = 5 * time.Second
+	a := accounts(t, in)[1]
+	places := make([]place, len(cal))
+	for j, c := range cal {
+		places[j] = a.place(c)
 	}
-	t.Logf("%d days of %d rows and %d snapshots took %v", len(cal), len(rows), len(snapshots), took.Round(time.Millisecond))
-	if took > limit {
-		t.Errorf("%d days of %d rows and %d snapshots took %v, more than %v", len(cal), len(rows), len(snapshots), took, limit)
+	if visits, most := a.windows(places), 2*len(rows)+len(cal); visits > most {
+		t.Errorf("finding the windows of %d days of %d rows visits %d rows, more than %d, twice each row and once each day's window", len(cal), len(rows),
+			visits, most)
 	}
 }
 
