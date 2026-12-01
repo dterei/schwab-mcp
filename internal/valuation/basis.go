@@ -36,7 +36,9 @@ import (
 // the old ones that the ticker already holds, and what it took the holding
 // from and to is not the reverse split's ratio, though it may be another
 // split's: 50 new shares of a 1-for-2 split take 100 old ones to 150, as a
-// 3-for-2 split's credit would. It is a share event (shareActions).
+// 3-for-2 split's credit would. Nor is it a share event (shareActions): it
+// is a change of identity, which the uniform rule applies to as rows, and
+// whose old shares a path back from after it holds below 0.
 var splitActions = []string{"stock split"}
 
 // cashInLieu is the action of a History row, in lower case, that pays in
