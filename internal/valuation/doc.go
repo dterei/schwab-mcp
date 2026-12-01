@@ -49,17 +49,40 @@
 // stock's or an ETF's close of the day's last session, as the latest read
 // of its daily prices that served candles served it, used even when Schwab
 // may yet change it (close_provisional), and never another session's; a
-// money market fund's unit, 1, when its anchors value it at its quantity
-// and its trades are at 1.00; or, on a day that an anchor stands for, the
-// anchor's market value of it, to the cent, over its quantity, its mark,
-// which prices an option, a bond, a security known by its CUSIP alone, a
-// fund whose closes nothing has verified, and a stock on a session that
-// its read served no candle of, as of a halt. A market value of 0, as
-// Schwab sent it, is no price, a future is never priced, and no trade's
-// price is ever used. Until the basis of a price across a split is worked
-// out, a stock's days before a split or a share event that moved it, or a
-// spin-off from it, are not priced, nor are any of its days while its read
-// of prices may not yet hold a split or a share event that moved it.
+// fund's close likewise, once every trade of it and every anchor's mark of
+// it is within half a cent a share of its close; a money market fund's
+// unit, 1, when its anchors value it at its quantity and its trades are at
+// 1.00; or, on a day that an anchor stands for, the anchor's market value
+// of it, to the cent, over its quantity, its mark, which prices an option,
+// a bond, a security known by its CUSIP alone, a fund whose closes nothing
+// has verified, and a stock on a session that its read served no candle
+// of, as of a halt, but within five sessions of a split's credit of it. A
+// market value of 0, as Schwab sent it, is no price, a future is never
+// priced, and no trade's price is ever used.
+//
+// A close is the price of a share on the basis of its read, which Schwab
+// adjusts for every split it has applied, and a holding is worth its
+// quantity as held times the close times B: the ratios of the splits that
+// the account's rows credited after the day and that the read holds, over
+// those credited on or before it that the read lacks. A split's ratio is
+// what a change of the closes from one read to the next by one factor shows
+// (history.CompareCloses), or what its credit took the account's holding
+// from and to, a ratio of p and q up to 50; a read holds it when such a
+// change shows it, when it was answered after the fifth session after the
+// credit had closed, or when a check of a price before the credit fits one
+// choice alone. Every trade's price and every anchor's mark of an
+// instrument that takes closes is checked against its close times B, from
+// 0.8 to 1.25, but within five sessions of a split's or a share event's
+// credit; a failure leaves its days unpriced up to an anchor whose mark
+// passes. What is not known leaves days unpriced: a ratio
+// (split_ratio_unknown), whether the read holds a split
+// (split_not_in_prices), a split known from the closes or another
+// account's credit that an account holds no credit of (split_without_row),
+// a change of every close before a day by one factor that is no split, or
+// that is within 0.8 to 1.25, as 0.98 is, which CompareCloses takes for a
+// split of 50 for 49, with no row that credits it (adjustment_unknown), and
+// a check that fails (basis_mismatch, near a split's ratio, else
+// price_check_failed).
 //
 // Compute gives, of the set of accounts that the input was read for, every
 // calendar day of each account, with where its holdings come from, their
@@ -99,9 +122,12 @@
 // The stretches say what the rows do not explain between each pair of
 // anchors.
 //
-// The rules do not yet work out the basis of a price across a split or a
-// share event, which leaves a stock's days before its last such event
-// unpriced (basis_unhandled); nor the doubts of a row that a path or an
+// The rules do not yet work out the basis of a price across a share event
+// that is no split, a stock dividend, a row of shares that the probes have
+// not settled, or a spin-off from a stock that the account held, which
+// leaves a stock's days before its last such event unpriced
+// (basis_unhandled), and every day of it while its read may not yet hold
+// one; nor the doubts of a row that a path or an
 // unconfirmed window rests on, such as a row held out, pending or placed by
 // assumption, which count as the store counts them; nor the checks of a
 // path's holdings, such as a holding below 0, an option held past its

@@ -235,7 +235,11 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 
 // Each code's issue names its fix (§9 of the design): the command, with the
 // instrument, row or first day that it needs; or "none:" and why nothing
-// can; or "none yet:" and the open question that would. A stretch that does
+// can; or "none yet:" and the open question that would. Of the basis of a
+// price, a read of the prices after the split's fifth session settles
+// split_not_in_prices, an imported History export the row that
+// split_without_row and a failing check may lack, and an edit that keeps
+// two companies' keys apart a reused ticker. A stretch that does
 // not agree is settled by the commands of its candidates that explain it,
 // or of every candidate when none does, or, with none, by an import of the
 // History of its days. Days that no carrier covers are filled by a History
@@ -318,8 +322,38 @@ func TestIssueFixes(t *testing.T) {
 		},
 		{
 			Issue{Code: "basis_unhandled", IDs: []string{"VTI"}},
-			"none yet: a later version of the series' rules works out the basis of VTI's closes across a split or a share event; " +
+			"none yet: a later version of the series' rules works out the basis of VTI's closes across a share event; " +
 				"when its read of prices may not hold one yet, schwabtx prices -symbols VTI, run after the fifth session after it",
+		},
+		{
+			Issue{Code: "split_ratio_unknown", IDs: []string{"VTI"}, Refs: []string{"C1.1"}},
+			"none yet: a decision of the split's ratio, which a later version of the series' rules adds; " +
+				"or, when the rows around the credit lack one, export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE",
+		},
+		{
+			Issue{Code: "split_not_in_prices", IDs: []string{"VTI"}, Refs: []string{"C1.1", "P1"}},
+			"schwabtx prices -symbols VTI, run after the fifth session after the split's credit has closed, as the issue's text says",
+		},
+		{
+			Issue{Code: "split_without_row", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"}},
+			"export the account's History of the days around the split on schwab.com, of every type and no symbol, then " +
+				"schwabtx import -all-types FILE, which holds the row that credits the account's shares; none yet when the account held none of it " +
+				"across the split, as when it sold it before",
+		},
+		{
+			Issue{Code: "adjustment_unknown", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"}},
+			"none yet: open question Q8, whether Schwab adjusts its daily closes for anything but a split; a factor within 0.8 to 1.25 " +
+				"is taken for a split once a row of the store credits it, as an imported History export's Stock Split row does",
+		},
+		{
+			Issue{Code: "basis_mismatch", IDs: []string{"VTI"}, Refs: []string{"T1", "P1"}},
+			"export the account's History on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE, for a split " +
+				"that the store holds no row of; or schwabtx edit K:… -differ K:…, for a ticker that two companies used",
+		},
+		{
+			Issue{Code: "price_check_failed", IDs: []string{"VTI"}, Refs: []string{"S1", "P1"}},
+			"export the account's History on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE, for a split " +
+				"that the store holds no row of; or schwabtx edit K:… -differ K:…, for a ticker that two companies used",
 		},
 	} {
 		if c.issue.AccountID == 0 {

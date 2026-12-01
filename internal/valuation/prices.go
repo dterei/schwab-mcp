@@ -24,12 +24,14 @@ const (
 // fund among them.
 const mutualFund = "MUTUAL_FUND"
 
-// basisActions are the actions of History's rows, in lower case, that move
-// an instrument's shares onto another basis: a split's credit, and the
-// share events of D23. A spin-off is not among them: its row moves the new
-// shares, a plain row (D23), and the basis in doubt is the parent's,
-// which the row does not name (spinOff).
-var basisActions = []string{"stock split", "reverse split", "stock div dist"}
+// shareActions are the actions of History's rows, in lower case, of the
+// share events of D23 that are no split: a stock dividend's. A split's
+// credit is a row of splitActions, whose basis the series works out (D22);
+// a share event's it does not yet, which commit 8 of the design adds. A
+// spin-off is not among them: its row moves the new shares, a plain row
+// (D23), and the basis in doubt is the parent's, which the row does not
+// name (spinOff).
+var shareActions = []string{"stock div dist"}
 
 // spinOff is the action of a History row of a spin-off, in lower case.
 const spinOff = "spin-off"
@@ -38,14 +40,14 @@ const spinOff = "spin-off"
 // journals shares, which is no share event (D23) whatever its kind.
 var tradeCategories = []string{"buy", "sell", "transfer_in", "transfer_out", "journal"}
 
-// everyDay is the first day on the new basis of a split that every day
-// that two reads of prices served shows, which leaves no day before it.
+// everyDay is a day after every day that the series values: a cut before
+// it leaves every day unpriced.
 const everyDay nytime.Date = "9999-12-31"
 
-// pricesOf is the prices step (D25): it returns the observations of each
-// instrument that a day of accounts, the engine's accounts of in, holds as
-// its place gives it, or that the anchor that stands for the day held,
-// which Schwab's figure beside the day prices; places holding each
+// pricesOf is the prices step (D25, D26): it returns the observations of
+// each instrument that a day of accounts, the engine's accounts of in,
+// holds as its place gives it, or that the anchor that stands for the day
+// held, which Schwab's figure beside the day prices; places holding each
 // account's places of the days days, in order.
 //
 //   - A stock or an ETF with a ticker takes closes: of a session, the close
@@ -61,37 +63,44 @@ const everyDay nytime.Date = "9999-12-31"
 //     admitted anchor holds as a MUTUAL_FUND, that every admitted anchor
 //     holding it values at its quantity, within a cent, and that every
 //     counted row giving a price trades at 1.00.
+//   - Any other fund with a ticker takes closes, as a stock does, once its
+//     closes are verified (verify): every trade of it and every anchor's
+//     mark of it on a session that its basis read served a close of is
+//     within half a cent a share of that close times its basis, and one is.
 //   - An anchor's mark prices, on a day that the anchor stands for, the
 //     holding of an instrument that takes no close (an option, a bond, a
 //     security known by its CUSIP alone, one of no kind that the store
-//     knows, or a fund that is no money market fund, whose closes are not
-//     used until verified: fund_unverified), and of one that does on a
-//     session that its read holds no candle of. The mark is the market
-//     values of the anchor's positions of it, each to the cent as the
-//     anchor's cash takes it, over their quantity, long less short,
-//     exactly: a contract's, its multiplier in it, as Schwab's market value
-//     holds it, and a bond's such that its quantity as the anchor held it is
-//     worth Schwab's value, to the cent. Market values that sum to 0 as
-//     Schwab sent them are no price (zero_mark); ones that do not but are
-//     0 to the cent price the holding at 0. The other days of such an
-//     instrument are unpriced.
+//     knows, or a fund that is no money market fund whose closes nothing
+//     has verified: fund_unverified), and of one that does on a session
+//     that its read holds no candle of, but within the window of a split or
+//     a share event of it in the account, where the mark may be of the old
+//     basis and the quantity of the new. The mark is the market values of
+//     the anchor's positions of it, each to the cent as the anchor's cash
+//     takes it, over their quantity, long less short, exactly: a
+//     contract's, its multiplier in it, as Schwab's market value holds it,
+//     and a bond's such that its quantity as the anchor held it is worth
+//     Schwab's value, to the cent. Market values that sum to 0 as Schwab
+//     sent them are no price (zero_mark); ones that do not but are 0 to the
+//     cent price the holding at 0. The other days of such an instrument are
+//     unpriced.
 //   - A future, or an option on one, is never priced (future): what it is
 //     worth to the account is its open profit or loss, which no figure of
 //     the store gives.
 //
-// A day before the last split or share event of an instrument that takes
-// closes is left unpriced (basis_unhandled), mark or close: its quantities
-// may then be on another basis than its closes, which the engine does not
-// yet work out (D21). Such an event is a split's credit row or a share
-// event's (D23), counted, of any account, that moved it; a counted History
-// row of a spin-off from it, of an account that held it at the end of the
-// day before (R6); or a split of its closes from one read to the next
-// (history.CompareCloses). Every day of it is left so too when a row that
-// moved its shares may not be in its basis read's closes yet (D22): no
-// split of its closes shows a new basis from the row's day or later, and
-// the read was answered before the fifth session after that day had
-// closed, so that the days from the row on may hold its shares on the new
-// basis and its closes on the old.
+// A close is the price of a share on the basis of its read, and B (D21),
+// which basisOf works out, puts the quantity on that basis; the days that
+// the basis leaves in doubt are not priced, mark or close, as basisOf and
+// check say. A day before the last share event of an instrument that
+// takes closes is left unpriced (basis_unhandled), mark or close, until
+// commit 8 of the design works out the basis of share events (D23): a
+// counted History row of a stock dividend, or a counted awaits_probe row
+// that moved its shares, of any account, unless you booked it a trade, a
+// transfer or a journal; and a counted History row of a spin-off from it,
+// of an account that held it at the end of the day before (R6). Every day
+// of it is left so too when such a row may not be in its basis read's
+// closes yet: no split of its closes shows a new basis from the row's day
+// or later, and the read was answered before the fifth session after that
+// day had closed.
 //
 // Each observation that prices an instrument whose id is that of securities
 // that the store keeps apart is noted joined_by_id (D12).
@@ -104,20 +113,42 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 			sessions = append(sessions, c.session)
 		}
 	}
+	for i := range accounts {
+		for _, p := range places[i] {
+			for _, id := range p.ids() {
+				if pr.ids[id] == nil {
+					pr.ids[id] = f.instrument(id, sessions)
+				}
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(pr.ids)) {
+		ip := pr.ids[id]
+		if ip.closes != nil {
+			f.basisOf(ip, id, accounts)
+		}
+		if fund := ip.fund; fund != nil && fund.closes != nil {
+			f.basisOf(fund.closes, id, accounts)
+			why, refs := f.verify(fund.closes, id, accounts)
+			if why == "" {
+				fund.closes.notes, ip = ip.notes, fund.closes
+				pr.ids[id] = ip
+			} else {
+				ip.otherwise.reasons = []Reason{fund.reason(id, why, refs)}
+			}
+		}
+		if !ip.marked && ip.closes != nil {
+			f.check(ip, id, accounts)
+		}
+	}
 	for i, a := range accounts {
 		for _, p := range places[i] {
-			ids := slices.Collect(maps.Keys(p.held.micros))
-			if p.path == pathAt {
-				ids = append(ids, slices.Collect(maps.Keys(p.from.held.micros))...)
+			if p.path != pathAt {
+				continue
 			}
-			slices.Sort(ids)
-			for _, id := range slices.Compact(ids) {
+			for _, id := range p.ids() {
 				ip := pr.ids[id]
-				if ip == nil {
-					ip = f.instrument(id, sessions)
-					pr.ids[id] = ip
-				}
-				if p.path != pathAt || p.day < ip.unhandled || !ip.marked && !ip.halts[p.session] {
+				if p.day < ip.unhandled || !ip.marked && (!ip.halts[p.session] || ip.basis[a.ID].inWindow(p.session)) {
 					continue
 				}
 				o, ok := markOf(p.from, id, p.calendarDay)
@@ -134,7 +165,29 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 			}
 		}
 	}
+	for _, id := range slices.Sorted(maps.Keys(pr.ids)) {
+		for account, b := range pr.ids[id].basis {
+			if len(b.splits) > 0 {
+				if pr.splits == nil {
+					pr.splits = map[int64][]Split{}
+				}
+				pr.splits[account] = append(pr.splits[account], b.splits...)
+			}
+		}
+	}
 	return pr
+}
+
+// ids returns the instruments that p's holdings hold, and, on a day that
+// an anchor stands for, that the anchor held, which Schwab's figure beside
+// the day prices, in order.
+func (p place) ids() []string {
+	ids := slices.Collect(maps.Keys(p.held.micros))
+	if p.path == pathAt {
+		ids = append(ids, slices.Collect(maps.Keys(p.from.held.micros))...)
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
 // markOf returns the observation of the instrument id that x, an anchor
@@ -185,13 +238,25 @@ func markOf(x *anchor, id string, c calendarDay) (observation, bool) {
 
 // facts are what the prices step reads of the input besides its reads of
 // prices, by instrument id: the positions of its admitted anchors, the
-// prices that its counted rows moved it at, and its split and share
-// events.
+// prices that its counted rows moved it at, and its share events; and,
+// of each account, its counted rows that have a day by each instrument
+// that they move, and its Cash In Lieu rows.
 type facts struct {
 	in        *history.ValuationInput
 	positions map[string][]position
 	trades    map[string][]trade
 	events    map[string][]basisEvent
+	// byID are, by account id and then by instrument id, the account's
+	// counted rows that have a day and move the instrument, in order; lieus
+	// are, by account id, its counted Cash In Lieu rows that have a day,
+	// in order.
+	byID  map[int64]map[string][]*row
+	lieus map[int64][]*row
+	// sightings are the sightings of each instrument in each account, and
+	// sessions the last session of each day, as the checks of prices find
+	// them, kept once found.
+	sightings map[accountID][]sighting
+	sessions  map[nytime.Date]nytime.Date
 }
 
 // A position is a position of an admitted anchor, whose quantities and
@@ -208,24 +273,26 @@ type trade struct {
 	price float64
 }
 
-// A basisEvent is a split or a share event of an instrument (D21-D23): the
-// first day on its new basis, everyDay when every day that two reads served
-// shows it; the rows or reads that show it, and what they show, in a
-// sentence. credit says that a row of it moved the instrument's shares, so
-// that a read of its prices answered soon after may not hold it yet, and
-// revised that a split of its closes from one read to the next shows it,
-// so that the newer read and every later one hold it.
+// A basisEvent is a share event of an instrument (D23), whose basis the
+// series does not yet work out: its day, the account of its row, and the
+// rows that show it, and what they show, in a sentence. credit says that
+// its row moved the instrument's shares, so that a read of its prices
+// answered soon after may not hold it yet.
 type basisEvent struct {
-	day             nytime.Date
-	refs            []string
-	what            string
-	credit, revised bool
+	day     nytime.Date
+	account int64
+	refs    []string
+	what    string
+	credit  bool
 }
 
 // factsOf returns the facts of in, whose accounts the engine works out as
 // accounts.
 func factsOf(in *history.ValuationInput, accounts []*account) *facts {
-	f := &facts{in: in, positions: map[string][]position{}, trades: map[string][]trade{}, events: map[string][]basisEvent{}}
+	f := &facts{
+		in: in, positions: map[string][]position{}, trades: map[string][]trade{}, events: map[string][]basisEvent{},
+		byID: map[int64]map[string][]*row{}, lieus: map[int64][]*row{}, sightings: map[accountID][]sighting{}, sessions: map[nytime.Date]nytime.Date{},
+	}
 	byID := map[int64]*account{}
 	for _, a := range accounts {
 		byID[a.ID] = a
@@ -238,10 +305,23 @@ func factsOf(in *history.ValuationInput, accounts []*account) *facts {
 				f.positions[p.Instrument] = append(f.positions[p.Instrument], position{x.Snapshot, p})
 			}
 		}
+		f.byID[a.ID] = map[string][]*row{}
+		for _, r := range a.rows {
+			if strings.ToLower(r.Kind) == cashInLieu {
+				f.lieus[a.ID] = append(f.lieus[a.ID], r)
+			}
+			var ids []string
+			for _, m := range r.Moves {
+				if m.Instrument != "" && !slices.Contains(ids, m.Instrument) {
+					ids = append(ids, m.Instrument)
+					f.byID[a.ID][m.Instrument] = append(f.byID[a.ID][m.Instrument], r)
+				}
+			}
+		}
 	}
 	for i := range in.Rows {
 		r := &in.Rows[i]
-		event := r.Day != "" && (r.Source == "file" && slices.Contains(basisActions, strings.ToLower(r.Kind)) ||
+		event := r.Day != "" && (r.Source == "file" && slices.Contains(shareActions, strings.ToLower(r.Kind)) ||
 			slices.Contains(r.Flags, "awaits_probe") && !slices.Contains(tradeCategories, r.Category))
 		for _, m := range r.Moves {
 			if m.Instrument == "" {
@@ -252,29 +332,13 @@ func factsOf(in *history.ValuationInput, accounts []*account) *facts {
 			}
 			if event {
 				f.event(m.Instrument, basisEvent{
-					day: r.Day, refs: []string{r.Ref}, credit: true,
+					day: r.Day, account: r.AccountID, refs: []string{r.Ref}, credit: true,
 					what: fmt.Sprintf("%s, a %s, moved %s on %s", r.Ref, r.Kind, m.Instrument, r.Day),
 				})
 			}
 		}
 		if r.Day != "" && r.Source == "file" && strings.ToLower(r.Kind) == spinOff {
 			f.parents(byID[r.AccountID], r)
-		}
-	}
-	for _, id := range slices.Sorted(maps.Keys(in.Prices)) {
-		for _, a := range in.Prices[id].Adjustments {
-			if a.Kind != "split" {
-				continue
-			}
-			e := basisEvent{
-				day: a.Before, refs: []string{a.Older, a.Newer}, revised: true,
-				what: fmt.Sprintf("%s's closes of %s before %s are %s's times %d/%d, as of a %d-for-%d split", a.Newer, id, a.Before, a.Older, a.Q, a.P, a.P, a.Q),
-			}
-			if a.Before == "" {
-				e.day = everyDay
-				e.what = fmt.Sprintf("%s's closes of %s are %s's times %d/%d on every day that both served, as of a %d-for-%d split", a.Newer, id, a.Older, a.Q, a.P, a.P, a.Q)
-			}
-			f.event(id, e)
 		}
 	}
 	return f
@@ -286,7 +350,8 @@ func factsOf(in *history.ValuationInput, accounts []*account) *facts {
 // before that day, or else its first, but the new shares that r moves
 // (D23, R6): r names only the new security, and whether Schwab adjusts the
 // closes of the parent, which may be any of them, for the spin-off is not
-// known (S6).
+// known (S6). Commit 8 of the design settles the parent (spin_off_parent);
+// until then, it is a share event whose basis is not worked out.
 func (f *facts) parents(a *account, r *history.ValRow) {
 	before, ok := addDays(r.Day, -1)
 	if a == nil || len(a.chain) == 0 || !ok {
@@ -304,40 +369,49 @@ func (f *facts) parents(a *account, r *history.ValRow) {
 			continue
 		}
 		f.event(id, basisEvent{
-			day: r.Day, refs: []string{r.Ref},
+			day: r.Day, account: a.ID, refs: []string{r.Ref},
 			what: fmt.Sprintf("%s, a %s on %s, may have spun shares off %s, which the account held across it", r.Ref, r.Kind, r.Day, id),
 		})
 	}
 }
 
-// event adds e to the split and share events of the instrument id.
+// event adds e to the share events of the instrument id.
 func (f *facts) event(id string, e basisEvent) {
 	f.events[id] = append(f.events[id], e)
 }
 
-// unhandled returns, of the split and share events of the ticker id, the
-// first day whose holding of it an observation may price, and the reason
+// unhandled returns, of the share events of the ticker id, the first day
+// whose holding of it an observation may price, and the reason
 // basis_unhandled of each day before it; "" when it has none. That is the
 // day of its last event, the first of them when two share that day; or
 // everyDay, no day, when r, its basis read, may not yet hold an event
 // whose row moved its shares (D22): no split of its closes shows a new
 // basis from the row's day or later, and r was answered before the fifth
 // session after that day had closed, which is when the series takes it
-// that Schwab has applied a split to its closes (inferred). Of two such
-// rows, the later names the reason.
+// that Schwab has applied a change of basis to its closes (inferred). Of
+// two such rows, the later names the reason. Commit 8 of the design works
+// out the basis of share events (D23), which leaves basis_unhandled to
+// none.
 func (f *facts) unhandled(id string, r history.ValPriceRead) (nytime.Date, Reason) {
 	events := f.events[id]
 	if len(events) == 0 {
 		return "", Reason{}
 	}
 	last := events[0]
-	var revised nytime.Date
 	for _, e := range events {
 		if e.day > last.day {
 			last = e
 		}
-		if e.revised {
-			revised = max(revised, e.day)
+	}
+	// revised is the latest first day on a new basis of a split of the
+	// closes from one read to the next, everyDay for one whose every common
+	// day changed.
+	var revised nytime.Date
+	if v := f.in.Prices[id]; v != nil {
+		for _, a := range v.Adjustments {
+			if a.Kind == "split" {
+				revised = max(revised, cmp.Or(a.Before, everyDay))
+			}
 		}
 	}
 	var held nytime.Date
@@ -350,7 +424,7 @@ func (f *facts) unhandled(id string, r history.ValPriceRead) (nytime.Date, Reaso
 		if !e.credit || r.Ref == "" || revised >= e.day {
 			continue
 		}
-		s, ok := fifthSession(e.day)
+		s, ok := session(e.day, splitSessions)
 		if ok && held >= s || doubt != nil && e.day < doubt.day {
 			continue
 		}
@@ -366,38 +440,17 @@ func (f *facts) unhandled(id string, r history.ValPriceRead) (nytime.Date, Reaso
 	return everyDay, Reason{
 		Code: "basis_unhandled", IDs: []string{id}, Refs: slices.Concat(doubt.refs, []string{r.Ref}),
 		Text: fmt.Sprintf("%s, and %s was answered before %s had closed, so that %s's closes may not hold it yet: "+
-			"%s's quantities on any day may be on another basis than its closes, which the series does not yet work out; "+
+			"%s's quantities on any day may be on another basis than its closes, which the series does not yet work out for a share event; "+
 			"schwabtx prices -symbols %s, run after then, reads them again", doubt.what, r.Ref, after, r.Ref, id, id),
 	}
 }
 
-// fifthSession returns the fifth session after the day d, and whether d is
-// a date.
-func fifthSession(d nytime.Date) (nytime.Date, bool) {
-	next, ok := addDays(d, 1)
-	if !ok {
-		return "", false
-	}
-	from := max(next, nyse.First)
-	// Any 35 days hold five sessions: no run of days without a session since
-	// 2000 is longer than six.
-	sessions, err := nyse.Between(from, mustAddDays(from, 34))
-	if err != nil || len(sessions) < 5 {
-		return "", false
-	}
-	return sessions[4].Date, true
-}
-
-// reason returns e, the last split or share event of the instrument id, as
-// the reason basis_unhandled of each day before it.
+// reason returns e, the last share event of the instrument id, as the
+// reason basis_unhandled of each day before it.
 func (e basisEvent) reason(id string) Reason {
-	when := "before then"
-	if e.day == everyDay {
-		when = "on any day"
-	}
 	return Reason{
 		Code: "basis_unhandled", IDs: []string{id}, Refs: e.refs,
-		Text: fmt.Sprintf("%s: its quantities %s may be on another basis than its closes, which the series does not yet work out", e.what, when),
+		Text: e.what + ": its quantities before then may be on another basis than its closes, which the series does not yet work out for a share event",
 	}
 }
 
@@ -440,11 +493,18 @@ func (f *facts) instrument(id string, sessions []nytime.Date) *instrumentPrices 
 			break
 		}
 		ip.marked = true
-		ip.otherwise.reasons = []Reason{{
-			Code: "fund_unverified", IDs: []string{id}, Refs: refs,
-			Text: fmt.Sprintf("%s is a fund whose closes nothing has verified, and no money market fund, since %s: "+
-				"an anchor's mark prices it, on the days that the anchor stands for", id, why),
-		}}
+		ip.fund = &pendingFund{why: why, refs: refs}
+		closes := "its symbol is no ticker, of which a read of daily prices serves none"
+		switch p := f.in.Prices[id]; {
+		case v.Kind != "stock" || !history.IsPriceSymbol(id):
+		case p == nil || p.Basis.Ref == "":
+			closes = "the store holds no read of its daily prices that served candles"
+		default:
+			ip.fund.closes = &instrumentPrices{}
+			f.closes(ip.fund.closes, id, sessions)
+			closes = "nothing has verified them yet"
+		}
+		ip.otherwise.reasons = []Reason{ip.fund.reason(id, closes, nil)}
 	case v.Kind == "stock" && history.IsPriceSymbol(id):
 		f.closes(ip, id, sessions)
 	case v.Kind == "option":
@@ -501,10 +561,36 @@ func (f *facts) moneyMarket(id string) (from, why string, refs []string) {
 	return from, "", nil
 }
 
+// A pendingFund is a fund that is no money market fund, why, which the
+// anchors or rows refs show (D25): it takes its closes, closes, nil when
+// it has none, once they are verified, and else an anchor's mark.
+type pendingFund struct {
+	closes *instrumentPrices
+	why    string
+	refs   []string
+}
+
+// reason returns the reason fund_unverified of the fund id, whose closes
+// are not verified, since closes, which more refs show.
+func (p *pendingFund) reason(id, closes string, more []string) Reason {
+	var refs []string
+	for _, ref := range slices.Concat(p.refs, more) {
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	return Reason{
+		Code: "fund_unverified", IDs: []string{id}, Refs: refs,
+		Text: fmt.Sprintf("%s is a fund that is no money market fund, since %s, and whose closes are not verified, since %s: "+
+			"an anchor's mark prices it, on the days that the anchor stands for", id, p.why, closes),
+	}
+}
+
 // closes fills ip with the closes of the ticker id of each of sessions, in
-// order, as its basis read served them, and why a session has none; and
-// with the first day that its split and share events leave an observation
-// to price.
+// order, as its basis read served them, and why a session has none; with
+// the read, and its closes of every session that it served, which the
+// checks of its prices compare with (D26); and with the first day that its
+// share events leave an observation to price.
 func (f *facts) closes(ip *instrumentPrices, id string, sessions []nytime.Date) {
 	v := f.in.Prices[id]
 	var basis history.ValPriceRead
@@ -530,8 +616,12 @@ func (f *facts) closes(ip *instrumentPrices, id string, sessions []nytime.Date) 
 			r.Ref, id, r.First, r.Last, r.AnsweredAt.In(nytime.NewYork()).Format("2006-01-02 15:04 MST"), id, r.First),
 	}}
 	bars := make(map[nytime.Date]history.PriceBar, len(v.Bars))
+	ip.read, ip.closes = &r, map[nytime.Date]float64{}
 	for _, b := range v.Bars {
 		bars[b.Day] = b
+		if r.First <= b.Day && b.Day <= last && b.Close > 0 {
+			ip.closes[b.Day] = b.Close
+		}
 	}
 	ip.sessions = map[nytime.Date]observation{}
 	for _, s := range sessions {

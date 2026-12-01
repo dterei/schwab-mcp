@@ -88,7 +88,10 @@ func typed(v history.ValSnapshot, id, asset string) history.ValSnapshot {
 // symbol is no ticker takes its anchor's mark, as a CUSIP does. A fund
 // that is no money market fund takes its anchor's mark, never the closes
 // of its read, until they are verified (fund_unverified), whether its
-// security or only a position of it says MUTUAL_FUND. A money market fund
+// security or only a position of it says MUTUAL_FUND: here its anchor's
+// mark, 80.50, is more than half a cent a share from its read's close of
+// 80, which leaves them not verified, as its reason says; a fund of no
+// read is named so too. A money market fund
 // is one that some admitted anchor holds as a MUTUAL_FUND, though another
 // does not, every admitted anchor values at its quantity within a cent,
 // though one is a cent off and a refused snapshot 2 cents, and every
@@ -255,9 +258,10 @@ func TestPrices(t *testing.T) {
 		if d := dayOf(t, s, "2026-05-05"); *d.Cents != 80500 || d.Holdings[0].Price.Source != "mark" {
 			t.Errorf("%s: 2026-05-05 is %+v, want 805.00 by its mark, not its close", what, d)
 		}
-		if r := reasonOf(t, s, "2026-05-06", "fund_unverified"); !reflect.DeepEqual(r.Refs, []string{"S1"}) ||
-			r.Text != "SWPPX is a fund whose closes nothing has verified, and no money market fund, since S1 values 10 of it at 805.00: "+
-				"an anchor's mark prices it, on the days that the anchor stands for" {
+		if r := reasonOf(t, s, "2026-05-06", "fund_unverified"); !reflect.DeepEqual(r.Refs, []string{"S1", "P1"}) ||
+			r.Text != "SWPPX is a fund that is no money market fund, since S1 values 10 of it at 805.00, and whose closes are not verified, "+
+				"since S1's mark of SWPPX, 80.50 a share, its market value of 805.00 over its 10, is more than half a cent a share "+
+				"from P1's close of 2026-05-05, 80.00, times its basis, 1/1: an anchor's mark prices it, on the days that the anchor stands for" {
 			t.Errorf("%s: 2026-05-06's fund_unverified is %+v", what, r)
 		}
 	}
@@ -311,8 +315,8 @@ func TestPrices(t *testing.T) {
 		}
 		want := Reason{
 			Code: "fund_unverified", IDs: []string{"MMF"}, Refs: c.refs,
-			Text: "MMF is a fund whose closes nothing has verified, and no money market fund, since " + c.why +
-				": an anchor's mark prices it, on the days that the anchor stands for",
+			Text: "MMF is a fund that is no money market fund, since " + c.why + ", and whose closes are not verified, " +
+				"since the store holds no read of its daily prices that served candles: an anchor's mark prices it, on the days that the anchor stands for",
 		}
 		if summary(day) != "missing forward S1 fund_unverified" || !sameReason(day.Reasons[0], want) {
 			t.Errorf("%s: 2026-05-06 is %+v, want missing %+v", c.what, day, want)
@@ -569,35 +573,27 @@ func TestFutures(t *testing.T) {
 	}
 }
 
-// Of an instrument that takes closes, a day before its last split or share
-// event is unpriced, basis_unhandled, until the basis of a price is worked
-// out (D21-D23), even a day that an anchor stands for; the days from it are
-// priced. Such an event is a History row of a split; a split of its closes
-// between two reads, before the first day on its new basis, or on every
-// day when the newer read served none on it; a row that moves its shares
-// as a share event: one of RECEIVE_AND_DELIVER that the probes have not
-// settled, but not once you book it a transfer; and a History row of a
-// spin-off from it, of an account that held it across the row's day, whose
-// new shares are a plain row. The last of them counts. But while its basis
-// read may not hold a row that moved its shares, every day of it is
-// unpriced (D22): when the read was answered before the fifth session
-// after the row's day had closed, as on the evening of a split's payable
-// day, before its ex-date, and no split of its closes shows a new basis
-// from that day or later.
+// Of an instrument that takes closes, a day before its last share event is
+// unpriced, basis_unhandled, until commit 8 of the design works out the
+// basis of share events (D23), even a day that an anchor stands for; the
+// days from it are priced. Such an event is a History row of a stock
+// dividend; a row that moves its shares as a share event, one of
+// RECEIVE_AND_DELIVER that the probes have not settled, but not once you
+// book it a transfer; and a History row of a spin-off from it, of an
+// account that held it across the row's day, whose new shares are a plain
+// row. The last of them counts. But while its basis read may not hold a
+// row that moved its shares, every day of it is unpriced: when the read was
+// answered before the fifth session after the row's day had closed, and no
+// split of its closes shows a new basis from that day or later. A split's
+// credit is no share event: TestBasis holds it.
 func TestBasisUnhandled(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
-	split := fileRow("C1.1", "2026-05-06", "2026-05-06", 0, vtiMove(10_000_000))
-	split.Kind, split.Category = "Stock Split", "other"
+	dividend := fileRow("C1.1", "2026-05-06", "2026-05-06", 0, vtiMove(500_000))
+	dividend.Kind, dividend.Category = "Stock Div Dist", "other"
 	probe := apiRow("T1", "2026-05-05", at("2026-05-05", 10, 0), 0, vtiMove(1_000_000))
 	probe.Kind, probe.Category, probe.Flags = "RECEIVE_AND_DELIVER", "other", []string{"awaits_probe"}
 	transfer := probe
 	transfer.Category = "transfer_in"
-	revision := history.ValPriceAdjustment{Older: "P1", Newer: "P2", PriceAdjustment: history.PriceAdjustment{Kind: "split", Before: "2026-05-07", Factor: 0.5, P: 2, Q: 1, Days: 8}}
-	everyDayRevision := history.ValPriceAdjustment{Older: "P1", Newer: "P2", PriceAdjustment: history.PriceAdjustment{Kind: "split", Factor: 0.5, P: 2, Q: 1, Days: 9}}
-	revised := Reason{
-		Code: "basis_unhandled", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"},
-		Text: "P2's closes of VTI before 2026-05-07 are P1's times 1/2, as of a 2-for-1 split: its quantities before then may be on another basis than its closes, which the series does not yet work out",
-	}
 	// notInRead is the reason of every day while P2 may not hold the row
 	// ref yet, what saying what the row did, and fifth being the fifth
 	// session after its day.
@@ -605,27 +601,23 @@ func TestBasisUnhandled(t *testing.T) {
 		return Reason{
 			Code: "basis_unhandled", IDs: []string{"VTI"}, Refs: []string{ref, "P2"},
 			Text: what + ", and P2 was answered before " + string(fifth) + "'s session, the fifth after it, had closed, so that P2's closes may not hold it yet: " +
-				"VTI's quantities on any day may be on another basis than its closes, which the series does not yet work out; schwabtx prices -symbols VTI, run after then, reads them again",
+				"VTI's quantities on any day may be on another basis than its closes, which the series does not yet work out for a share event; " +
+				"schwabtx prices -symbols VTI, run after then, reads them again",
 		}
 	}
-	closes := map[nytime.Date]float64{"2026-05-05": 251, "2026-05-06": 126, "2026-05-07": 127, "2026-05-08": 128}
+	closes := map[nytime.Date]float64{"2026-05-05": 251, "2026-05-06": 252, "2026-05-07": 253, "2026-05-08": 254}
 	everyDayCut := map[string]string{"2026-05-04": "missing at S1 basis_unhandled", "2026-05-05..2026-05-08": "missing forward S1 basis_unhandled"}
 	for _, c := range []struct {
-		what     string
-		rows     []history.ValRow
-		revision *history.ValPriceAdjustment
+		what string
+		rows []history.ValRow
 		// answered is when P2 was answered, the zero time for 2026-05-14 at
-		// 07:00, after the fifth session after each row's day had closed;
-		// last is the last day that it asked for, "" for 2026-05-08; and
-		// served are the closes that it served, nil for closes.
+		// 07:00, after the fifth session after each row's day had closed.
 		answered time.Time
-		last     nytime.Date
-		served   map[nytime.Date]float64
 		want     map[string]string
 		reason   Reason
 	}{
 		{
-			what: "a split's credit row", rows: []history.ValRow{split},
+			what: "a stock dividend's row", rows: []history.ValRow{dividend},
 			want: map[string]string{
 				"2026-05-04":             "missing at S1 basis_unhandled",
 				"2026-05-05":             "missing forward S1 basis_unhandled",
@@ -633,24 +625,8 @@ func TestBasisUnhandled(t *testing.T) {
 			},
 			reason: Reason{
 				Code: "basis_unhandled", IDs: []string{"VTI"}, Refs: []string{"C1.1"},
-				Text: "C1.1, a Stock Split, moved VTI on 2026-05-06: its quantities before then may be on another basis than its closes, which the series does not yet work out",
-			},
-		},
-		{
-			what: "a split of its closes", revision: &revision,
-			want: map[string]string{
-				"2026-05-04":             "missing at S1 basis_unhandled",
-				"2026-05-05..2026-05-06": "missing forward S1 basis_unhandled",
-				"2026-05-07..2026-05-08": "rebuilt forward S1 one_sided",
-			},
-			reason: revised,
-		},
-		{
-			what: "a split of its closes on every day that both reads served", revision: &everyDayRevision,
-			want: everyDayCut,
-			reason: Reason{
-				Code: "basis_unhandled", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"},
-				Text: "P2's closes of VTI are P1's times 1/2 on every day that both served, as of a 2-for-1 split: its quantities on any day may be on another basis than its closes, which the series does not yet work out",
+				Text: "C1.1, a Stock Div Dist, moved VTI on 2026-05-06: its quantities before then may be on another basis than its closes, " +
+					"which the series does not yet work out for a share event",
 			},
 		},
 		{
@@ -661,7 +637,8 @@ func TestBasisUnhandled(t *testing.T) {
 			},
 			reason: Reason{
 				Code: "basis_unhandled", IDs: []string{"VTI"}, Refs: []string{"T1"},
-				Text: "T1, a RECEIVE_AND_DELIVER, moved VTI on 2026-05-05: its quantities before then may be on another basis than its closes, which the series does not yet work out",
+				Text: "T1, a RECEIVE_AND_DELIVER, moved VTI on 2026-05-05: its quantities before then may be on another basis than its closes, " +
+					"which the series does not yet work out for a share event",
 			},
 		},
 		{
@@ -669,25 +646,17 @@ func TestBasisUnhandled(t *testing.T) {
 			want: map[string]string{"2026-05-04": "exact at S1", "2026-05-05..2026-05-08": "rebuilt forward S1 one_sided"},
 		},
 		{
-			what: "the last of three, the split of the closes showing that the read holds the rows'", rows: []history.ValRow{probe, split}, revision: &revision,
-			answered: at("2026-05-09", 7, 0),
+			what: "the later of two", rows: []history.ValRow{probe, dividend},
 			want: map[string]string{
 				"2026-05-04":             "missing at S1 basis_unhandled",
-				"2026-05-05..2026-05-06": "missing forward S1 basis_unhandled",
-				"2026-05-07..2026-05-08": "rebuilt forward S1 one_sided",
+				"2026-05-05":             "missing forward S1 basis_unhandled",
+				"2026-05-06..2026-05-08": "rebuilt forward S1 one_sided",
 			},
-			reason: revised,
 		},
 		{
-			what: "a split's credit row that the read may not hold", rows: []history.ValRow{split}, answered: at("2026-05-09", 7, 0),
+			what: "a stock dividend's row that the read may not hold", rows: []history.ValRow{dividend}, answered: at("2026-05-09", 7, 0),
 			want:   everyDayCut,
-			reason: notInRead("C1.1", "C1.1, a Stock Split, moved VTI on 2026-05-06", "2026-05-13"),
-		},
-		{
-			what: "a split's credit row on its payable day, the read answered that evening, before the ex-date", rows: []history.ValRow{split},
-			answered: at("2026-05-06", 20, 0), last: "2026-05-06", served: map[nytime.Date]float64{"2026-05-04": 250, "2026-05-05": 251, "2026-05-06": 252},
-			want:   everyDayCut,
-			reason: notInRead("C1.1", "C1.1, a Stock Split, moved VTI on 2026-05-06", "2026-05-13"),
+			reason: notInRead("C1.1", "C1.1, a Stock Div Dist, moved VTI on 2026-05-06", "2026-05-13"),
 		},
 		{
 			what: "a share event, the read answered a minute before the fifth session after it closed", rows: []history.ValRow{probe},
@@ -704,18 +673,11 @@ func TestBasisUnhandled(t *testing.T) {
 			},
 		},
 	} {
-		answered, last := c.answered, cmp.Or(c.last, "2026-05-08")
+		answered := c.answered
 		if answered.IsZero() {
 			answered = at("2026-05-14", 7, 0)
 		}
-		served := c.served
-		if served == nil {
-			served = closes
-		}
-		v := readOf(t, "P2", "2026-04-27", last, answered, served)
-		if c.revision != nil {
-			v.Adjustments = []history.ValPriceAdjustment{*c.revision}
-		}
+		v := readOf(t, "P2", "2026-04-27", "2026-05-08", answered, closes)
 		// S1, of a halt's day, holds 10 VTI before the events: its mark would
 		// price its day, but for an event after it.
 		in := pricedInput(c.rows, map[string]history.ValInstrument{"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI"}}, map[string]*history.ValPrices{"VTI": v},
@@ -763,7 +725,8 @@ func TestBasisUnhandled(t *testing.T) {
 			},
 			reason: Reason{
 				Code: "basis_unhandled", IDs: []string{"MMM"}, Refs: []string{"C1.1"},
-				Text: "C1.1, a Spin-off on 2026-05-06, may have spun shares off MMM, which the account held across it: its quantities before then may be on another basis than its closes, which the series does not yet work out",
+				Text: "C1.1, a Spin-off on 2026-05-06, may have spun shares off MMM, which the account held across it: its quantities before then " +
+					"may be on another basis than its closes, which the series does not yet work out for a share event",
 			},
 		},
 		{

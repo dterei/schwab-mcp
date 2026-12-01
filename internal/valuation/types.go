@@ -71,7 +71,9 @@ type AccountSeries struct {
 	// Anchors are its snapshots, admitted or refused, by when they were
 	// fetched.
 	Anchors []Anchor
-	// Splits are the splits of what it held.
+	// Splits are the splits of what it held, by instrument: each of its
+	// credits of a split, and each split known from a change of the closes
+	// or from another account's credit that it holds no credit of.
 	Splits []Split
 	// Days are every calendar day from the series' From to its To.
 	Days []Day
@@ -125,7 +127,8 @@ type Holding struct {
 	// Basis is B, by which a quantity as held is multiplied to be on the
 	// basis of the price's read: the splits credited after the day and
 	// applied in the read, divided by those credited on or before it and
-	// not applied.
+	// not applied; 1 of a mark, which is of the quantity as held, of a unit,
+	// and of a holding not priced.
 	Basis Ratio
 	// Price is its price, nil when it is not priced, and Cents its value,
 	// nil then too.
@@ -276,18 +279,22 @@ type Anchor struct {
 type Split struct {
 	// ID is the instrument's id.
 	ID string
-	// Ex is the first session on the new basis, "" when not known, and
-	// Credit the day of the row that credited the account's shares, ""
+	// Ex is the first session on the new basis, "" when not known, as when
+	// the older of two reads that show it served no session on or after it;
+	// and Credit the day of the row that credited the account's shares, ""
 	// for none.
 	Ex, Credit nytime.Date
-	Ratio      Ratio
+	// Ratio is its ratio, {0, 0} when not known (split_ratio_unknown).
+	Ratio Ratio
 	// From is how it is known: revision (two reads of prices whose closes
-	// differ by its ratio), credit (its credit row) or decision (yours).
+	// differ by its ratio), credit (its credit row, the account's or, when
+	// Credit is "", another account's) or decision (yours).
 	From string
 	// Refs are the credit row and the reads that show it.
 	Refs []string
-	// Applied says that the basis read of the instrument's prices holds
-	// it.
+	// Applied says that the basis read of the instrument's prices holds it,
+	// as far as the series knows: false too when nothing shows whether it
+	// does (split_not_in_prices).
 	Applied bool
 }
 

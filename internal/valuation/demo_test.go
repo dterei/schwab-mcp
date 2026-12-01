@@ -222,13 +222,18 @@ func demoInput(t *testing.T) *history.ValuationInput {
 //     may bring other reasons of its days to light, as the put and
 //     00507V109 would here, which only their anchors' marks price.
 //
-// None of it waits for commits 7 and 8. No split or share event of what
-// the anchors hold is on or after 2022-04-29, VTI's Stock Split in ...783,
-// so no day valued here has a question of basis; the put held after its
-// expiration is on anchors' days only, which D28 does not check; and no
-// day is rebuilt, nor does a row fall in ...398's unconfirmed window, so
-// no doubt or check of a path applies. The worthless decision (F3), not
-// these commits, is what would make ...135 exact on its anchors' days.
+// None of it waits for commit 8, nor does the basis of commit 7 change it.
+// No split or share event of what the anchors hold is on or after
+// 2022-04-29, VTI's Stock Split in ...783, whose ratio no anchor of ...783
+// gives, and which another account holding VTI then with no credit of it
+// would take for a split that it lacks a row of, leaving its days to
+// mid-May 2022 unpriced (split_without_row), none of them valued here; so
+// no day valued here has a question of basis, and every anchor's mark
+// checks against its close (D26). The put held after its expiration is on
+// anchors' days only, which D28 does not check; and no day is rebuilt, nor
+// does a row fall in ...398's unconfirmed window, so no doubt or check of a
+// path applies. The worthless decision (F3), not these commits, is what
+// would make ...135 exact on its anchors' days.
 //
 // Left to itself, the series starts on 2026-11-06, the first day that a
 // path reaches.

@@ -20,7 +20,11 @@ type observation struct {
 	// per is the price of a unit exactly, when the float PerUnit does not
 	// hold it: a mark's market value, to the cent, over the quantity it is
 	// of; nil when PerUnit is the price.
-	per            *big.Rat
+	per *big.Rat
+	// basis is B of D21, by which the quantity as held is multiplied to be
+	// on the basis of a close's read: 1 for a mark, which is of the
+	// anchor's quantity as held, and for a unit.
+	basis          Ratio
 	reasons, notes []Reason
 }
 
@@ -41,6 +45,9 @@ func (o observation) cents(micros int64, basis Ratio) (int64, bool) {
 // account holds, so that a holding of 0 needs no price.
 type prices struct {
 	ids map[string]*instrumentPrices
+	// splits are the splits that each account's days rest on, by account
+	// id (AccountSeries.Splits).
+	splits map[int64][]Split
 }
 
 // instrumentPrices are the observations of an instrument.
@@ -58,14 +65,30 @@ type instrumentPrices struct {
 	// why; or a price that every day takes, of the day's last session, as
 	// a money market fund's unit.
 	otherwise observation
-	// unhandled is, when the instrument has a split or a share event, the
-	// first day whose holding of it an observation may price, and
-	// unhandledWhy the reason basis_unhandled of each day before it, whose
-	// quantities may be on another basis than its closes: the day of its
-	// last event; or everyDay, no day, when its basis read may not yet hold
-	// an event whose row moved its shares; "" when it has none.
+	// unhandled is, when the instrument has a share event (D23), the first
+	// day whose holding of it an observation may price, and unhandledWhy
+	// the reason basis_unhandled of each day before it, whose quantities
+	// may be on another basis than its closes: the day of its last event;
+	// or everyDay, no day, when its basis read may not yet hold an event
+	// whose row moved its shares; "" when it has none.
 	unhandled    nytime.Date
 	unhandledWhy Reason
+	// read is, of an instrument that takes closes, its basis read, and
+	// closes the closes above 0 of every session that the read served, by
+	// session, which the checks of its prices compare with (D26); nil when
+	// it has none.
+	read   *history.ValPriceRead
+	closes map[nytime.Date]float64
+	// basis is, of an instrument that takes closes, what the series knows
+	// of the basis of its closes in each account, by account id (D21-D26),
+	// and cuts are the days that it leaves unpriced in every account
+	// (adjustment_unknown).
+	basis map[int64]*accountBasis
+	cuts  []cut
+	// fund is, of a fund that is no money market fund, the closes that it
+	// takes once they are verified (D25), which the prices step puts in its
+	// place when they are.
+	fund *pendingFund
 	// notes are the notes of each observation that prices it, such as
 	// joined_by_id.
 	notes []Reason
@@ -79,14 +102,34 @@ type instrumentPrices struct {
 }
 
 // observe returns the observation of a holding of the instrument id in the
-// account of the id account at the end of the day c.
-func (p *prices) observe(account int64, id string, c calendarDay) observation {
+// account of the id account at the end of the day c, whose holdings come
+// from the anchor from, nil for none: none, when its share events or its
+// basis (basisOf, check) leave the day unpriced, with every reason that
+// does; else a mark, a close or a unit, a close with the day's B.
+func (p *prices) observe(account int64, id string, c calendarDay, from *anchor) observation {
 	ip := p.ids[id]
 	if ip == nil {
 		return observation{reasons: []Reason{{Code: "unpriced", IDs: []string{id}, Text: "nothing prices " + id}}}
 	}
 	if c.day < ip.unhandled {
 		return observation{reasons: []Reason{ip.unhandledWhy}}
+	}
+	b := ip.basis[account]
+	var cuts []Reason
+	for _, k := range ip.cuts {
+		if k.holds(c.day, from) && !slices.ContainsFunc(cuts, func(r Reason) bool { return sameReason(r, k.reason) }) {
+			cuts = append(cuts, k.reason)
+		}
+	}
+	if b != nil {
+		for _, k := range b.cuts {
+			if k.holds(c.day, from) && !slices.ContainsFunc(cuts, func(r Reason) bool { return sameReason(r, k.reason) }) {
+				cuts = append(cuts, k.reason)
+			}
+		}
+	}
+	if len(cuts) > 0 {
+		return observation{reasons: cuts}
 	}
 	o, ok := ip.marks[account][c.day]
 	if !ok {
@@ -102,6 +145,18 @@ func (p *prices) observe(account int64, id string, c calendarDay) observation {
 	}
 	if o.price != nil && len(ip.notes) > 0 {
 		o.notes = slices.Concat(o.notes, ip.notes)
+	}
+	o.basis = Ratio{1, 1}
+	if o.price != nil && o.price.Source == priceClose {
+		basis, ok := b.at(c.day)
+		if !ok {
+			// No credit leaves B unknown on a day that no cut leaves
+			// unpriced, but a B too large for an int64 over an int64.
+			return observation{reasons: []Reason{{
+				Code: "unpriced", IDs: []string{id}, Text: fmt.Sprintf("the basis of %s's closes, the product of its splits' ratios, does not fit", id),
+			}}}
+		}
+		o.basis = basis
 	}
 	return o
 }
@@ -131,11 +186,12 @@ func (p *prices) observe(account int64, id string, c calendarDay) observation {
 // instrument.
 //
 // A holding is valued at its observation's price, exactly, times its
-// quantity and Basis, B of D21, rounded once (D35): B is 1 until the basis
-// of splits is worked out, and the prices step leaves a day that it may not
-// be 1 on to no observation (basis_unhandled): each day before an
-// instrument's last split or share event, and each day of it while its
-// basis read may not yet hold a split or a share event that moved it.
+// quantity and Basis, B of D21, rounded once (D35): of a close, the ratios
+// of the splits credited after the day that its read holds, over those
+// credited on or before it that its read lacks; 1 of a mark or a unit, and
+// of a holding not priced. The prices step leaves a day whose B is in
+// doubt to no observation (basisOf, check), and each day before an
+// instrument's last share event (basis_unhandled).
 func (a *account) mark(p place, pr *prices, instruments map[string]history.ValInstrument, keep bool) Day {
 	d := Day{Day: p.day, Mark: Missing, Covered: p.covered}
 	if p.from == nil {
@@ -162,10 +218,10 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 		if p.own != nil {
 			h.SchwabCents = p.own.marketValue(id)
 		}
-		o := pr.observe(a.ID, id, p.calendarDay)
+		o := pr.observe(a.ID, id, p.calendarDay, p.from)
 		if o.price != nil {
-			if cents, ok := o.cents(h.Micros, h.Basis); ok {
-				h.Price, h.Cents = o.price, new(cents)
+			if cents, ok := o.cents(h.Micros, o.basis); ok {
+				h.Price, h.Cents, h.Basis = o.price, new(cents), o.basis
 				known = append(known, cents)
 				notes = append(notes, o.notes...)
 				if valued != nil {
@@ -214,8 +270,9 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 // holdings by id.
 //
 // What the anchor held of each instrument is valued at the day's
-// observation of it, as the day's holding of it is, rounded once, which is
-// the holding's value when the day holds as much; when no observation of
+// observation of it, as the day's holding of it is, its quantity times the
+// day's B, since both are of the day, rounded once, which is the holding's
+// value when the day holds as much; when no observation of
 // the day prices it, as of one that the rows in the window sold off and
 // that no close prices, at its mark, its market value, which adds 0 to the
 // closes against Schwab's marks and leaves the sale to the window. The
@@ -258,8 +315,8 @@ func (a *account) schwabOf(p place, pr *prices, ours *int64, day []int64, valued
 			h, ok := valued[id]
 			if !ok || h.Micros != part.Micros {
 				h, ok = Holding{}, false
-				if o := pr.observe(a.ID, id, p.calendarDay); o.price != nil {
-					if cents, fits := o.cents(part.Micros, Ratio{1, 1}); fits {
+				if o := pr.observe(a.ID, id, p.calendarDay, p.from); o.price != nil {
+					if cents, fits := o.cents(part.Micros, o.basis); fits {
 						h, ok = Holding{Price: o.price, Cents: new(cents)}, true
 					}
 				}
@@ -396,7 +453,7 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, error)
 	}
 	s := &Series{Version: Version, From: from, To: to}
 	for i, a := range accounts {
-		as := AccountSeries{AccountID: a.ID, Label: a.Label, Type: a.Type, Days: make([]Day, 0, len(days))}
+		as := AccountSeries{AccountID: a.ID, Label: a.Label, Type: a.Type, Splits: pr.splits[a.ID], Days: make([]Day, 0, len(days))}
 		for _, x := range a.anchors {
 			as.Anchors = append(as.Anchors, x.Anchor)
 		}
