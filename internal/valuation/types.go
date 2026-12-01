@@ -23,7 +23,8 @@ const (
 // Options say which days to value, and as of when.
 type Options struct {
 	// From and To are the first and last days to value; "" for the first
-	// day a path reaches, and for the last day that has ended at Now.
+	// day a path reaches, and for the last day that has ended at Now, which
+	// To is never after.
 	From, To nytime.Date
 	// Now is the time of the valuation, which says which days have ended.
 	Now time.Time

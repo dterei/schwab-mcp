@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/big"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -39,11 +40,17 @@ type truth struct {
 	// sessions of them, by date.
 	from, to nytime.Date
 	sessions map[nytime.Date]nyse.Session
-	// ids are its stocks, and closes each one's close of each session.
+	// ids are its stocks, and closes each one's close of each session from
+	// 14 days before from to 14 after to; priced are those sessions, in
+	// order.
 	ids    []string
 	closes map[string]map[nytime.Date]float64
+	priced []nytime.Date
 	// accounts are its accounts, by id.
 	accounts []*trueAccount
+	// now is when it is valued: just after the last of its events was
+	// posted and the last of its snapshots taken.
+	now time.Time
 }
 
 // A trueAccount is an account of a truth.
@@ -55,8 +62,16 @@ type trueAccount struct {
 	events []*event
 	// snapshots are its snapshots, by when they were taken.
 	snapshots []*trueSnapshot
-	// covered are the runs of days whose rows the store holds whole.
-	covered []dayRun
+	// coverage is what the coverages view holds of it, runs of api, file
+	// and api_file, which carry a path, and of file_unknown, which does
+	// not; covered are the runs of those that carry one, whose rows the
+	// store holds whole. gap is the days, if any, that its coverage leaves
+	// out between its runs, which a History file of unknown completeness
+	// covers when unknown says so.
+	coverage []history.ExportCoverage
+	covered  []dayRun
+	gap      dayRun
+	unknown  bool
 }
 
 // An event is something that moved an account's cash or shares, rendered
@@ -107,15 +122,18 @@ func mustDays(t *testing.T, d nytime.Date, n int) nytime.Date {
 // newTruth returns a truth that rnd draws: one or two accounts over 30 to
 // 90 days from a day of 2001 to mid-2026, holidays and all, holding two or
 // three stocks whose closes walk at random. Each account holds cash and
-// some shares before its history; trades, deposits and withdrawals,
-// dividends, transfers of shares and interest move them, in millionths of
-// a share, as API rows with a time and without one, and as History rows,
-// "as of" an earlier day when posted later, which write four places of a
-// quantity, so that none is drawn that they would write as 0; snapshots
-// are taken at 16:05 New York, at 00:05 the next day, as a schedule in
-// Pacific time takes them, and now and then in session, and now and then
-// Schwab's answer leaves out the liquidation value or a position; and the
-// store's coverage holds every day whole but, now and then, a few.
+// some shares before its history, or now and then nothing; trades,
+// deposits and withdrawals, dividends, transfers of shares, some of them
+// of less than a hundred millionths, and interest move them, in millionths
+// of a share, as API rows with a time and without one, and as History
+// rows, "as of" an earlier day when posted later, which write four places
+// of a quantity, 0.0000 for less than 50 millionths; snapshots are taken
+// at 16:05 New York, at 00:05 the next day, as a schedule in Pacific time
+// takes them, and now and then in session, and now and then Schwab's
+// answer leaves out the liquidation value or a position; and the store's
+// coverage holds every day whole, as runs of api, file and api_file, but,
+// now and then, a few days, which a History file of unknown completeness
+// covers half the time.
 func newTruth(t *testing.T, rnd *rand.Rand) *truth {
 	t.Helper()
 	start := time.Date(2001, time.January, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, rnd.IntN(9280))
@@ -123,7 +141,7 @@ func newTruth(t *testing.T, rnd *rand.Rand) *truth {
 		from: dateOf(start), to: dateOf(start.AddDate(0, 0, 29+rnd.IntN(61))),
 		sessions: map[nytime.Date]nyse.Session{}, closes: map[string]map[nytime.Date]float64{},
 	}
-	sessions, err := nyse.Between(tr.from, tr.to)
+	sessions, err := nyse.Between(mustDays(t, tr.from, -14), mustDays(t, tr.to, 14))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,13 +155,33 @@ func newTruth(t *testing.T, rnd *rand.Rand) *truth {
 		}
 	}
 	for _, s := range sessions {
-		tr.sessions[s.Date] = s
+		tr.priced = append(tr.priced, s.Date)
+		if tr.from <= s.Date && s.Date <= tr.to {
+			tr.sessions[s.Date] = s
+		}
 	}
 	snapshots := 0
 	for id := range int64(1 + rnd.IntN(2)) {
 		tr.accounts = append(tr.accounts, tr.account(t, rnd, id+1, &snapshots))
 	}
+	for _, a := range tr.accounts {
+		for _, e := range a.events {
+			tr.now = later(tr.now, e.posted)
+		}
+		for _, s := range a.snapshots {
+			tr.now = later(tr.now, s.at)
+		}
+	}
+	tr.now = tr.now.Add(time.Minute)
 	return tr
+}
+
+// later returns the later of a and b.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // sessionAfter returns the nth session after the date d.
@@ -168,10 +206,12 @@ func sessionAfter(t *testing.T, d nytime.Date, n int) nyse.Session {
 func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAccount {
 	t.Helper()
 	a := &trueAccount{id: id}
-	a.opening.cash = int64(5_000+rnd.IntN(45_000)) * 100
-	for _, x := range tr.ids {
-		if rnd.IntN(2) == 0 {
-			a.opening.addMicros(x, int64(10+rnd.IntN(190))*1_000_000)
+	if rnd.IntN(4) > 0 {
+		a.opening.cash = int64(5_000+rnd.IntN(45_000)) * 100
+		for _, x := range tr.ids {
+			if rnd.IntN(2) == 0 {
+				a.opening.addMicros(x, int64(10+rnd.IntN(190))*1_000_000)
+			}
 		}
 	}
 	// holding is what a holds after the events drawn so far.
@@ -199,9 +239,6 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 		api = rnd.IntN(10) < 6
 		return api, api && rnd.IntN(10) > 0
 	}
-	// written reports whether a quantity of q millionths is written as more
-	// than 0 by an API row, or a History row, which writes four places.
-	written := func(q int64, api bool) bool { return q != 0 && (api || abs(q) >= 50) }
 	ny := nytime.NewYork()
 	at := func(d nytime.Date, hour, minute int) time.Time {
 		day, _ := time.Parse(time.DateOnly, string(d))
@@ -236,7 +273,7 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 			if sell {
 				q = holding.micros[x] * int64(1+rnd.IntN(100)) / 100
 			}
-			if !written(q, api) {
+			if q == 0 {
 				continue
 			}
 			price := math.Round(tr.closes[x][d]*(1+(rnd.Float64()-0.5)*0.01)*10_000) / 10_000
@@ -276,10 +313,13 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 			x := tr.ids[rnd.IntN(len(tr.ids))]
 			api, timed := source()
 			q := int64(1+rnd.IntN(20)) * 1_000_000
-			if holding.micros[x] > 0 && rnd.IntN(2) == 0 {
+			switch {
+			case rnd.IntN(4) == 0:
+				q = 1 + rnd.Int64N(99)
+			case holding.micros[x] > 0 && rnd.IntN(2) == 0:
 				q = -(holding.micros[x] / 2)
 			}
-			if written(q, api) {
+			if q != 0 {
 				var moved holdings
 				moved.addMicros(x, q)
 				add("Journal", d, during(), moved, 0, api, timed)
@@ -325,13 +365,64 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 		*n++
 		s.ref = fmt.Sprintf("S%d", *n)
 	}
-	before, after := mustDays(t, tr.from, -7), mustDays(t, tr.to, 7)
-	a.covered = []dayRun{{before, after}}
+	// The coverage runs from a week before the history to two weeks after
+	// it, past every posting, cut into runs of api, file and api_file at up
+	// to two days.
+	before, after := mustDays(t, tr.from, -7), mustDays(t, tr.to, 14)
+	cuts := []nytime.Date{before}
+	for range rnd.IntN(3) {
+		cuts = append(cuts, mustDays(t, tr.from, rnd.IntN(30)))
+	}
+	slices.Sort(cuts)
+	cuts = slices.Compact(cuts)
+	masked := fmt.Sprintf("...%03d", id)
+	for i, from := range cuts {
+		to := after
+		if i+1 < len(cuts) {
+			to = mustDays(t, cuts[i+1], -1)
+		}
+		source := []string{sourceAPI, sourceFile, sourceAPIFile}[rnd.IntN(3)]
+		a.coverage = append(a.coverage, history.ExportCoverage{AccountID: id, Account: masked, Source: source, From: from, To: to})
+	}
 	if rnd.IntN(3) == 0 {
-		gap := mustDays(t, tr.from, 1+rnd.IntN(25))
-		a.covered = []dayRun{{before, mustDays(t, gap, -1)}, {mustDays(t, gap, 1+rnd.IntN(4)), after}}
+		start := mustDays(t, tr.from, 1+rnd.IntN(25))
+		a.gap = dayRun{start, mustDays(t, start, rnd.IntN(4))}
+		a.coverage = uncover(t, a.coverage, id, a.gap)
+		if a.unknown = rnd.IntN(2) == 0; a.unknown {
+			a.coverage = append(a.coverage, history.ExportCoverage{
+				AccountID: id, Account: masked, Source: sourceFileUnknown, From: a.gap.From, To: a.gap.To,
+			})
+		}
+	}
+	for _, c := range a.coverage {
+		if c.Source != sourceFileUnknown {
+			a.covered = append(a.covered, dayRun{c.From, c.To})
+		}
 	}
 	return a
+}
+
+// uncover returns cov without the days of g in the account's runs.
+func uncover(t *testing.T, cov []history.ExportCoverage, account int64, g dayRun) []history.ExportCoverage {
+	t.Helper()
+	var out []history.ExportCoverage
+	for _, c := range cov {
+		if c.AccountID != account || c.To < g.From || c.From > g.To {
+			out = append(out, c)
+			continue
+		}
+		if c.From < g.From {
+			x := c
+			x.To = mustDays(t, g.From, -1)
+			out = append(out, x)
+		}
+		if c.To > g.To {
+			x := c
+			x.From = mustDays(t, g.To, 1)
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // heldAt returns what a held at the instant t: its opening holdings and
@@ -346,15 +437,13 @@ func (a *trueAccount) heldAt(t time.Time) holdings {
 	return h
 }
 
-// render returns what the store would read of tr, and the days that each
-// account's coverage holds whole, by account.
-func (tr *truth) render(t *testing.T) (*history.ValuationInput, map[int64]covered) {
+// render returns what the store would read of tr.
+func (tr *truth) render(t *testing.T) *history.ValuationInput {
 	t.Helper()
 	in := &history.ValuationInput{Instruments: map[string]history.ValInstrument{}, Prices: map[string]*history.ValPrices{}}
 	for _, id := range tr.ids {
 		in.Instruments[id] = history.ValInstrument{ID: id, Kind: "stock", Symbol: id, AssetType: "EQUITY", Multiplier: 1}
 	}
-	cov := map[int64]covered{}
 	for _, a := range tr.accounts {
 		masked := fmt.Sprintf("...%03d", a.id)
 		in.Accounts = append(in.Accounts, history.ValAccount{ID: a.id, Masked: masked, Label: "Schwab " + masked, Type: "MARGIN"})
@@ -364,16 +453,13 @@ func (tr *truth) render(t *testing.T) (*history.ValuationInput, map[int64]covere
 		for _, s := range a.snapshots {
 			in.Snapshots = append(in.Snapshots, tr.snapshot(t, a, s))
 		}
-		for _, r := range a.covered {
-			in.Coverage = append(in.Coverage, history.ExportCoverage{AccountID: a.id, Account: masked, Source: "api", From: r.From, To: r.To})
-		}
-		cov[a.id] = coveredBy(a.covered...)
+		in.Coverage = append(in.Coverage, a.coverage...)
 	}
 	slices.SortStableFunc(in.Rows, func(x, y history.ValRow) int {
 		return cmp.Or(strings.Compare(string(x.Day), string(y.Day)), x.Time.Compare(y.Time), cmp.Compare(x.AccountID, y.AccountID),
 			strings.Compare(x.Ref, y.Ref))
 	})
-	return in, cov
+	return in
 }
 
 // row returns e as a counted row of the account: of an API row, what it
@@ -489,33 +575,71 @@ func refusal(a *trueAccount, s *trueSnapshot, x *anchor) string {
 	return ""
 }
 
-// An outcome is what the engine makes of an input: its accounts, and each
-// one's stretches, by id.
+// An outcome is what the engine makes of an input: its accounts, each
+// one's stretches, by id, and the series of its days.
 type outcome struct {
 	accounts  map[int64]*account
 	stretches map[int64][]Stretch
+	series    *Series
 }
 
-// outcomeOf returns what the engine makes of in, cov being the days each
-// account's coverage holds whole.
-func outcomeOf(t *testing.T, in *history.ValuationInput, cov map[int64]covered) *outcome {
+// stretchOutcome returns what the engine makes of in but its days: its
+// accounts and stretches.
+func stretchOutcome(t *testing.T, in *history.ValuationInput) *outcome {
 	t.Helper()
 	o := &outcome{accounts: accounts(t, in), stretches: map[int64][]Stretch{}}
 	for id, a := range o.accounts {
-		o.stretches[id] = a.stretches(cov[id])
+		o.stretches[id] = a.stretches
 	}
 	return o
+}
+
+// outcomeOf returns what the engine makes of in, a rendering of tr, with
+// its series from 10 days before tr's first day to the last day ended at
+// tr's now, priced by tr's closes, every day's holdings kept.
+func outcomeOf(t *testing.T, tr *truth, in *history.ValuationInput) *outcome {
+	t.Helper()
+	o := stretchOutcome(t, in)
+	from := mustDays(t, tr.from, -10)
+	var keep []nytime.Date
+	for d := from; d <= lastEnded(tr.now); d = mustDays(t, d, 1) {
+		keep = append(keep, d)
+	}
+	var err error
+	if o.series, err = compute(in, Options{From: from, Now: tr.now, Holdings: keep}, tr.prices()); err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+// prices returns tr's closes as the prices step gives them: each stock's
+// close of each session, as a read P1 served it.
+func (tr *truth) prices() *prices {
+	p := &prices{ids: map[string]*instrumentPrices{}}
+	for _, id := range tr.ids {
+		ip := &instrumentPrices{sessions: map[nytime.Date]observation{}}
+		for d, c := range tr.closes[id] {
+			ip.sessions[d] = observation{price: &Price{Source: "close", Session: d, PerUnit: c, From: "P1"}}
+		}
+		ip.otherwise.reasons = []Reason{{Code: "no_candle", IDs: []string{id}, Text: "the truth has no close of the day's session"}}
+		p.ids[id] = ip
+	}
+	return p
 }
 
 // misplaced returns the events of a that the engine, whose counted rows
 // are rows, places on the other side of the instant t from where Schwab
 // posted them, and what that puts the opening holdings of an anchor
-// fetched at t off by.
+// fetched at t off by. An event of no row, one dropped, is placed nowhere.
 func (a *trueAccount) misplaced(rows map[string]*row, t time.Time) ([]*event, holdings) {
 	var out []*event
 	var off holdings
 	for _, e := range a.events {
-		before, _ := rows[e.ref].postedBy(t)
+		r := rows[e.ref]
+		if r == nil {
+			continue
+		}
+		before, _ := r.postedBy(t)
 		if truly := !e.posted.After(t); before == truly {
 			continue
 		} else if truly {
@@ -762,6 +886,32 @@ var perturbations = []perturbation{
 // misplaces one; when it does not agree, the rows misplaced are its
 // candidates, and when one or two of them put it off, each explains it.
 //
+// Of each day of the series, from 10 days before the history to the last
+// day ended when it is valued, priced by the truth's closes, every exact
+// and rebuilt day holds what the account held at the end of the day, each
+// instrument within 50 millionths for each History row of it on its path
+// from the anchor to the day, and the truth's cash, off by exactly what
+// the anchor's cash is off, a cent a position at most when it is the
+// liquidation value less the positions' market values; its value is the
+// truth's within those bounds at the day's closes, each rounded up to the
+// cent. A holding that the day takes as 0, within those bounds of it
+// (dust), is held to the truth as the path rebuilt it: the truth may be up
+// to twice the bounds from 0, as a few partial sales by History rows leave
+// it. A rebuilt day is noted history_not_established when its path
+// crosses a day that api_file alone covers, and only then. A day whose
+// anchor misplaces a row is not held to the truth: the doubts of R4,
+// posting_assumed, are to make those days missing. Of an account whose
+// coverage leaves out no day, no day from the day before its first
+// covered day to the last is missing but the days of a crossable stretch
+// that does not agree because an anchor misplaces a row, and every day
+// when none of its snapshots is admitted; that first day is noted
+// empty_before_history when the account held nothing before its history
+// and its anchor's cash is the truth's, and only then, and the days
+// before it are before_history. Of an account whose coverage leaves out a
+// few days, every missing day is not_whole, naming those days, with the
+// edit that says complete the History file of unknown completeness that
+// covers them, if one does; before_history; or disagrees, as before.
+//
 // Each perturbation, made at a row posted between the anchors of a
 // crossable stretch that agrees, and placed by neither by assumption,
 // moves that stretch's Δ by what it adds to it, shows in that stretch,
@@ -774,29 +924,54 @@ var perturbations = []perturbation{
 // so it is not counted as made: a dividend of a few cents, or a sale of a
 // few millionths.
 //
+// Then the days show what breaks or voids a path (D15-D18), and no day of
+// a perturbed history that shows the error is wrong. A few days of an
+// account whose coverage leaves out none, left out of it, or covered by a
+// History file of unknown completeness alone, make missing only days that
+// they cut off, each not_whole naming them, with the edit that says the
+// file complete when one covers them, and leave no day among them that no
+// anchor stands for rebuilt. A row dropped from inside a crossable stretch
+// that agrees, booked on or after its first anchor's market date, makes
+// every day from that date to the day before its second anchor's missing,
+// disagrees, when it shows in the stretch, and changes no other day's mark
+// or value, but that the days its first anchor stood for pass to the
+// second when both stand for them. A row of any day whose amount is made
+// unknown makes missing only days that name it, unknown_row, all before
+// its day or all from its day on.
+//
 // What no stretch can see is not checked: a row missing before the first
 // anchor or after the last, which looks like holdings before the history,
 // or coverage that holds a day whole without all its rows, where a
-// missing row's day is in no stretch.
+// missing row's day is in no stretch; and, of the days, a row posted
+// inside a stretch but booked before its first anchor's market date,
+// which neither anchor of the stretch before it saw, so that it agrees,
+// while the days from the row's day to that market date lack it.
 func TestSoundness(t *testing.T) {
 	made := make([]atomic.Int64, len(perturbations))
 	var misplaced, clean, rounded, joined atomic.Int64
+	var held, empty, cut, unknownFile, voided, unknownRows atomic.Int64
 	t.Run("seeds", func(t *testing.T) {
 		for seed := range uint64(*seeds) {
 			t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
 				t.Parallel()
 				rnd := rand.New(rand.NewPCG(seed, 5))
 				tr := newTruth(t, rnd)
-				in, cov := tr.render(t)
-				o := outcomeOf(t, in, cov)
+				o := outcomeOf(t, tr, tr.render(t))
 				misplaced.Add(int64(checkAnchors(t, tr, o)))
 				c, r, j := checkStretches(t, tr, o)
 				clean.Add(int64(c))
 				rounded.Add(int64(r))
 				joined.Add(int64(j))
+				h, e := checkDays(t, tr, o)
+				held.Add(int64(h))
+				empty.Add(int64(e))
 				for i, p := range perturbations {
 					made[i].Add(int64(perturb(t, rnd, tr, o, p)))
 				}
+				cut.Add(int64(cutCoverage(t, rnd, tr, o, false)))
+				unknownFile.Add(int64(cutCoverage(t, rnd, tr, o, true)))
+				voided.Add(int64(dropInside(t, rnd, tr, o)))
+				unknownRows.Add(int64(unknownAmount(t, rnd, tr, o)))
 				if t.Failed() {
 					t.Logf("the truth: %d accounts from %s to %s, %s", len(tr.accounts), tr.from, tr.to, tr.describe())
 				}
@@ -811,6 +986,12 @@ func TestSoundness(t *testing.T) {
 		{clean.Load(), "stretches with nothing misplaced"},
 		{rounded.Load(), "stretches that agree with something unexplained"},
 		{joined.Load(), "stretches across a refused snapshot"},
+		{held.Load(), "exact or rebuilt days held to the truth"},
+		{empty.Load(), "accounts whose history starts empty"},
+		{cut.Load(), "days cut off by days left out of the coverage"},
+		{unknownFile.Load(), "days cut off by days that a History file of unknown completeness covers"},
+		{voided.Load(), "days voided by a dropped row"},
+		{unknownRows.Load(), "days missing for a row of unknown amount"},
 	} {
 		t.Logf("%d %s", c.n, c.what)
 		if c.n == 0 {
@@ -837,7 +1018,7 @@ func (tr *truth) describe() string {
 			fmt.Fprintf(&b, "\n  %s at %s no cashBalance %v refused %q", s.ref, s.at.In(nytime.NewYork()).Format(time.DateTime),
 				s.noCashBalance, s.refuse)
 		}
-		fmt.Fprintf(&b, "\n  covered %v", a.covered)
+		fmt.Fprintf(&b, "\n  coverage %v", a.coverage)
 	}
 	return b.String()
 }
@@ -1032,10 +1213,10 @@ func perturb(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, p perturbation
 	targets = targets[:min(3, len(targets))]
 	made := 0
 	for _, at := range targets {
-		in, cov := tr.render(t)
+		in := tr.render(t)
 		i := slices.IndexFunc(in.Rows, func(x history.ValRow) bool { return x.Ref == at.ref })
 		added := p.make(rnd, in, i)
-		after := outcomeOf(t, in, cov)
+		after := stretchOutcome(t, in)
 		for id, ss := range o.stretches {
 			for k, s := range ss {
 				got := after.stretches[id][k]
@@ -1068,3 +1249,417 @@ func perturb(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, p perturbation
 	}
 	return made
 }
+
+// byID returns tr's account of the id.
+func (tr *truth) byID(id int64) *trueAccount { return tr.accounts[id-1] }
+
+// sessionOf returns the last session on or before d of those tr prices.
+func (tr *truth) sessionOf(t *testing.T, d nytime.Date) nytime.Date {
+	t.Helper()
+	i, found := slices.BinarySearch(tr.priced, d)
+	if !found {
+		i--
+	}
+	if i < 0 {
+		t.Fatalf("the truth prices no session on or before %s", d)
+	}
+	return tr.priced[i]
+}
+
+// endOf returns what a held at the end of the day d: its opening holdings
+// and what every event booked on or before d moved.
+func (a *trueAccount) endOf(d nytime.Date) holdings {
+	h := a.opening.clone()
+	for _, e := range a.events {
+		if e.day <= d {
+			h.add(e.moved, 1)
+		}
+	}
+	return h
+}
+
+// historyRows counts a's events rendered as History rows that move the
+// instrument id and enter what a held at the end of d by the path of an
+// anchor fetched at at, by when Schwab posted them: those posted at or
+// before at and booked after d, and those posted after at and booked on or
+// before d.
+func (a *trueAccount) historyRows(at time.Time, d nytime.Date, id string) int64 {
+	var n int64
+	for _, e := range a.events {
+		if e.api || e.moved.micros[id] == 0 {
+			continue
+		}
+		if before := !e.posted.After(at); before && e.day > d || !before && e.day <= d {
+			n++
+		}
+	}
+	return n
+}
+
+// weak reports whether api_file alone covers the day d of a.
+func (a *trueAccount) weak(d nytime.Date) bool {
+	weak := false
+	for _, c := range a.coverage {
+		if c.From <= d && d <= c.To {
+			switch c.Source {
+			case sourceAPI, sourceFile:
+				return false
+			case sourceAPIFile:
+				weak = true
+			}
+		}
+	}
+	return weak
+}
+
+// seriesOf returns o's series of the account of the id.
+func seriesOf(t *testing.T, o *outcome, id int64) AccountSeries {
+	t.Helper()
+	for _, as := range o.series.Accounts {
+		if as.AccountID == id {
+			return as
+		}
+	}
+	t.Fatalf("the series holds no account %d", id)
+	return AccountSeries{}
+}
+
+// ceilCents returns micros millionths at price, in cents, rounded up.
+func ceilCents(micros int64, price float64) int64 {
+	r := new(big.Rat).SetFloat64(price)
+	r.Mul(r, big.NewRat(micros, 10_000))
+	q, m := new(big.Int).QuoRem(r.Num(), r.Denom(), new(big.Int))
+	if m.Sign() > 0 {
+		q.Add(q, big.NewInt(1))
+	}
+	return q.Int64()
+}
+
+// checkTruth checks each exact and rebuilt day of o's series, what the
+// engine makes of tr rendered and perturbed by what ("" for none), against
+// tr: its holdings are what the account held at the end of the day, each
+// instrument within 50 millionths for each History row of it on the path
+// from the day's anchor; its cash the truth's, off by what the anchor's
+// cash is off; its value the truth's at the day's closes, off by as much,
+// and within those bounds, each rounded up to the cent; and it is noted
+// history_not_established when its path crosses a day that api_file alone
+// covers, and only then. A holding within those bounds of 0 that the day
+// takes as 0, noted dust, is held to the truth as the path rebuilt it: the
+// truth may be up to twice the bounds from 0, as a few partial sales by
+// History rows leave it. A day whose anchor misplaces a row is left out.
+// It returns how many days it checked.
+func checkTruth(t *testing.T, tr *truth, o *outcome, what string) int {
+	t.Helper()
+	if what != "" {
+		what += ": "
+	}
+	n := 0
+	for _, as := range o.series.Accounts {
+		ta, a := tr.byID(as.AccountID), o.accounts[as.AccountID]
+		rows := rowsOf(a)
+		// offs are what each anchor's cash is off by, of those that
+		// misplace no row.
+		offs := map[*anchor]int64{}
+		for _, x := range a.chain {
+			if wrong, _ := ta.misplaced(rows, x.FetchedAt); len(wrong) == 0 {
+				offs[x] = x.held.cash - ta.heldAt(x.FetchedAt).cash
+			}
+		}
+		for _, day := range as.Days {
+			if day.Mark == Missing {
+				continue
+			}
+			x := anchorOf(t, a, day.Anchor)
+			off, clean := offs[x]
+			if !clean {
+				continue
+			}
+			n++
+			want, got := ta.endOf(day.Day), holdings{cash: *day.CashCents}
+			for _, h := range day.Holdings {
+				got.addMicros(h.ID, h.Micros)
+			}
+			session := tr.sessionOf(t, day.Day)
+			// A holding taken as 0 is held to the truth as the path rebuilt
+			// it, as its note names it, and so is its value.
+			cents := *day.Cents
+			for _, r := range day.Notes {
+				if r.Code == "dust" {
+					id := r.IDs[0]
+					got.addMicros(id, x.open.micros[id]+a.sums.at(day.Day).micros[id])
+					dust, _ := holdingCents(got.micros[id], tr.closes[id][session], Ratio{1, 1})
+					cents += dust
+				}
+			}
+			value, slack := want.cash+off, int64(0)
+			for _, id := range tr.ids {
+				bound := historyTolerance * ta.historyRows(x.FetchedAt, day.Day, id)
+				if abs(got.micros[id]-want.micros[id]) > bound {
+					t.Errorf("%saccount %d holds %s %s at the end of %s, %s from %s; want %s within %s",
+						what, ta.id, formatMicros(got.micros[id]), id, day.Day, day.Path, day.Anchor, formatMicros(want.micros[id]), formatMicros(bound))
+				}
+				cents, _ := holdingCents(want.micros[id], tr.closes[id][session], Ratio{1, 1})
+				value += cents
+				slack += ceilCents(bound, tr.closes[id][session])
+			}
+			if got.cash != want.cash+off {
+				t.Errorf("%saccount %d holds %s of cash at the end of %s, %s from %s; want %s, the truth's %s and its anchor's %s",
+					what, ta.id, formatCents(got.cash), day.Day, day.Path, day.Anchor, formatCents(want.cash+off), formatCents(want.cash), formatCents(off))
+			}
+			if abs(cents-value) > slack {
+				t.Errorf("%saccount %d is worth %s at the end of %s, %s from %s; want %s within %s",
+					what, ta.id, formatCents(cents), day.Day, day.Path, day.Anchor, formatCents(value), formatCents(slack))
+			}
+			from, to := day.Day, day.Day
+			switch day.Path {
+			case pathForward:
+				from = x.MarketDate
+			case pathBack:
+				from, to = mustDays(t, day.Day, 1), x.MarketDate
+			}
+			crosses := false
+			for d := from; day.Path != pathAt && d <= to; d = mustDays(t, d, 1) {
+				crosses = crosses || ta.weak(d)
+			}
+			if noted := slices.Contains(codes(day.Notes), "history_not_established"); noted != crosses {
+				t.Errorf("%saccount %d's %s, %s from %s: noted history_not_established %v, its path crossing a day of api_file alone %v",
+					what, ta.id, day.Day, day.Path, day.Anchor, noted, crosses)
+			}
+		}
+	}
+	return n
+}
+
+// checkDays checks o's days against tr, the truth o is of: each exact and
+// rebuilt day against the truth (checkTruth); and, of each account, the
+// day before its first covered day empty_before_history when the account
+// held nothing before its history and the day's anchor misplaces no row
+// and its cash is the truth's, and only then, the days before it
+// missing before_history, or not_whole when its coverage leaves out a few
+// days, and every day from it on but the days of a crossable stretch that
+// does not agree because an anchor misplaces a row, which are disagrees,
+// and, when its coverage leaves out a few days, those that the days left
+// out cut off, which are not_whole, naming them, and the edit that says
+// complete the History file of unknown completeness that covers them, if
+// one does; all of them no_anchor when no snapshot of it is admitted. It
+// returns how many days it held to the truth, and how many accounts start
+// empty.
+func checkDays(t *testing.T, tr *truth, o *outcome) (held, empty int) {
+	t.Helper()
+	held = checkTruth(t, tr, o, "")
+	for _, as := range o.series.Accounts {
+		ta, a := tr.byID(as.AccountID), o.accounts[as.AccountID]
+		rows := rowsOf(a)
+		first := mustDays(t, tr.from, -8)
+		// gapped reports whether r is not_whole, naming the days that ta's
+		// coverage leaves out.
+		gapped := func(r Reason) bool {
+			return r.Code == "not_whole" && ta.gap != (dayRun{}) && strings.Contains(r.Text, "no carrier covers "+ta.gap.String()+",") &&
+				(!ta.unknown || strings.Contains(r.Text, "schwabtx edit F… -completeness complete"))
+		}
+		for _, day := range as.Days {
+			switch {
+			case len(a.chain) == 0:
+				if !slices.Equal(codes(day.Reasons), []string{"no_anchor"}) {
+					t.Errorf("account %d, of no admitted snapshot, on %s: %s %v, want missing no_anchor", ta.id, day.Day, day.Mark, day.Reasons)
+				}
+			case day.Day < first:
+				if day.Mark != Missing || len(day.Reasons) != 1 || day.Reasons[0].Code != "before_history" && !gapped(day.Reasons[0]) {
+					t.Errorf("account %d on %s, before its first covered day's eve: %s %v, want missing before_history", ta.id, day.Day, day.Mark, day.Reasons)
+				}
+			case day.Mark != Missing:
+				// A cent a position off, the cash of an anchor that is its
+				// liquidation value less its positions' market values leaves
+				// the account holding a few cents before its history.
+				x := anchorOf(t, a, day.Anchor)
+				if wrong, _ := ta.misplaced(rows, x.FetchedAt); len(wrong) > 0 {
+					continue
+				}
+				startsEmpty := ta.opening.equal(holdings{}) && x.held.cash == ta.heldAt(x.FetchedAt).cash
+				if noted := slices.Contains(codes(day.Notes), "empty_before_history"); noted != (day.Day == first && startsEmpty) {
+					t.Errorf("account %d on %s: noted empty_before_history %v; it is the eve of its first covered day %v, "+
+						"and it held nothing before, %s's cash the truth's, %v", ta.id, day.Day, noted, day.Day == first, x.Snapshot, startsEmpty)
+				} else if noted {
+					empty++
+				}
+			default:
+				for _, r := range day.Reasons {
+					switch {
+					case r.Code == "disagrees":
+						x, y := anchorOf(t, a, r.Refs[0]), anchorOf(t, a, r.Refs[1])
+						wrongX, _ := ta.misplaced(rows, x.FetchedAt)
+						wrongY, _ := ta.misplaced(rows, y.FetchedAt)
+						if len(wrongX)+len(wrongY) == 0 {
+							t.Errorf("account %d on %s: %v, though neither anchor misplaces a row", ta.id, day.Day, r)
+						}
+					case !gapped(r):
+						t.Errorf("account %d on %s: missing %v, want disagrees, or not_whole naming %v", ta.id, day.Day, r, ta.gap)
+					}
+				}
+			}
+		}
+	}
+	return held, empty
+}
+
+// cutCoverage leaves a few days of an account of tr whose coverage leaves
+// out none, o being what the engine makes of it, out of its coverage, or,
+// when unknown, covers them by a History file of unknown completeness
+// alone, and checks the days: no day is wrong; each day that becomes
+// missing is not_whole, naming them, and, when unknown, the edit that says
+// the file complete; and no day among them that no anchor stands for is
+// rebuilt. It returns how many days they cut off.
+func cutCoverage(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, unknown bool) int {
+	t.Helper()
+	var whole []*trueAccount
+	for _, ta := range tr.accounts {
+		if ta.gap == (dayRun{}) {
+			whole = append(whole, ta)
+		}
+	}
+	if len(whole) == 0 {
+		return 0
+	}
+	ta := whole[rnd.IntN(len(whole))]
+	start := mustDays(t, tr.from, rnd.IntN(30))
+	g := dayRun{start, mustDays(t, start, rnd.IntN(4))}
+	in := tr.render(t)
+	in.Coverage = uncover(t, in.Coverage, ta.id, g)
+	what := fmt.Sprintf("%v left out of account %d's coverage", g, ta.id)
+	if unknown {
+		in.Coverage = append(in.Coverage, history.ExportCoverage{
+			AccountID: ta.id, Account: fmt.Sprintf("...%03d", ta.id), Source: sourceFileUnknown, From: g.From, To: g.To,
+		})
+		what += ", which a History file of unknown completeness covers"
+	}
+	after := outcomeOf(t, tr, in)
+	checkTruth(t, tr, after, what)
+	before, now := seriesOf(t, o, ta.id), seriesOf(t, after, ta.id)
+	n := 0
+	for i, d := range now.Days {
+		if before.Days[i].Mark != Missing && d.Mark == Missing {
+			n++
+			if !slices.ContainsFunc(d.Reasons, func(r Reason) bool {
+				return r.Code == "not_whole" && strings.Contains(r.Text, "no carrier covers "+g.String()+",") &&
+					(!unknown || strings.Contains(r.Text, "schwabtx edit F… -completeness complete"))
+			}) {
+				t.Errorf("%s: %s becomes missing, %v, without not_whole naming them", what, d.Day, d.Reasons)
+			}
+		}
+		if g.From <= d.Day && d.Day < g.To && d.Mark == Rebuilt {
+			t.Errorf("%s: %s, which no anchor stands for, is rebuilt %s from %s", what, d.Day, d.Path, d.Anchor)
+		}
+	}
+	return n
+}
+
+// dropInside drops, each in turn, up to three rows of tr, o being what the
+// engine makes of it, each posted between the anchors of a crossable
+// stretch that agrees, placed by neither by assumption and booked on or
+// after the first's market date, and checks the days: no other day's
+// mark, cash or value changes; and when the stretch shows it, every day
+// from the first anchor's market date to the day before the second's is
+// missing, disagrees, naming the stretch, and no day is wrong. When both
+// anchors stand for the same days, as one taken at 16:05 on Friday and one
+// at 00:05 on Saturday, the second stands for them in the first's place,
+// so that their cash may differ by the first's rounding. A drop that
+// leaves what the stretch's rows do not explain within its tolerance, as
+// of a few millionths, shows nowhere, and leaves its days off by as much.
+// It returns how many days the drops make missing.
+func dropInside(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
+	t.Helper()
+	type target struct {
+		account int64
+		k       int
+		ref     string
+	}
+	var targets []target
+	for _, ta := range tr.accounts {
+		a := o.accounts[ta.id]
+		for k, s := range a.stretches {
+			x, y := a.chain[k], a.chain[k+1]
+			if !s.Crossable || !s.Agrees {
+				continue
+			}
+			for _, r := range a.postedIn(x.FetchedAt, y.FetchedAt) {
+				if r.Day >= x.MarketDate && !slices.Contains(x.assumed, r) && !slices.Contains(y.assumed, r) {
+					targets = append(targets, target{ta.id, k, r.Ref})
+				}
+			}
+		}
+	}
+	rnd.Shuffle(len(targets), func(i, j int) { targets[i], targets[j] = targets[j], targets[i] })
+	n := 0
+	for _, at := range targets[:min(3, len(targets))] {
+		in := tr.render(t)
+		in.Rows = slices.DeleteFunc(in.Rows, func(x history.ValRow) bool { return x.AccountID == at.account && x.Ref == at.ref })
+		after := outcomeOf(t, tr, in)
+		what := at.ref + " dropped"
+		a := after.accounts[at.account]
+		s, x, y := a.stretches[at.k], a.chain[at.k], a.chain[at.k+1]
+		if !s.Agrees {
+			checkTruth(t, tr, after, what)
+		}
+		before, now := seriesOf(t, o, at.account), seriesOf(t, after, at.account)
+		for i, d := range now.Days {
+			was := before.Days[i]
+			switch inside := x.MarketDate <= d.Day && d.Day < y.MarketDate; {
+			case inside && !s.Agrees:
+				n++
+				if d.Mark != Missing || len(d.Reasons) != 1 || d.Reasons[0].Code != "disagrees" ||
+					!slices.Equal(d.Reasons[0].Refs, []string{x.Snapshot, y.Snapshot}) {
+					t.Errorf("%s, between %s and %s, which does not agree: %s is %s %v, want missing disagrees", what, x.Snapshot, y.Snapshot, d.Day, d.Mark, d.Reasons)
+				}
+			case !inside && !s.Agrees && was.Path == pathAt && was.Anchor == x.Snapshot:
+				if d.Mark != was.Mark || d.Anchor != y.Snapshot {
+					t.Errorf("%s, between %s and %s: %s, which %s stood for, is %s at %s, want %s at %s", what, x.Snapshot, y.Snapshot, d.Day, x.Snapshot,
+						d.Mark, d.Anchor, was.Mark, y.Snapshot)
+				}
+			case !inside:
+				if d.Mark != was.Mark || !sameCents(d.Cents, was.Cents) || !sameCents(d.CashCents, was.CashCents) {
+					t.Errorf("%s, between %s and %s: %s, outside them, is %s %v, was %s %v", what, x.Snapshot, y.Snapshot, d.Day, d.Mark, d.Cents, was.Mark, was.Cents)
+				}
+			}
+		}
+	}
+	return n
+}
+
+// unknownAmount makes the amount of up to three rows of tr unknown, each in
+// turn, o being what the engine makes of it, and checks the days: no day
+// is wrong; and each day that becomes missing names the row, unknown_row,
+// all of them before its day or all from its day on. A day missing before
+// names it too when the row enters every path that reaches it. It returns
+// how many days become missing.
+func unknownAmount(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
+	t.Helper()
+	rows := len(tr.render(t).Rows)
+	n := 0
+	for _, i := range rnd.Perm(rows)[:min(3, rows)] {
+		in := tr.render(t)
+		x := in.Rows[i]
+		in.Rows[i].AmountCents = nil
+		after := outcomeOf(t, tr, in)
+		what := "the amount of " + x.Ref + " unknown"
+		checkTruth(t, tr, after, what)
+		before, now := seriesOf(t, o, x.AccountID), seriesOf(t, after, x.AccountID)
+		var earlier, later bool
+		for k, d := range now.Days {
+			if before.Days[k].Mark == Missing || d.Mark != Missing {
+				continue
+			}
+			n++
+			earlier, later = earlier || d.Day < x.Day, later || d.Day >= x.Day
+			if !slices.ContainsFunc(d.Reasons, func(r Reason) bool { return r.Code == "unknown_row" && slices.Equal(r.Refs, []string{x.Ref}) }) {
+				t.Errorf("%s: %s becomes missing, %v, without naming it", what, d.Day, d.Reasons)
+			}
+		}
+		if earlier && later {
+			t.Errorf("%s: days both before its day, %s, and from it on become missing", what, x.Day)
+		}
+	}
+	return n
+}
+
+// sameCents reports whether a and b are both nil or the same amount.
+func sameCents(a, b *int64) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }

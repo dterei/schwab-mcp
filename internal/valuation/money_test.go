@@ -13,7 +13,8 @@ import (
 // and on a 2-for-1 basis 991.397576, 991.40; half a cent rounds away from
 // 0 either way; and what is no number, or does not fit, is refused. An
 // amount is written as dollars with two places, a negative one with a
-// minus sign before it alone.
+// minus sign before it alone; a quantity as units with the places it
+// needs.
 func TestCents(t *testing.T) {
 	for _, c := range []struct {
 		r    *big.Rat
@@ -59,6 +60,11 @@ func TestCents(t *testing.T) {
 	for c, want := range map[int64]string{0: "0.00", 5: "0.05", 153217: "1532.17", -5: "-0.05", -105: "-1.05"} {
 		if got := formatCents(c); got != want {
 			t.Errorf("formatCents(%d) = %q, want %q", c, got, want)
+		}
+	}
+	for m, want := range map[int64]string{0: "0", 33: "0.000033", -33: "-0.000033", 1_234_600: "1.2346", 12_000_000: "12", -2_500_000: "-2.5"} {
+		if got := formatMicros(m); got != want {
+			t.Errorf("formatMicros(%d) = %q, want %q", m, got, want)
 		}
 	}
 }

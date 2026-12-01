@@ -60,6 +60,10 @@ type row struct {
 	// moved is what it moved that the store read exactly: its amount, and
 	// each instrument it moved by a known quantity, summed by id.
 	moved holdings
+	// exact are the instruments it moved by a known quantity, in order, one
+	// of 0 among them: History writes four places, so that its 0.0000 may
+	// be a quantity under 50 millionths.
+	exact []string
 	// cashUnknown says that its amount is not known, and idsUnknown are
 	// the instruments it moved by a quantity not known, in order.
 	cashUnknown bool
@@ -91,6 +95,9 @@ func newRow(x *history.ValRow) (*row, error) {
 			continue
 		}
 		r.moved.addMicros(m.Instrument, *m.Micros)
+		if !slices.Contains(r.exact, m.Instrument) {
+			r.exact = append(r.exact, m.Instrument)
+		}
 	}
 	if !x.Time.IsZero() {
 		r.at, r.from, r.to = x.Time, x.Time, x.Time
@@ -152,6 +159,19 @@ func (r *row) postedBy(t time.Time) (before, assumed bool) {
 		return false, false
 	}
 	return !t.Before(r.at), !t.Before(r.from) && t.Before(r.to)
+}
+
+// enters reports whether r enters what an account held at the end of d by
+// the path of x, an anchor of it (D16, DC 6.4's affected-days rule): when
+// it was posted at or before x's fetch and booked after d, which the path
+// undoes, or posted after the fetch and booked on or before d, which the
+// path adds. An undated row may be either, so it enters every day's.
+func (r *row) enters(x *anchor, d nytime.Date) bool {
+	if r.undated {
+		return true
+	}
+	before, _ := r.postedBy(x.FetchedAt)
+	return before && r.Day > d || !before && r.Day <= d
 }
 
 // clock returns the instant hour o'clock in New York on d; at hour 24, the
@@ -251,9 +271,20 @@ type account struct {
 	unknown []*row
 	// sums are L, of rows.
 	sums sums
+	// history are its counted rows from History files that have a day, by
+	// each instrument they moved by a known quantity, in order: each of
+	// them may be 50 millionths from what it moved.
+	history map[string][]*row
 	// anchors are its snapshots, admitted or refused, by when they were
-	// fetched.
-	anchors []*anchor
+	// fetched; chain its admitted anchors of distinct instants, in order,
+	// of two of one instant, which hold the same (A5), the first; and
+	// stretches the stretches between them, the kth from chain[k] to
+	// chain[k+1].
+	anchors   []*anchor
+	chain     []*anchor
+	stretches []Stretch
+	// carriers are what covers its days.
+	carriers carriers
 }
 
 // accountsOf returns the accounts of in, in its order: each with its rows,
@@ -262,7 +293,7 @@ func accountsOf(in *history.ValuationInput) ([]*account, error) {
 	var out []*account
 	byID := map[int64]*account{}
 	for _, v := range in.Accounts {
-		a := &account{ValAccount: v}
+		a := &account{ValAccount: v, history: map[string][]*row{}, carriers: carriersOf(in.Coverage, v.ID)}
 		out = append(out, a)
 		byID[v.ID] = a
 	}
@@ -298,6 +329,11 @@ func accountsOf(in *history.ValuationInput) ([]*account, error) {
 		slices.SortStableFunc(a.uncounted, compareRows)
 		for i, r := range a.rows {
 			r.index = i
+			if r.Source == "file" {
+				for _, id := range r.exact {
+					a.history[id] = append(a.history[id], r)
+				}
+			}
 		}
 		a.byPosting = slices.SortedStableFunc(slices.Values(a.rows), func(x, y *row) int { return x.at.Compare(y.at) })
 		a.sums = sumsOf(a.rows)
@@ -314,6 +350,12 @@ func accountsOf(in *history.ValuationInput) ([]*account, error) {
 		slices.SortStableFunc(a.anchors, func(x, y *anchor) int { return x.FetchedAt.Compare(y.FetchedAt) })
 		conflicts(a.anchors)
 		a.open()
+		for _, x := range a.anchors {
+			if x.Admitted && (len(a.chain) == 0 || x.FetchedAt.After(a.chain[len(a.chain)-1].FetchedAt)) {
+				a.chain = append(a.chain, x)
+			}
+		}
+		a.stretches = a.stretchesOf()
 	}
 	return out, nil
 }

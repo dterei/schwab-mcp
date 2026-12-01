@@ -1,0 +1,465 @@
+package valuation
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dterei/schwab-mcp/internal/history"
+	"github.com/dterei/schwab-mcp/internal/nytime"
+)
+
+// flat returns prices that price each instrument of closes at its close
+// on every day, as a read P1 served it.
+func flat(closes map[string]float64) *prices {
+	p := &prices{ids: map[string]*instrumentPrices{}}
+	for id, c := range closes {
+		p.ids[id] = &instrumentPrices{otherwise: observation{price: &Price{Source: "close", PerUnit: c, From: "P1"}}}
+	}
+	return p
+}
+
+// valued returns the series of in from from to to, valued at now, priced
+// by pr, with every day's holdings, failing the test if the engine cannot
+// work it out.
+func valued(t *testing.T, in *history.ValuationInput, from, to nytime.Date, now time.Time, pr *prices) *Series {
+	t.Helper()
+	var keep []nytime.Date
+	for d := from; d <= to; d = mustDays(t, d, 1) {
+		keep = append(keep, d)
+	}
+	s, err := compute(in, Options{From: from, To: to, Now: now, Holdings: keep}, pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// summary writes d as its mark, the path and the anchor its holdings come
+// from, and the codes of its reasons or notes, as "exact at S1" or
+// "rebuilt back S2 one_sided".
+func summary(d Day) string {
+	parts := []string{string(d.Mark)}
+	if d.Path != "" {
+		parts = append(parts, d.Path, d.Anchor)
+	}
+	return strings.Join(slices.Concat(parts, codes(d.Reasons), codes(d.Notes)), " ")
+}
+
+// dayOf returns account 1's day d of s.
+func dayOf(t *testing.T, s *Series, d nytime.Date) Day {
+	t.Helper()
+	for _, x := range s.Accounts[0].Days {
+		if x.Day == d {
+			return x
+		}
+	}
+	t.Fatalf("the series holds no day %s", d)
+	return Day{}
+}
+
+// sameDays checks that account 1's days of s are summarized as want says,
+// by runs of days written "2026-05-01" or "2026-05-01..2026-05-03".
+func sameDays(t *testing.T, what string, s *Series, want map[string]string) {
+	t.Helper()
+	expected := map[nytime.Date]string{}
+	for run, sum := range want {
+		from, to, _ := strings.Cut(run, "..")
+		if to == "" {
+			to = from
+		}
+		for d := nytime.Date(from); d <= nytime.Date(to); d = mustDays(t, d, 1) {
+			expected[d] = sum
+		}
+	}
+	got := map[nytime.Date]string{}
+	for _, d := range s.Accounts[0].Days {
+		got[d.Day] = summary(d)
+	}
+	days := slices.Sorted(maps.Keys(got))
+	for d := range expected {
+		if _, ok := got[d]; !ok {
+			days = append(days, d)
+		}
+	}
+	for _, d := range days {
+		if got[d] != expected[d] {
+			t.Errorf("%s: %s is %q, want %q", what, d, got[d], expected[d])
+		}
+	}
+}
+
+// reasonOf returns the reason of the code of account 1's day d of s.
+func reasonOf(t *testing.T, s *Series, d nytime.Date, code string) Reason {
+	t.Helper()
+	day := dayOf(t, s, d)
+	for _, r := range slices.Concat(day.Reasons, day.Notes) {
+		if r.Code == code {
+			return r
+		}
+	}
+	t.Fatalf("%s has no reason or note %s: %+v", d, code, day)
+	return Reason{}
+}
+
+// A path reaches a day across covered days only (D16, D18). An uncovered
+// run G breaks the path back from a later anchor to every day before G's
+// last, while the end of that last day is reached, and the path forward
+// from an earlier anchor to every day from G's first on; the days between
+// two runs, that no path reaches, are missing not_whole, naming the run,
+// as are the days after the last covered day. An anchor's own days are
+// exact, its window covered.
+//
+// A row of unknown amount breaks what it enters by the affected-days rule:
+// through an anchor fetched after it was posted, the days before its day;
+// through one fetched before, its day and the days after. A row posted
+// before S1 breaks S1's path back to the days before its day; one posted
+// after S2 the path forward from S2 from its day; and one booked before S1
+// and posted after it breaks the days from its day to S1's both ways, and
+// S1's own days, which S2's path back reaches. A counted row of no day,
+// which the store cannot place, breaks every path of its account, the
+// anchors' own days among them. Of two anchors of one instant that agree
+// (A5), the first stands for their days.
+func TestPaths(t *testing.T) {
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	s1 := snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 100000)
+	s2 := snapshotOf(t, "S2", 1, at("2026-05-15", 20, 30), 100000)
+	now := at("2026-05-21", 12, 0)
+
+	in := covering(inputOf(nil, nil, s1, s2), "api",
+		dayRun{"2026-04-20", "2026-04-25"}, dayRun{"2026-04-28", "2026-05-06"}, dayRun{"2026-05-09", "2026-05-18"})
+	s := valued(t, in, "2026-04-24", "2026-05-20", now, flat(nil))
+	sameDays(t, "an uncovered G", s, map[string]string{
+		"2026-04-24..2026-04-26": "missing not_whole",
+		"2026-04-27..2026-04-30": "rebuilt back S1 one_sided",
+		"2026-05-01..2026-05-03": "exact at S1",
+		"2026-05-04..2026-05-06": "rebuilt forward S1 one_sided",
+		"2026-05-07":             "missing not_whole",
+		"2026-05-08..2026-05-14": "rebuilt back S2 one_sided",
+		"2026-05-15..2026-05-17": "exact at S2",
+		"2026-05-18":             "rebuilt forward S2 one_sided",
+		"2026-05-19..2026-05-20": "missing not_whole",
+	})
+	for d, want := range map[nytime.Date]string{
+		"2026-04-24": "no carrier covers 2026-04-26 to 2026-04-27, so no path crosses it",
+		"2026-05-07": "no carrier covers 2026-05-07 to 2026-05-08, so no path crosses it",
+		"2026-05-20": "no carrier covers the days from 2026-05-19 on, so no path crosses it",
+	} {
+		if r := reasonOf(t, s, d, "not_whole"); r.Text != want {
+			t.Errorf("an uncovered G: %s is not_whole for %q, want %q", d, r.Text, want)
+		}
+	}
+	if d := dayOf(t, s, "2026-05-08"); d.Cents == nil || *d.Cents != 100000 || d.Covered || dayOf(t, s, "2026-05-07").Covered {
+		t.Errorf("an uncovered G: the end of its last day, 2026-05-08, is %+v, want rebuilt at 1000.00, and not covered; 2026-05-07 not covered either", d)
+	}
+
+	unknown := func(x history.ValRow) history.ValRow {
+		x.AmountCents = nil
+		return x
+	}
+	rows := []history.ValRow{
+		unknown(apiRow("T1", "2026-04-27", at("2026-04-27", 11, 0), 0)),
+		unknown(apiRow("T2", "2026-05-18", at("2026-05-18", 11, 0), 0)),
+		unknown(apiRow("T3", "2026-04-29", at("2026-05-04", 7, 10), 0)),
+	}
+	in = covering(inputOf(rows, nil, s1, s2), "api", dayRun{"2026-04-20", "2026-05-25"})
+	s = valued(t, in, "2026-04-24", "2026-05-20", now, flat(nil))
+	sameDays(t, "rows of unknown amount", s, map[string]string{
+		"2026-04-24..2026-04-26": "missing unknown_row",
+		"2026-04-27..2026-04-28": "rebuilt back S1 one_sided",
+		"2026-04-29..2026-04-30": "missing unknown_row",
+		"2026-05-01..2026-05-14": "rebuilt back S2 one_sided",
+		"2026-05-15..2026-05-17": "exact at S2",
+		"2026-05-18..2026-05-20": "missing unknown_row",
+	})
+	for d, ref := range map[nytime.Date]string{"2026-04-26": "T1", "2026-04-29": "T3", "2026-04-30": "T3", "2026-05-18": "T2"} {
+		if r := reasonOf(t, s, d, "unknown_row"); !slices.Equal(r.Refs, []string{ref}) || r.Text != "the store could not read "+ref+"'s amount" {
+			t.Errorf("rows of unknown amount: %s is %+v, want unknown_row of %s", d, r, ref)
+		}
+	}
+
+	undated := apiRow("T4", "", at("2026-04-30", 11, 0), 100)
+	in = covering(inputOf([]history.ValRow{undated}, nil, s1, s2), "api", dayRun{"2026-04-20", "2026-05-25"})
+	s = valued(t, in, "2026-04-24", "2026-05-20", now, flat(nil))
+	sameDays(t, "a row of no day", s, map[string]string{"2026-04-24..2026-05-20": "missing unknown_row"})
+	if r := reasonOf(t, s, "2026-05-15", "unknown_row"); !slices.Equal(r.Refs, []string{"T4"}) || r.Text != "the store could not read T4's day" {
+		t.Errorf("a row of no day: 2026-05-15 is %+v, want unknown_row of T4", r)
+	}
+
+	twin := func(ref string) history.ValSnapshot {
+		v := snapshotOf(t, ref, 1, s2.FetchedAt, 100000)
+		v.Flags = []string{"snapshot_conflict"}
+		return v
+	}
+	in = covering(inputOf(nil, nil, s1, twin("S2"), twin("S3")), "api", dayRun{"2026-04-20", "2026-05-25"})
+	sameDays(t, "two anchors of one instant", valued(t, in, "2026-05-14", "2026-05-18", now, flat(nil)), map[string]string{
+		"2026-05-14":             "rebuilt forward S1",
+		"2026-05-15..2026-05-17": "exact at S2",
+		"2026-05-18":             "rebuilt forward S2 one_sided",
+	})
+}
+
+// A crossable stretch that does not agree makes its days missing, its
+// inner days and its first anchor's days (D17), with the anchors and what
+// the rows leave unexplained, which its candidates may explain; its second
+// anchor's days keep their mark. In RM's example 2, S1 and S2 a week
+// apart, a held-out deposit of 250.00 leaves S2 250.00 over: 05-01 to
+// 05-07 are missing and 05-08 exact, while S0 and S3, a week either side,
+// agree with their neighbours. The same stretch with a day not covered,
+// 05-05, cannot be crossed, and voids nothing: its days are rebuilt one
+// way or the other, 05-05 itself from S2, whose path back crosses the days
+// after it.
+func TestFailingStretch(t *testing.T) {
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	snapshots := []history.ValSnapshot{
+		snapshotOf(t, "S0", 1, at("2026-04-24", 20, 30), 754821, held{"VTI", 110_000_000, 250}),
+		snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 754821, held{"VTI", 110_000_000, 250}),
+		snapshotOf(t, "S2", 1, at("2026-05-08", 20, 30), 779781, held{"VTI", 114_000_000, 250}),
+		snapshotOf(t, "S3", 1, at("2026-05-15", 20, 30), 779781, held{"VTI", 114_000_000, 250}),
+	}
+	rows := []history.ValRow{
+		apiRow("T1", "2026-05-04", at("2026-05-04", 10, 0), 100000),
+		apiRow("T2", "2026-05-05", at("2026-05-05", 11, 0), -100040, vtiMove(4_000_000)),
+	}
+	deposit := fileRow("C1.1", "2026-05-06", "2026-05-06", 25000)
+	deposit.Kind, deposit.CountedWhy, deposit.Flags = "MoneyLink Deposit", "held_out", []string{"held_out"}
+	now := at("2026-05-18", 12, 0)
+	vti := flat(map[string]float64{"VTI": 250})
+
+	in := covering(inputOf(rows, []history.ValRow{deposit}, snapshots...), "api", dayRun{"2026-04-20", "2026-05-20"})
+	s := valued(t, in, "2026-04-24", "2026-05-17", now, vti)
+	sameDays(t, "RM's example 2", s, map[string]string{
+		"2026-04-24..2026-04-26": "exact at S0",
+		"2026-04-27..2026-04-30": "rebuilt forward S0",
+		"2026-05-01..2026-05-07": "missing disagrees",
+		"2026-05-08..2026-05-10": "exact at S2",
+		"2026-05-11..2026-05-14": "rebuilt forward S2",
+		"2026-05-15..2026-05-17": "exact at S3",
+	})
+	want := Reason{
+		Code: "disagrees", Refs: []string{"S1", "S2"},
+		Text: "S1 to S2 does not agree: the rows posted between them leave 250.00 of cash unexplained, which its candidates may explain",
+	}
+	if r := reasonOf(t, s, "2026-05-01", "disagrees"); !sameReason(r, want) {
+		t.Errorf("RM's example 2: 05-01 is %+v, want %+v", r, want)
+	}
+	if d := dayOf(t, s, "2026-05-08"); d.Cents == nil || *d.Cents != 779781+2850000 {
+		t.Errorf("RM's example 2: 05-08 is %+v, want exact at 36,297.81", d)
+	}
+	if i := slices.IndexFunc(s.Stretches, func(x Stretch) bool { return x.From == "S1" }); i < 0 || s.Stretches[i].Agrees ||
+		len(s.Stretches[i].Candidates) != 1 || !s.Stretches[i].Candidates[0].Explains {
+		t.Errorf("RM's example 2: the stretches are %+v, want S1 to S2 not agreeing, with C1.1 explaining it", s.Stretches)
+	}
+
+	in = covering(inputOf(rows, []history.ValRow{deposit}, snapshots...), "api", dayRun{"2026-04-20", "2026-05-04"}, dayRun{"2026-05-06", "2026-05-20"})
+	s = valued(t, in, "2026-05-01", "2026-05-10", now, vti)
+	sameDays(t, "RM's example 2 with 05-05 not covered", s, map[string]string{
+		"2026-05-01..2026-05-03": "exact at S1",
+		"2026-05-04":             "rebuilt forward S1 one_sided",
+		"2026-05-05..2026-05-07": "rebuilt back S2 one_sided",
+		"2026-05-08..2026-05-10": "exact at S2",
+	})
+}
+
+// An exact day's window, the rows posted between its anchor's fetch and
+// the end of the day, is confirmed (D19) when (a) the anchor was fetched
+// after the day ended, as a snapshot taken on Monday before the open is
+// for the weekend; (b) a carrier covers every day from the anchor's market
+// date to the day; or (c) every stretch from the anchor to the first
+// anchor fetched after the day ended agrees, crossable or not, as S1 to
+// S2, taken at 00:05 on Saturday, does for Friday, and S1 to S2 to S3 for
+// the weekend. Otherwise the day stays exact, noted unconfirmed: the
+// newest anchor's days, the days that coverage leaves out, and the
+// weekend when S3 holds a dollar more than S2.
+func TestConfirmation(t *testing.T) {
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	friday := snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 100000)
+	saturday := snapshotOf(t, "S2", 1, at("2026-05-02", 0, 5), 100000)
+	monday := func(cents int64) history.ValSnapshot { return snapshotOf(t, "S3", 1, at("2026-05-04", 20, 30), cents) }
+	now := at("2026-05-05", 12, 0)
+	for _, c := range []struct {
+		what string
+		in   *history.ValuationInput
+		to   nytime.Date
+		want map[string]string
+	}{
+		{
+			"no later anchor and no coverage", inputOf(nil, nil, friday), "2026-05-03",
+			map[string]string{"2026-05-01..2026-05-03": "exact at S1 unconfirmed"},
+		},
+		{
+			"(a) a snapshot on Monday before the open", inputOf(nil, nil, snapshotOf(t, "S1", 1, at("2026-05-04", 9, 0), 100000)), "2026-05-03",
+			map[string]string{"2026-05-01..2026-05-03": "exact at S1"},
+		},
+		{
+			"(b) coverage of Friday and Saturday", covering(inputOf(nil, nil, friday), "api_file", dayRun{"2026-05-01", "2026-05-02"}), "2026-05-03",
+			map[string]string{"2026-05-01..2026-05-02": "exact at S1", "2026-05-03": "exact at S1 unconfirmed"},
+		},
+		{
+			"(c) stretches that agree", inputOf(nil, nil, friday, saturday, monday(100000)), "2026-05-04",
+			map[string]string{"2026-05-01..2026-05-03": "exact at S1", "2026-05-04": "exact at S3 unconfirmed"},
+		},
+		{
+			"(c) a stretch that does not agree", inputOf(nil, nil, friday, saturday, monday(100100)), "2026-05-04",
+			map[string]string{"2026-05-01": "exact at S1", "2026-05-02..2026-05-03": "exact at S1 unconfirmed", "2026-05-04": "exact at S3 unconfirmed"},
+		},
+	} {
+		sameDays(t, c.what, valued(t, c.in, "2026-05-01", c.to, now, flat(nil)), c.want)
+	}
+	r := reasonOf(t, valued(t, inputOf(nil, nil, friday), "2026-05-01", "2026-05-01", now, flat(nil)), "2026-05-01", "unconfirmed")
+	if want := "S1 was fetched before the end of 2026-05-01, and nothing confirms the rows posted from then to the end of the day: " +
+		"no carrier covers every day from 2026-05-01 to it, and no snapshot fetched after it is reached through stretches that agree"; r.Text != want || !slices.Equal(r.Refs, []string{"S1"}) {
+		t.Errorf("unconfirmed: %+v, want %q of S1", r, want)
+	}
+}
+
+// Every calendar day is valued (D20): a snapshot taken on Friday evening,
+// or at 00:05 on Saturday, stands for Friday, Saturday and Sunday, and one
+// taken on the Thursday before Good Friday, a holiday, for Thursday to
+// Sunday, while the Monday after is not covered. The last day is the last
+// that has ended when the series is valued: Thursday at 15:59 on Friday,
+// Friday from 16:00, its session closed, and Saturday on Saturday morning,
+// which has no session. Days before the calendar's first session, on
+// 2000-01-03, are before_calendar. Without From, the series starts on the
+// first day that a path reaches: the day before the run of coverage that
+// holds an anchor's market date. A series needs Now, dates, and a first
+// day not after its last.
+func TestCalendarDays(t *testing.T) {
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	for _, c := range []struct {
+		what     string
+		snapshot history.ValSnapshot
+		from, to nytime.Date
+		want     map[string]string
+	}{
+		{
+			"a Friday evening's", snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 100000), "2026-05-01", "2026-05-04",
+			map[string]string{"2026-05-01..2026-05-03": "exact at S1 unconfirmed", "2026-05-04": "missing not_whole"},
+		},
+		{
+			"a Saturday's at 00:05", snapshotOf(t, "S1", 1, at("2026-05-02", 0, 5), 100000), "2026-05-01", "2026-05-04",
+			map[string]string{"2026-05-01": "exact at S1", "2026-05-02..2026-05-03": "exact at S1 unconfirmed", "2026-05-04": "missing not_whole"},
+		},
+		{
+			"the Thursday's before Good Friday", snapshotOf(t, "S1", 1, at("2026-04-02", 20, 30), 100000), "2026-04-02", "2026-04-06",
+			map[string]string{"2026-04-02..2026-04-05": "exact at S1 unconfirmed", "2026-04-06": "missing not_whole"},
+		},
+		{
+			"the calendar's first session's", snapshotOf(t, "S1", 1, at("2000-01-03", 20, 30), 100000), "1999-12-30", "2000-01-03",
+			map[string]string{"1999-12-30..2000-01-02": "missing before_calendar", "2000-01-03": "exact at S1 unconfirmed"},
+		},
+	} {
+		now := at(mustDays(t, c.to, 1), 12, 0)
+		sameDays(t, c.what, valued(t, inputOf(nil, nil, c.snapshot), c.from, c.to, now, flat(nil)), c.want)
+	}
+
+	in := covering(inputOf(nil, nil, snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 100000)), "api", dayRun{"2026-04-27", "2026-05-10"})
+	for _, c := range []struct {
+		now      time.Time
+		from, to nytime.Date
+	}{
+		{at("2026-05-01", 15, 59), "2026-04-26", "2026-04-30"},
+		{at("2026-05-01", 16, 0), "2026-04-26", "2026-05-01"},
+		{at("2026-05-02", 10, 0), "2026-04-26", "2026-05-02"},
+	} {
+		s, err := compute(in, Options{Now: c.now}, flat(nil))
+		if err != nil || s.From != c.from || s.To != c.to || len(s.Accounts[0].Days) != int(nyAt(t, c.to, 0, 0).Sub(nyAt(t, c.from, 0, 0)).Hours()/24)+1 {
+			t.Errorf("valued at %v: %v, from %s to %s; want every day from %s to %s", c.now, err, s.From, s.To, c.from, c.to)
+		}
+	}
+	for what, o := range map[string]Options{
+		"no Now":           {To: "2026-05-01"},
+		"From no date":     {From: "May 1", Now: at("2026-05-02", 12, 0)},
+		"From after To":    {From: "2026-05-02", To: "2026-05-01", Now: at("2026-05-03", 12, 0)},
+		"From after Now's": {From: "2026-05-03", Now: at("2026-05-02", 12, 0)},
+	} {
+		if _, err := compute(in, o, flat(nil)); err == nil {
+			t.Errorf("%s: no error", what)
+		}
+	}
+}
+
+// Before its history and after (D30). An account that held nothing before
+// the first day that a carrier covers, as the path back from its anchor
+// shows, is rebuilt at 0 on the day before, noted empty_before_history:
+// its start, as far as the store knows; the days before that are missing,
+// before_history. One that held shares before its history is rebuilt with
+// them that day, unnoted. After the last anchor, a path forward over
+// covered days that sells everything and withdraws the cash is rebuilt at
+// 0, its History sale's 50 millionths of dust taken as 0, so that no price
+// is needed.
+func TestBeforeHistory(t *testing.T) {
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	rows := []history.ValRow{
+		apiRow("T1", "2026-04-28", at("2026-04-28", 10, 0), 500000),
+		apiRow("T2", "2026-04-29", at("2026-04-29", 10, 0), -250000, vtiMove(10_000_000)),
+	}
+	now := at("2026-05-02", 12, 0)
+	vti := flat(map[string]float64{"VTI": 250})
+	for _, c := range []struct {
+		what   string
+		shares int64
+		want   map[string]string
+		cents  int64
+	}{
+		{
+			"empty before its history", 10_000_000,
+			map[string]string{
+				"2026-04-22..2026-04-25": "missing before_history",
+				"2026-04-26":             "rebuilt back S1 one_sided empty_before_history",
+				"2026-04-27..2026-04-30": "rebuilt back S1 one_sided",
+				"2026-05-01":             "exact at S1",
+			},
+			0,
+		},
+		{
+			"5 VTI before its history", 15_000_000,
+			map[string]string{
+				"2026-04-22..2026-04-25": "missing before_history",
+				"2026-04-26..2026-04-30": "rebuilt back S1 one_sided",
+				"2026-05-01":             "exact at S1",
+			},
+			125000,
+		},
+	} {
+		s1 := snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 250000, held{"VTI", c.shares, 250})
+		s := valued(t, covering(inputOf(rows, nil, s1), "api", dayRun{"2026-04-27", "2026-05-10"}), "2026-04-22", "2026-05-01", now, vti)
+		sameDays(t, c.what, s, c.want)
+		if d := dayOf(t, s, "2026-04-26"); d.Cents == nil || *d.Cents != c.cents {
+			t.Errorf("%s: 2026-04-26 is %+v, want %d cents", c.what, d, c.cents)
+		}
+		if r := reasonOf(t, s, "2026-04-25", "before_history"); r.Text != "no carrier covers a day of the account before 2026-04-27, where its history, as the store holds it, starts" {
+			t.Errorf("%s: 2026-04-25 is before_history for %q", c.what, r.Text)
+		}
+	}
+
+	// VTI has a close of 2026-05-01's session only.
+	pr := &prices{ids: map[string]*instrumentPrices{"VTI": {
+		sessions:  map[nytime.Date]observation{"2026-05-01": {price: &Price{Source: "close", Session: "2026-05-01", PerUnit: 250, From: "P1"}}},
+		otherwise: observation{reasons: []Reason{{Code: "no_candle", IDs: []string{"VTI"}, Text: "no close"}}},
+	}}}
+	rows = []history.ValRow{
+		fileRow("C1.1", "2026-05-04", "2026-05-04", 30864, vtiMove(-1_234_600)),
+		apiRow("T1", "2026-05-05", at("2026-05-05", 10, 0), -30864),
+	}
+	s1 := snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 0, held{"VTI", 1_234_567, 250})
+	s := valued(t, covering(inputOf(rows, nil, s1), "api", dayRun{"2026-04-27", "2026-05-10"}), "2026-05-01", "2026-05-08", at("2026-05-09", 12, 0), pr)
+	sameDays(t, "everything sold after the last anchor", s, map[string]string{
+		"2026-05-01..2026-05-03": "exact at S1",
+		"2026-05-04..2026-05-08": "rebuilt forward S1 one_sided dust",
+	})
+	for d, cents := range map[nytime.Date]int64{"2026-05-04": 30864, "2026-05-05": 0, "2026-05-08": 0} {
+		if day := dayOf(t, s, d); day.Cents == nil || *day.Cents != cents || len(day.Holdings) != 0 {
+			t.Errorf("everything sold after the last anchor: %s is %+v, want %d cents and no holding", d, day, cents)
+		}
+	}
+	want := Reason{
+		Code: "dust", IDs: []string{"VTI"},
+		Text: "a holding of -0.000033 VTI, within 50 millionths of 0 for each of the 1 History rows of it on the path from S1, is taken as 0",
+	}
+	if r := reasonOf(t, s, "2026-05-05", "dust"); !sameReason(r, want) {
+		t.Errorf("everything sold after the last anchor: 2026-05-05's dust is %+v, want %+v", r, want)
+	}
+}

@@ -28,16 +28,17 @@ func valuationInput(t *testing.T, s *Store, q ValuationQuery) *ValuationInput {
 
 // The conditions, on the entries view as e, of the rows that a
 // ValuationInput holds, as its doc says them: the counted rows; the
-// uncounted rows that move cash or shares, but for a file row linked to an
-// API row that counts in its place; and the file rows whose inexact flag
-// names their quantity.
+// uncounted rows that move cash or shares, a file row of 0.0000 shares
+// among them, but for a file row linked to an API row that counts in its
+// place; and the file rows whose inexact flag names their quantity.
 const (
 	valOffGrid = `e.source = 'file' AND e.quantity_micros IS NULL AND EXISTS (SELECT 1 FROM flags f
 		WHERE f.account_id = e.account_id AND f.subject_ref = e.ref AND f.code = 'inexact' AND instr(f.detail, 'Quantity ') > 0)`
 	valCounted   = `e.counted = 1`
 	valUncounted = `e.counted = 0 AND (e.counted_why <> 'linked' OR instr(',' || e.flags || ',', ',linked_api_uncounted,') > 0)
 		AND (e.amount_cents IS NOT 0 OR (` + valOffGrid + `) OR EXISTS (SELECT 1 FROM legs l
-			WHERE l.account_id = e.account_id AND l.ref = e.ref AND l.asset_type IS NOT 'CURRENCY' AND l.quantity_micros IS NOT 0))`
+			WHERE l.account_id = e.account_id AND l.ref = e.ref AND l.asset_type IS NOT 'CURRENCY'
+			  AND (l.quantity_micros IS NOT 0 OR l.source = 'file')))`
 )
 
 // joinedRows returns each row of query on s, its columns as storeRows
@@ -158,7 +159,7 @@ func valSQL(t *testing.T, s *Store, symbols []string) map[string][]string {
 			FROM entries e WHERE `+cond+` ORDER BY e.day, e.time, e.account_id, e.ref`)
 		out[part+" moves"] = joinedRows(t, s, `SELECT l.account_id, l.ref, l.quantity_micros, l.price, coalesce(l.position_effect, '')
 			FROM legs l JOIN entries e ON e.account_id = l.account_id AND e.ref = l.ref
-			WHERE `+cond+` AND l.asset_type IS NOT 'CURRENCY' AND l.quantity_micros IS NOT 0
+			WHERE `+cond+` AND l.asset_type IS NOT 'CURRENCY' AND (l.quantity_micros IS NOT 0 OR l.source = 'file')
 			UNION ALL
 			SELECT e.account_id, e.ref, NULL, e.price, '' FROM entries e WHERE `+cond+` AND `+valOffGrid)
 		slices.Sort(out[part+" moves"])
@@ -217,24 +218,26 @@ func sameInstruments(t *testing.T, what string, part, whole *ValuationInput) {
 // A ValuationInput holds what the store's tables and views hold, of one
 // read. On a copy of readerStore with ...398's History of July 2026, whose
 // buy no API row is and waits for you, and of September, whose buy's
-// quantity is off the grid and whose Cash In Lieu of NEWCO moves no
-// shares, and with reads of XYZ's and AAPL's prices (XYZ's twice alike,
-// then split 2-for-1 before its fourth day with its fifth left out, then
-// refused, then one answered between the first two with two closes
-// revised): its counted rows, and its uncounted rows that move cash or
-// shares, are the entries view's, with their legs of a security, never
-// cash, and the buy off the grid moving VTI of a quantity nil (R9); the
-// Cash In Lieu names NEWCO, its own security, which no move names; its
-// snapshots, their positions with the previous session's quantities and
-// their current and initial balances, and its coverage are the views' and
-// tables'; each ticker's reads, candles and revisions are the price_reads
-// view's, the prices view's and price_bar's, and its adjustments are what
-// CompareCloses gives of what each answered read served and the next by
-// when Schwab answered, the split that RecordPriceHistory found among
-// them; a ticker read of none is empty; and every key that a row, a leg or
-// a position names is that of one instrument, as AAPL's trades'
-// i:1973757747 and its position's c:037833100, two securities here, are
-// AAPL's. The input of ...135 and ...398 is the whole input's rows,
+// quantity is off the grid, whose Cash In Lieu of NEWCO moves no shares,
+// and whose reinvestment of VTI is written 0.0000, and with reads of XYZ's
+// and AAPL's prices (XYZ's twice alike, then split 2-for-1 before its
+// fourth day with its fifth left out, then refused, then one answered
+// between the first two with two closes revised): its counted rows, and
+// its uncounted rows that move cash or shares, are the entries view's,
+// with their legs of a security, never cash, the buy off the grid moving
+// VTI of a quantity nil (R9) and the reinvestment VTI of a quantity 0,
+// which History's four places may have written for less than 50
+// millionths; the Cash In Lieu names NEWCO, its own security, which no
+// move names; its snapshots, their positions with the previous session's
+// quantities and their current and initial balances, and its coverage are
+// the views' and tables'; each ticker's reads, candles and revisions are
+// the price_reads view's, the prices view's and price_bar's, and its
+// adjustments are what CompareCloses gives of what each answered read
+// served and the next by when Schwab answered, the split that
+// RecordPriceHistory found among them; a ticker read of none is empty;
+// and every key that a row, a leg or a position names is that of one
+// instrument, as AAPL's trades' i:1973757747 and its position's
+// c:037833100, two securities here, are AAPL's. The input of ...135 and ...398 is the whole input's rows,
 // snapshots and coverage of those two accounts, and holds the instruments
 // that they name, and their prices, as the whole input holds them. A
 // Reader reads what the Store reads, and the input's flows are what
@@ -247,7 +250,8 @@ func TestValuationInput(t *testing.T) {
 			csvRow{"07/20/2026", "Buy", "SPYG", "SPDR PORTFOLIO S&P 500 GROWTH ETF", "2", "$80.00", "", "-$160.00"}),
 		exportName("20261001-090000", "json"), historyJSON("09/01/2026", "09/30/2026", nil,
 			csvRow{"09/15/2026", "Buy", "VTI", "VANGUARD TOTAL STOCK MARKET ETF", "1.2345678", "$300.00", "", "-$370.37"},
-			csvRow{"09/16/2026", "Cash In Lieu", "NEWCO", "NEWCO INC", "", "", "", "$3.12"}))
+			csvRow{"09/16/2026", "Cash In Lieu", "NEWCO", "NEWCO INC", "", "", "", "$3.12"},
+			csvRow{"09/17/2026", "Reinvest Shares", "VTI", "VANGUARD TOTAL STOCK MARKET ETF", "0.0000", "$300.00", "", "-$0.01"}))
 	ny := nytime.NewYork()
 	at := func(day, hour int) time.Time { return time.Date(2026, time.November, day, hour, 0, 0, 0, ny) }
 	days := []nytime.Date{"2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"}
@@ -342,6 +346,15 @@ func TestValuationInput(t *testing.T) {
 	}
 	if len(offGrid) != 1 || offGrid[0].Instrument != "VTI" || offGrid[0].Micros != nil {
 		t.Errorf("the buy of VTI off the grid moves %+v, want VTI of a quantity nil", offGrid)
+	}
+	var written0 []ValMove
+	for _, x := range in.Rows {
+		if x.Kind == "Reinvest Shares" && x.Day == "2026-09-17" {
+			written0 = x.Moves
+		}
+	}
+	if len(written0) != 1 || written0[0].Instrument != "VTI" || written0[0].Micros == nil || *written0[0].Micros != 0 {
+		t.Errorf("the reinvestment of VTI written 0.0000 moves %+v, want VTI of a quantity 0", written0)
 	}
 	var inLieu []ValRow
 	for _, x := range in.Rows {

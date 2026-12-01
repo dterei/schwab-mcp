@@ -26,8 +26,23 @@
 // command that settles it; it can be crossed when every day of it is
 // covered and no row of unknown amount or quantity was posted inside it.
 //
-// So far the engine admits anchors, places and sums the rows, and checks
-// the stretches; the paths, the prices and the marks of each day, and
+// A day's holdings come from an anchor that stands for it, one taken
+// after the close of the day's last session, so that a Friday evening's
+// stands for the weekend; else along the rows from the anchors either
+// side of it, back from the later or forward from the earlier, across
+// days that a carrier covers: the API's coverage, a History export's
+// established complete, or a transactions -json file's, which the store
+// takes for the API's until the sync. A day that no carrier covers breaks
+// a path that would cross it, as does a row of unknown amount, quantity
+// or day that would enter the day's holdings; a crossable stretch that
+// does not agree leaves its days to no path. Each day is then exact,
+// rebuilt or missing by the prices of what it held, an exact day noted
+// unconfirmed when nothing confirms the rows posted between its anchor's
+// fetch and its end.
+//
+// So far the engine admits anchors, places and sums the rows, checks the
+// stretches, finds each day's path and marks the day by the prices it is
+// given; the prices step that finds them, the total and the issues, and
 // Compute, which gives the series, are still to come.
 //
 // Every row that counts moves cash by its amount and each instrument by

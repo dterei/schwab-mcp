@@ -134,6 +134,15 @@ func inputOf(rows, uncounted []history.ValRow, snapshots ...history.ValSnapshot)
 	return in
 }
 
+// covering adds to in's coverage runs of account 1, of the source, as the
+// coverages view gives them, and returns in.
+func covering(in *history.ValuationInput, source string, runs ...dayRun) *history.ValuationInput {
+	for _, r := range runs {
+		in.Coverage = append(in.Coverage, history.ExportCoverage{AccountID: 1, Account: "...001", Source: source, From: r.From, To: r.To})
+	}
+	return in
+}
+
 // accounts returns the engine's accounts of in, by id, failing the test if
 // it cannot read them.
 func accounts(t *testing.T, in *history.ValuationInput) map[int64]*account {

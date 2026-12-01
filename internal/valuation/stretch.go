@@ -1,71 +1,15 @@
 package valuation
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"slices"
-	"time"
-
-	"github.com/dterei/schwab-mcp/internal/nytime"
 )
 
 // historyTolerance is how far, in millionths, a History row's quantity may
 // be from the quantity it moved: History writes four places, so half the
 // last of them.
 const historyTolerance = 50
-
-// covered is the days of an account that a carrier covers (D15): those a
-// rebuild may cross, whose rows the store holds whole. It is runs of days,
-// in order, apart and not adjacent. The carriers that make it from the
-// input's coverage come with the paths; until then whoever asks for the
-// stretches gives it.
-type covered struct {
-	runs []dayRun
-}
-
-// A dayRun is the days from From to To, both included.
-type dayRun struct {
-	From, To nytime.Date
-}
-
-// coveredBy returns the days that runs cover.
-func coveredBy(runs ...dayRun) covered {
-	sorted := slices.SortedFunc(slices.Values(runs), func(a, b dayRun) int { return cmp.Compare(a.From, b.From) })
-	var c covered
-	for _, r := range sorted {
-		if r.To < r.From {
-			continue
-		}
-		if n := len(c.runs); n > 0 {
-			last := &c.runs[n-1]
-			if after, ok := addDays(last.To, 1); r.From <= last.To || ok && r.From == after {
-				last.To = max(last.To, r.To)
-				continue
-			}
-		}
-		c.runs = append(c.runs, r)
-	}
-	return c
-}
-
-// every reports whether c covers every day from from to to.
-func (c covered) every(from, to nytime.Date) bool {
-	i, found := slices.BinarySearchFunc(c.runs, from, func(r dayRun, d nytime.Date) int { return cmp.Compare(r.From, d) })
-	if !found {
-		i--
-	}
-	return i >= 0 && c.runs[i].To >= to
-}
-
-// addDays returns n days after d, and whether d is a date.
-func addDays(d nytime.Date, n int) (nytime.Date, bool) {
-	day, err := time.Parse(time.DateOnly, string(d))
-	if err != nil {
-		return "", false
-	}
-	return nytime.Date(day.AddDate(0, 0, n).Format(time.DateOnly)), true
-}
 
 // A tolerance is how far what the rows do not explain of a stretch may be
 // from 0 for it to agree (D17): cents of cash, and millionths of each
@@ -88,8 +32,8 @@ func (t tolerance) within(h holdings) bool {
 	return true
 }
 
-// widen adds to t 50 millionths of each instrument that r moves, when r is
-// a History row.
+// widen adds to t 50 millionths of each instrument that r moves by a known
+// quantity, 0.0000 among them, when r is a History row.
 func (t *tolerance) widen(r *row) {
 	if r.Source != "file" {
 		return
@@ -97,7 +41,7 @@ func (t *tolerance) widen(r *row) {
 	if t.micros == nil {
 		t.micros = map[string]int64{}
 	}
-	for id := range r.moved.micros {
+	for _, id := range r.exact {
 		t.micros[id] += historyTolerance
 	}
 }
@@ -120,21 +64,13 @@ func toleranceOf(x, y *anchor, posted []*row) tolerance {
 	return tol
 }
 
-// stretches returns the stretches between a's consecutive admitted
-// anchors, in order (D17), the days that cov covers being those a rebuild
-// may cross. Two anchors of one instant hold the same (A5), so no stretch
-// lies between them.
-func (a *account) stretches(cov covered) []Stretch {
+// stretchesOf returns the stretches between a's consecutive admitted
+// anchors, those of its chain, in order (D17). Two anchors of one instant
+// hold the same (A5), so no stretch lies between them.
+func (a *account) stretchesOf() []Stretch {
 	var out []Stretch
-	var prev *anchor
-	for _, b := range a.anchors {
-		if !b.Admitted || prev != nil && !b.FetchedAt.After(prev.FetchedAt) {
-			continue
-		}
-		if prev != nil {
-			out = append(out, a.stretch(prev, b, cov))
-		}
-		prev = b
+	for k := 1; k < len(a.chain); k++ {
+		out = append(out, a.stretch(a.chain[k-1], a.chain[k]))
 	}
 	return out
 }
@@ -146,11 +82,11 @@ func (a *account) stretches(cov covered) []Stretch {
 // y held, less what x held, less what the counted rows posted between
 // their fetches moved. On every day between them a rebuild back from y and
 // one forward from x differ by Δ, so one comparison settles the stretch. It
-// is crossable when every day from x's market date to y's is covered and
-// no counted row of unknown amount or quantity was posted between their
-// fetches; it agrees when Δ is known and within the tolerance. When it
-// does not agree, the rows that may explain Δ are its candidates.
-func (a *account) stretch(x, y *anchor, cov covered) Stretch {
+// is crossable when a carrier covers every day from x's market date to
+// y's and no counted row of unknown amount or quantity was posted between
+// their fetches; it agrees when Δ is known and within the tolerance. When
+// it does not agree, the rows that may explain Δ are its candidates.
+func (a *account) stretch(x, y *anchor) Stretch {
 	delta := y.open.clone()
 	delta.add(x.open, -1)
 	s := Stretch{AccountID: a.ID, From: x.Snapshot, To: y.Snapshot, CashCents: delta.cash}
@@ -165,7 +101,7 @@ func (a *account) stretch(x, y *anchor, cov covered) Stretch {
 	}
 	posted := a.postedIn(x.FetchedAt, y.FetchedAt)
 	tol := toleranceOf(x, y, posted)
-	s.Crossable = len(unknown) == 0 && cov.every(x.MarketDate, y.MarketDate)
+	s.Crossable = len(unknown) == 0 && a.carriers.covered.every(x.MarketDate, y.MarketDate)
 	s.Agrees = len(unknown) == 0 && tol.within(delta)
 	if !s.Agrees {
 		s.Candidates = a.candidates(x, y, posted, unknown, delta, tol)
@@ -299,8 +235,11 @@ func (a *account) candidates(x, y *anchor, posted, unknown []*row, delta holding
 			}
 			return t.within(rest)
 		}
+		// known reports whether c moved what the store read exactly, and
+		// something: cash, shares, or, as a History row, 0.0000 shares,
+		// which may be up to 50 millionths.
 		known := func(c candidate) bool {
-			return !c.r.unknown() && (c.r.moved.cash != 0 || len(c.r.moved.micros) > 0)
+			return !c.r.unknown() && (c.r.moved.cash != 0 || len(c.r.moved.micros) > 0 || c.r.Source == "file" && len(c.r.exact) > 0)
 		}
 		for i := range cs {
 			if !known(cs[i]) {

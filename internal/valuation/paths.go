@@ -1,0 +1,418 @@
+package valuation
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/dterei/schwab-mcp/internal/nyse"
+	"github.com/dterei/schwab-mcp/internal/nytime"
+)
+
+// How a day's holdings come from an anchor (Day.Path).
+const (
+	pathAt      = "at"
+	pathBack    = "back"
+	pathForward = "forward"
+)
+
+// A calendarDay is a day of the series and its last session: the session
+// on or before it, whose closes price it (D20); "" for a day before the
+// calendar's first session.
+type calendarDay struct {
+	day, session nytime.Date
+}
+
+// calendar returns every calendar day from from to to, weekends and
+// holidays among them, each with its last session.
+func calendar(from, to nytime.Date) ([]calendarDay, error) {
+	var sessions []nyse.Session
+	if to >= nyse.First {
+		// No run of days without a session since 2000 is longer than six.
+		var err error
+		if sessions, err = nyse.Between(max(nyse.First, mustAddDays(from, -15)), to); err != nil {
+			return nil, err
+		}
+	}
+	var out []calendarDay
+	var last nytime.Date
+	next := 0
+	for d := from; d <= to; d = mustAddDays(d, 1) {
+		for ; next < len(sessions) && sessions[next].Date <= d; next++ {
+			last = sessions[next].Date
+		}
+		out = append(out, calendarDay{d, last})
+	}
+	return out, nil
+}
+
+// lastEnded returns the last day that has ended at now (D20): today once
+// its session has closed, or when it has none, else yesterday.
+func lastEnded(now time.Time) nytime.Date {
+	today := nytime.DateOf(now)
+	if s, ok, err := nyse.On(today); err == nil && ok && now.Before(s.Close) {
+		return mustAddDays(today, -1)
+	}
+	return today
+}
+
+// firstReached returns the first day of accounts that a path reaches: of
+// each admitted anchor, the day before the run of coverage that holds its
+// market date, or that market date when none does; to when no account has
+// an admitted anchor; never before the calendar's first day, nor after
+// to.
+func firstReached(accounts []*account, to nytime.Date) nytime.Date {
+	first := to
+	for _, a := range accounts {
+		for _, x := range a.chain {
+			d := x.MarketDate
+			if r, ok := a.carriers.covered.run(d); ok {
+				d = mustAddDays(r.From, -1)
+			}
+			first = min(first, d)
+		}
+	}
+	return min(max(first, nyse.First), to)
+}
+
+// A place is where an account's holdings at the end of a day come from
+// (D18): what the paths give marking, which prices them.
+type place struct {
+	calendarDay
+	// from is the anchor whose holdings the day takes, nil when none does,
+	// and path how: at, an anchor that stands for the day, or back or
+	// forward along the rows from one.
+	from *anchor
+	path string
+	// held are the holdings at the end of the day, when from is set:
+	// from's opening holdings and what the counted rows of every day to
+	// the end of the day moved, a holding within History's places of 0
+	// taken as 0.
+	held holdings
+	// reasons say why no anchor gives the day, when from is nil; notes say
+	// what its holdings rest on when one does.
+	reasons, notes []Reason
+	// covered says that a carrier covers the day, so that its flows are
+	// known.
+	covered bool
+}
+
+// place returns where a's holdings at the end of the day c come from
+// (D16-D18, D30):
+//
+//   - before the calendar's first session, nowhere (before_calendar);
+//   - with no admitted anchor, nowhere (no_anchor);
+//   - on a day of a crossable stretch that does not agree, from its first
+//     anchor's market date to the day before its second's, nowhere
+//     (disagrees): the row that Δ measures may be on any of them, or have
+//     been posted after the first anchor's fetch and booked on or before
+//     its market date, so that the first anchor's days are in doubt too,
+//     while the second's keep their mark (D17);
+//   - else from the anchor that stands for the day (at): the first, by
+//     fetch, of those fetched outside a session whose market date is the
+//     day's last session, so that a Friday evening's, or one taken at
+//     00:05 on Saturday, stands for Friday, Saturday and Sunday; of them,
+//     the first that starts no crossable stretch that does not agree and
+//     whose holdings at the end of the day no row of unknown amount,
+//     quantity or day enters;
+//   - else along the rows, H(D) = O + L(D), from A, the latest anchor
+//     whose market date is on or before the day, forward, or from B, the
+//     next, back: from A when both paths reach it, whose stretch then
+//     agrees; from the one that reaches it when one does (one_sided);
+//   - else nowhere, with what breaks each path: the days no carrier
+//     covers, the first of them going forward and the last going back
+//     (not_whole, or before_history going back past the first day that a
+//     carrier covers), and each row of unknown amount, quantity or day
+//     that enters the day's holdings by the path (unknown_row).
+//
+// A path forward from A crosses every day from its market date to the
+// day, that day's rows among them; a path back from B every day after the
+// day to B's market date. The day before the first day that a carrier
+// covers, reached back with nothing held and no cash, is noted
+// empty_before_history: it is the account's start, as far as the store
+// knows (D30).
+func (a *account) place(c calendarDay) place {
+	p := place{calendarDay: c, covered: a.carriers.covered.has(c.day)}
+	switch {
+	case c.session == "":
+		p.reasons = []Reason{{
+			Code: "before_calendar",
+			Text: fmt.Sprintf("%s is before the NYSE calendar's first session, on 2000-01-03, so no session's closes price it", c.day),
+		}}
+		return p
+	case len(a.chain) == 0:
+		p.reasons = []Reason{a.noAnchor()}
+		return p
+	}
+	// k is the index in the chain of A, -1 for none: the first anchor
+	// whose market date is after the day is B.
+	k, _ := slices.BinarySearchFunc(a.chain, c.day, func(x *anchor, d nytime.Date) int {
+		if x.MarketDate > d {
+			return 1
+		}
+		return -1
+	})
+	k--
+	if k >= 0 && k < len(a.stretches) {
+		if s := a.stretches[k]; s.Crossable && !s.Agrees {
+			p.reasons = []Reason{disagreeing(s)}
+			return p
+		}
+	}
+	if e := a.standing(c); e >= 0 {
+		x := a.chain[e]
+		p.from, p.path = x, pathAt
+		var dust []Reason
+		p.held, dust = a.heldAt(x, c.day)
+		if !a.confirmed(e, c.day) {
+			p.notes = append(p.notes, Reason{
+				Code: "unconfirmed", Refs: []string{x.Snapshot},
+				Text: fmt.Sprintf("%s was fetched before the end of %s, and nothing confirms the rows posted from then to the end of the day: "+
+					"no carrier covers every day from %s to it, and no snapshot fetched after it is reached through stretches that agree",
+					x.Snapshot, c.day, x.MarketDate),
+			})
+		}
+		p.notes = append(p.notes, dust...)
+		return p
+	}
+	var x, y *anchor
+	var forward, back []Reason
+	if k >= 0 {
+		x = a.chain[k]
+		forward = a.forward(x, c.day)
+	}
+	if k+1 < len(a.chain) {
+		y = a.chain[k+1]
+		back = a.back(y, c.day)
+	}
+	reachX, reachY := x != nil && len(forward) == 0, y != nil && len(back) == 0
+	var dust []Reason
+	switch {
+	case reachX:
+		p.from, p.path = x, pathForward
+		p.held, dust = a.heldAt(x, c.day)
+		if !reachY {
+			p.notes = append(p.notes, oneSided(x, "forward"))
+		}
+		p.notes = append(p.notes, a.carriers.established(x.MarketDate, c.day)...)
+	case reachY:
+		p.from, p.path = y, pathBack
+		p.held, dust = a.heldAt(y, c.day)
+		p.notes = append(p.notes, oneSided(y, "back"))
+		if !p.covered && a.carriers.covered.gap(c.day).From == "" && p.held.equal(holdings{}) {
+			p.notes = append(p.notes, Reason{
+				Code: "empty_before_history",
+				Text: fmt.Sprintf("the account held nothing at the end of %s, the day before its history, as the store holds it, starts", c.day),
+			})
+		}
+		p.notes = append(p.notes, a.carriers.established(mustAddDays(c.day, 1), y.MarketDate)...)
+	default:
+		for _, r := range slices.Concat(forward, back) {
+			if !slices.ContainsFunc(p.reasons, func(o Reason) bool { return sameReason(o, r) }) {
+				p.reasons = append(p.reasons, r)
+			}
+		}
+		return p
+	}
+	p.notes = append(p.notes, dust...)
+	return p
+}
+
+// standing returns the index in a's chain of the anchor that stands for
+// the day c, -1 for none (D18, D19): the first, by fetch, of the anchors
+// fetched outside a session whose market date is the day's last session,
+// that starts no crossable stretch that does not agree, whose window is in
+// doubt (D17), and whose holdings at the end of the day no row of unknown
+// amount, quantity or day enters.
+func (a *account) standing(c calendarDay) int {
+	i, _ := slices.BinarySearchFunc(a.chain, c.session, func(x *anchor, s nytime.Date) int { return cmp.Compare(x.MarketDate, s) })
+	for ; i < len(a.chain) && a.chain[i].MarketDate == c.session; i++ {
+		x := a.chain[i]
+		failing := i < len(a.stretches) && a.stretches[i].Crossable && !a.stretches[i].Agrees
+		if !x.InSession && !failing && len(a.unknownIn(x, c.day)) == 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// confirmed reports whether the window of the day d of the anchor at index
+// e of a's chain, which stands for it, is confirmed (D19): the rows posted
+// between the anchor's fetch and the end of the day, which its holdings
+// are taken with. It is when (a) the anchor was fetched at or after the
+// end of the day, so that the window holds no time; (b) a carrier covers
+// every day from its market date to the day, so that the store holds
+// their rows whole; or (c) every stretch from it to the first admitted
+// anchor fetched at or after the end of the day agrees, crossable or not,
+// so that what the rows do not explain is within the tolerance.
+func (a *account) confirmed(e int, d nytime.Date) bool {
+	x := a.chain[e]
+	end, err := clock(d, 24)
+	if err != nil {
+		return false
+	}
+	if !x.FetchedAt.Before(end) || a.carriers.covered.every(x.MarketDate, d) {
+		return true
+	}
+	for k := e; k < len(a.stretches); k++ {
+		if !a.stretches[k].Agrees {
+			return false
+		}
+		if !a.chain[k+1].FetchedAt.Before(end) {
+			return true
+		}
+	}
+	return false
+}
+
+// forward returns what breaks the path forward from x, an anchor whose
+// market date is on or before d, to d: the first day from x's market date
+// to d that no carrier covers, and each row of unknown amount, quantity or
+// day that enters what the account held at the end of d by x's path. None
+// when the path reaches d.
+func (a *account) forward(x *anchor, d nytime.Date) []Reason {
+	var out []Reason
+	if g, ok := a.carriers.covered.firstOut(x.MarketDate, d); ok {
+		out = append(out, a.carriers.gapAt(g, false))
+	}
+	return append(out, a.unknownIn(x, d)...)
+}
+
+// back returns what breaks the path back from y, an anchor whose market
+// date is after d, to d: the last day after d to y's market date that no
+// carrier covers, and each row of unknown amount, quantity or day that
+// enters what the account held at the end of d by y's path. None when the
+// path reaches d.
+func (a *account) back(y *anchor, d nytime.Date) []Reason {
+	var out []Reason
+	if g, ok := a.carriers.covered.lastOut(mustAddDays(d, 1), y.MarketDate); ok {
+		out = append(out, a.carriers.gapAt(g, true))
+	}
+	return append(out, a.unknownIn(y, d)...)
+}
+
+// unknownIn returns, as the reason unknown_row, each of a's counted rows of
+// unknown amount, quantity or day that enters what a held at the end of d
+// by x's path.
+func (a *account) unknownIn(x *anchor, d nytime.Date) []Reason {
+	var out []Reason
+	for _, r := range a.unknown {
+		if r.enters(x, d) {
+			out = append(out, r.unknownRow())
+		}
+	}
+	return out
+}
+
+// unknownRow returns r, a row of unknown amount, quantity or day, as the
+// reason unknown_row.
+func (r *row) unknownRow() Reason {
+	var what []string
+	if r.cashUnknown {
+		what = append(what, "amount")
+	}
+	if len(r.idsUnknown) > 0 {
+		what = append(what, "quantity of "+strings.Join(r.idsUnknown, " and "))
+	}
+	if r.undated {
+		what = append(what, "day")
+	}
+	return Reason{
+		Code: "unknown_row", IDs: r.idsUnknown, Refs: []string{r.Ref},
+		Text: fmt.Sprintf("the store could not read %s's %s", r.Ref, strings.Join(what, " or ")),
+	}
+}
+
+// heldAt returns what a held at the end of d by x's path, its opening
+// holdings and the sums to d, and the notes on it: a holding within 50
+// millionths of 0 for each History row of it that enters the path is taken
+// as 0, noted dust, since History writes four places of each.
+func (a *account) heldAt(x *anchor, d nytime.Date) (holdings, []Reason) {
+	h := x.open.clone()
+	h.add(a.sums.at(d), 1)
+	var notes []Reason
+	for _, id := range slices.Sorted(maps.Keys(h.micros)) {
+		m := h.micros[id]
+		if abs(m) > historyTolerance*int64(len(a.history[id])) {
+			continue
+		}
+		n := a.historyRows(x, d, id)
+		if abs(m) > historyTolerance*int64(n) {
+			continue
+		}
+		delete(h.micros, id)
+		notes = append(notes, Reason{
+			Code: "dust", IDs: []string{id},
+			Text: fmt.Sprintf("a holding of %s %s, within 50 millionths of 0 for each of the %d History rows of it on the path from %s, is taken as 0",
+				formatMicros(m), id, n, x.Snapshot),
+		})
+	}
+	return h, notes
+}
+
+// historyRows counts a's History rows of the instrument id that enter what
+// a held at the end of d by x's path.
+func (a *account) historyRows(x *anchor, d nytime.Date, id string) int {
+	n := 0
+	for _, r := range a.history[id] {
+		if r.enters(x, d) {
+			n++
+		}
+	}
+	return n
+}
+
+// noAnchor returns the reason no_anchor of a, which has no admitted
+// anchor: its snapshots, each with why it was refused.
+func (a *account) noAnchor() Reason {
+	r := Reason{Code: "no_anchor", Text: "the store holds no snapshot of the account"}
+	if len(a.anchors) == 0 {
+		return r
+	}
+	var parts []string
+	for _, x := range a.anchors {
+		var why []string
+		for _, f := range x.Refused {
+			if !slices.Contains(why, f.Code) {
+				why = append(why, f.Code)
+			}
+		}
+		r.Refs = append(r.Refs, x.Snapshot)
+		parts = append(parts, x.Snapshot+" ("+strings.Join(why, ", ")+")")
+	}
+	r.Text = "none of the account's snapshots anchors it: " + strings.Join(parts, ", ")
+	return r
+}
+
+// disagreeing returns the reason disagrees of a day of s, a crossable
+// stretch that does not agree: its anchors, and what the rows do not
+// explain.
+func disagreeing(s Stretch) Reason {
+	ids := slices.Sorted(maps.Keys(s.Micros))
+	var parts []string
+	if s.CashCents != 0 {
+		parts = append(parts, formatCents(s.CashCents)+" of cash")
+	}
+	for _, id := range ids {
+		parts = append(parts, formatMicros(s.Micros[id])+" "+id)
+	}
+	return Reason{
+		Code: "disagrees", IDs: ids, Refs: []string{s.From, s.To},
+		Text: fmt.Sprintf("%s to %s does not agree: the rows posted between them leave %s unexplained, which its candidates may explain",
+			s.From, s.To, strings.Join(parts, " and ")),
+	}
+}
+
+// oneSided returns the note one_sided of a day that only the path from x,
+// going way, reaches.
+func oneSided(x *anchor, way string) Reason {
+	return Reason{Code: "one_sided", Refs: []string{x.Snapshot}, Text: fmt.Sprintf("only the path %s from %s reaches the day", way, x.Snapshot)}
+}
+
+// sameReason reports whether a and b say the same.
+func sameReason(a, b Reason) bool {
+	return a.Code == b.Code && a.Text == b.Text && slices.Equal(a.IDs, b.IDs) && slices.Equal(a.Refs, b.Refs)
+}

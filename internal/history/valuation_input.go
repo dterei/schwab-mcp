@@ -53,12 +53,13 @@ type ValuationInput struct {
 	// the ledger's order: by day, time, account and ref.
 	Rows []ValRow
 	// Uncounted are the set's rows of the entries view that do not count
-	// and that move cash or shares, in the same order: those that a
-	// complete read left out
-	// (gone), that Schwab says are INVALID (invalid), that wait for you
-	// (uncertain, held_out), that are linked to an API row that does not
-	// count (linked, flagged linked_api_uncounted), and those that you said
-	// do not count (user). Each one's CountedWhy says which.
+	// and that move cash or shares, a file transaction of 0.0000 shares
+	// among them, which may be up to 50 millionths, in the same order:
+	// those that a complete read left out (gone), that Schwab says are
+	// INVALID (invalid), that wait for you (uncertain, held_out), that are
+	// linked to an API row that does not count (linked, flagged
+	// linked_api_uncounted), and those that you said do not count (user).
+	// Each one's CountedWhy says which.
 	Uncounted []ValRow
 	// Snapshots are the set's attributed snapshots, the snapshots view's, by
 	// account and then by when they were fetched.
@@ -169,8 +170,10 @@ type ValRow struct {
 	AmountCents *int64
 	// Moves are what it moved of each security: each of its legs that is
 	// not cash, whose quantity is not 0, in order, without the legs' cash;
-	// and, for a file transaction whose inexact flag names its quantity,
-	// which has no such leg, its security, of a quantity nil.
+	// a file transaction's leg of a security whatever its quantity, since
+	// History writes four places, so that its 0.0000 may be a quantity under
+	// 50 millionths; and, for a file transaction whose inexact flag names
+	// its quantity, which has no such leg, its security, of a quantity nil.
 	Moves []ValMove
 	// PairKind, PairRef and PairAccountID name the row it is paired with,
 	// as a journal, a sweep or a reversal; "" and 0 for none.
@@ -494,14 +497,16 @@ func valRow(x *LedgerRow, moves []ValMove, ids *valIDs) ValRow {
 }
 
 // valMoves returns what x moved of each security: each of legs, x's, that
-// is not cash and whose quantity is not 0, never their cash; and, when
-// offGrid says that x is a file transaction whose quantity is off the
-// grid, which has no such leg, x's security, of a quantity nil. ids names
-// each security.
+// is not cash and whose quantity is not 0, or, of a file transaction, of
+// any quantity, never their cash; and, when offGrid says that x is a file
+// transaction whose quantity is off the grid, which has no such leg, x's
+// security, of a quantity nil. A History file writes four places, so its
+// 0.0000 may be a quantity under 50 millionths, which the valuation allows
+// for. ids names each security.
 func valMoves(x *LedgerRow, legs []LegRow, offGrid bool, ids *valIDs) []ValMove {
 	var moves []ValMove
 	for _, l := range legs {
-		if l.AssetType == "CURRENCY" || l.QuantityMicros != nil && *l.QuantityMicros == 0 {
+		if l.AssetType == "CURRENCY" || l.QuantityMicros != nil && *l.QuantityMicros == 0 && x.Source != "file" {
 			continue
 		}
 		moves = append(moves, ValMove{

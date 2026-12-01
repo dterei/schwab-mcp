@@ -3,7 +3,7 @@ package valuation
 import (
 	"fmt"
 	"math/big"
-	"strconv"
+	"strings"
 )
 
 // Money is integer cents, and a quantity integer millionths (D35): a value
@@ -11,17 +11,18 @@ import (
 // taken exactly in big.Rat and rounded half away from zero to the cent
 // once per holding, as the store's exports round a share transfer's value.
 
-// hundred is the cents of a dollar, and million the millionths of a unit.
-var (
-	hundred = big.NewRat(100, 1)
-	million = big.NewRat(1_000_000, 1)
-)
+// million is the millionths of a unit.
+var million = big.NewRat(1_000_000, 1)
 
 // roundCents returns r, an amount in dollars, in cents, rounded half away
 // from zero, and whether that fits in an int64.
 func roundCents(r *big.Rat) (int64, bool) {
-	n, err := strconv.ParseInt(new(big.Rat).Mul(r, hundred).FloatString(0), 10, 64)
-	return n, err == nil
+	n := new(big.Int).Mul(r.Num(), big.NewInt(100))
+	q, m := new(big.Int).QuoRem(n, r.Denom(), new(big.Int))
+	if m.Abs(m).Lsh(m, 1).Cmp(r.Denom()) >= 0 {
+		q.Add(q, big.NewInt(int64(n.Sign())))
+	}
+	return q.Int64(), q.IsInt64()
 }
 
 // dollarCents returns v, dollars as Schwab sent them, in cents, rounded
@@ -55,4 +56,14 @@ func formatCents(c int64) string {
 		sign, c = "-", -c
 	}
 	return fmt.Sprintf("%s%d.%02d", sign, c/100, c%100)
+}
+
+// formatMicros writes a quantity in millionths as units, with the places
+// it needs.
+func formatMicros(m int64) string {
+	sign := ""
+	if m < 0 {
+		sign, m = "-", -m
+	}
+	return sign + strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%d.%06d", m/1_000_000, m%1_000_000), "0"), ".")
 }
