@@ -126,12 +126,19 @@ func reasonOf(t *testing.T, s *Series, d nytime.Date, code string) Reason {
 //
 // A snapshot taken in session anchors holdings and stands for no day (D14):
 // its session's days are rebuilt forward from it. One taken on a session's
-// day before the session opens, as on Monday at 09:00, stands for the
-// session before, and holds the rows posted that morning, such as a
-// dividend booked on Monday and posted at 07:15: its days, and the paths
+// day from 04:00, before the session opens, as on Monday at 09:00, stands
+// for the session before, and holds the rows posted that morning, such as
+// a dividend booked on Monday and posted at 07:15: its days, and the paths
 // from it, rest on Monday's rows as well, which undo the dividend, so they
-// need Monday covered, and the paths are noted history_not_established
-// when api_file alone covers it. A day that no anchor stands for and no
+// need Monday covered, and its days and the paths are noted
+// history_not_established when api_file alone covers it. One taken at
+// 00:05, before 04:00, may hold no row of its day but a fill of the
+// overnight session, which probe Q2's default takes as the store holds
+// it: it stands for the session before without its day covered, so that,
+// of snapshots taken at 00:05 every night, as a schedule in Pacific time
+// takes them, the newest weekday is exact once the days to it are covered,
+// and one taken at 00:05 on Monday stands for Friday to Sunday while
+// Monday is not covered. A day that no anchor stands for and no
 // path reaches names what keeps each anchor that might stand for it from
 // it, beside what breaks the paths: Sunday, after a Sunday row of unknown
 // amount that Friday's anchor does not hold, and Monday not covered, names
@@ -245,7 +252,7 @@ func TestPaths(t *testing.T) {
 	in = covering(covering(inputOf([]history.ValRow{dividend}, nil, morning), "api", dayRun{"2026-04-27", "2026-05-03"}), "api_file", dayRun{"2026-05-04", "2026-05-10"})
 	sameDays(t, "a snapshot on Monday before the open, api_file alone covering Monday", valued(t, in, "2026-04-29", "2026-05-04", now, vti), map[string]string{
 		"2026-04-29..2026-04-30": "rebuilt back S1 one_sided history_not_established",
-		"2026-05-01..2026-05-03": "exact at S1",
+		"2026-05-01..2026-05-03": "exact at S1 history_not_established",
 		"2026-05-04":             "rebuilt forward S1 one_sided history_not_established",
 	})
 	in = covering(inputOf(nil, nil, morning), "api", dayRun{"2026-04-27", "2026-05-03"})
@@ -254,6 +261,28 @@ func TestPaths(t *testing.T) {
 	if r := reasonOf(t, s, "2026-05-01", "not_whole"); r.Text != "no carrier covers the days from 2026-05-04 on, so no path crosses it" {
 		t.Errorf("a snapshot on Monday before the open, Monday not covered: 2026-05-01 is not_whole for %q", r.Text)
 	}
+	in = covering(inputOf(nil, nil, snapshotOf(t, "S1", 1, at("2026-05-04", 0, 5), 100000)), "api", dayRun{"2026-04-27", "2026-05-03"})
+	sameDays(t, "a snapshot at 00:05 on Monday, Monday not covered", valued(t, in, "2026-04-29", "2026-05-04", now, flat(nil)), map[string]string{
+		"2026-04-29..2026-04-30": "rebuilt back S1 one_sided",
+		"2026-05-01..2026-05-03": "exact at S1",
+		"2026-05-04":             "missing not_whole",
+	})
+	var nightly []history.ValSnapshot
+	for i, d := range []nytime.Date{"2026-05-02", "2026-05-03", "2026-05-04", "2026-05-05", "2026-05-06"} {
+		nightly = append(nightly, snapshotOf(t, fmt.Sprintf("S%d", i+1), 1, at(d, 0, 5), 100000))
+	}
+	// A read sent after Tuesday ended covers the days to Tuesday.
+	in = covering(inputOf(nil, nil, nightly...), "api", dayRun{"2026-04-27", "2026-05-05"})
+	s = valued(t, in, "2026-05-01", "2026-05-05", at("2026-05-06", 0, 10), flat(nil))
+	sameDays(t, "snapshots at 00:05 every night", s, map[string]string{
+		"2026-05-01..2026-05-03": "exact at S1",
+		"2026-05-04":             "exact at S4",
+		"2026-05-05":             "exact at S5",
+	})
+	if i := slices.IndexFunc(s.Stretches, func(x Stretch) bool { return !x.Crossable || !x.Agrees }); i >= 0 {
+		t.Errorf("snapshots at 00:05 every night: %+v, want every stretch crossable and agreeing", s.Stretches[i])
+	}
+
 	sunday := unknown(apiRow("T6", "2026-05-03", at("2026-05-03", 12, 0), 0))
 	in = covering(inputOf([]history.ValRow{sunday}, nil, s1, snapshotOf(t, "S2", 1, at("2026-05-04", 9, 0), 100000)), "api", dayRun{"2026-04-27", "2026-05-03"})
 	s = valued(t, in, "2026-05-01", "2026-05-03", now, flat(nil))
@@ -274,19 +303,27 @@ func TestPaths(t *testing.T) {
 // crossed, and voids nothing: its days are rebuilt one way or the other,
 // 05-05 itself from S2, whose path back crosses the days after it.
 //
-// Two anchors of one market date whose stretch does not agree leave that
-// date's days to the second: S1 on Friday at 16:05, and S2 at 00:05 on
-// Saturday, which holds 5.00 more, stand for no day and for Friday to
-// Sunday. Of three, the days go to the anchor after the last such stretch
-// between them: S3 at 00:05 on Saturday, which holds the interest of 1.23
-// posted at 21:00 on Friday that the store lacks, after S1 at 16:05 and S2
-// at 20:30, which agree.
+// Of two anchors of one market date, the first's days are the second's,
+// and missing too (D19): S1 on Friday at 16:05, and S2 at 00:05 on
+// Saturday, which holds 5.00 more, leave Friday to Sunday missing, and S3,
+// on Monday, keeps its day. Of three, S1 at 16:05 and S2 at 20:30 on
+// Friday, which agree, and S3 at 00:05 on Saturday, which holds what the
+// store lacks, Friday to Sunday are missing for S2 to S3, as they must
+// be, since the rows cannot tell two cases apart: S3 holding interest of
+// 1.23 posted at 21:00 and booked on Friday is right for those days, and
+// S1 and S2 are not; S3 holding a sale of 1 VTI at 260.00 made that
+// evening and booked on Monday (probe Q2) is wrong for them, and S1 and
+// S2 are right. Of two taken at 00:05 on Tuesday and on Wednesday, the
+// second holding interest of 1.23 posted at 21:00 and booked on Tuesday
+// that the store lacks, Monday, the first's day, is missing, and Tuesday,
+// the second's, is exact with the interest: the second holds no row of
+// Wednesday, the day it was taken.
 //
-// A second anchor taken on a session's day before it opens may hold rows
-// booked on that day, such as a dividend of 123.45 posted on Monday at
-// 07:15 that the store lacks: the stretch to it can be crossed only when
-// Monday is covered as well, and then its days before Monday are missing
-// too, since such a row would be what the rows do not explain. Not
+// A second anchor taken on a session's day from 04:00, before it opens,
+// may hold rows booked on that day, such as a dividend of 123.45 posted on
+// Monday at 07:15 that the store lacks: the stretch to it can be crossed
+// only when Monday is covered as well, and then its days before Monday are
+// missing too, since such a row would be what the rows do not explain. Not
 // covered, S1 stands for Friday to Sunday.
 func TestFailingStretch(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -355,20 +392,41 @@ func TestFailingStretch(t *testing.T) {
 		snapshotOf(t, "S3", 1, at("2026-05-04", 20, 30), 100500),
 	), "api", week)
 	s = valued(t, in, "2026-05-01", "2026-05-04", now, vti)
-	sameDays(t, "two anchors of one market date", s, map[string]string{"2026-05-01..2026-05-03": "exact at S2", "2026-05-04": "exact at S3"})
-	if c := cents(s, "2026-05-02"); c != 100500 || s.Stretches[0].Agrees || !s.Stretches[0].Crossable {
-		t.Errorf("two anchors of one market date: 2026-05-02 is worth %d cents, and the stretches are %+v; want 100500, S1 to S2 crossable and not agreeing",
-			c, s.Stretches)
+	sameDays(t, "two anchors of one market date", s, map[string]string{"2026-05-01..2026-05-03": "missing disagrees", "2026-05-04": "exact at S3"})
+	if r := reasonOf(t, s, "2026-05-02", "disagrees"); !slices.Equal(r.Refs, []string{"S1", "S2"}) || s.Stretches[0].Agrees || !s.Stretches[0].Crossable {
+		t.Errorf("two anchors of one market date: 2026-05-02 is %+v, and the stretches are %+v; want disagrees of S1 to S2, crossable and not agreeing",
+			r, s.Stretches)
+	}
+	if c := cents(s, "2026-05-04"); c != 100500 {
+		t.Errorf("two anchors of one market date: 2026-05-04 is worth %d cents, want 100500", c)
+	}
+	for _, c := range []struct {
+		what          string
+		cents, micros int64
+	}{
+		{"three anchors of one market date, S3 holding interest booked on Friday", 100123, 10_000_000},
+		{"three anchors of one market date, S3 holding an evening's sale booked on Monday", 126000, 9_000_000},
+	} {
+		in = covering(inputOf(nil, nil,
+			snapshotOf(t, "S1", 1, at("2026-05-01", 16, 5), 100000, held{"VTI", 10_000_000, 250}),
+			snapshotOf(t, "S2", 1, at("2026-05-01", 20, 30), 100000, held{"VTI", 10_000_000, 250}),
+			snapshotOf(t, "S3", 1, at("2026-05-02", 0, 5), c.cents, held{"VTI", c.micros, 250}),
+		), "api", week)
+		s = valued(t, in, "2026-05-01", "2026-05-03", now, vti)
+		sameDays(t, c.what, s, map[string]string{"2026-05-01..2026-05-03": "missing disagrees"})
+		if r := reasonOf(t, s, "2026-05-01", "disagrees"); !slices.Equal(r.Refs, []string{"S2", "S3"}) {
+			t.Errorf("%s: 2026-05-01 is %+v, want disagrees of S2 to S3", c.what, r)
+		}
 	}
 	in = covering(inputOf(nil, nil,
-		snapshotOf(t, "S1", 1, at("2026-05-01", 16, 5), 100000),
-		snapshotOf(t, "S2", 1, at("2026-05-01", 20, 30), 100000),
-		snapshotOf(t, "S3", 1, at("2026-05-02", 0, 5), 100123),
-	), "api", week)
-	s = valued(t, in, "2026-05-01", "2026-05-03", now, vti)
-	sameDays(t, "three anchors of one market date", s, map[string]string{"2026-05-01..2026-05-03": "exact at S3"})
-	if c := cents(s, "2026-05-01"); c != 100123 {
-		t.Errorf("three anchors of one market date: 2026-05-01 is worth %d cents, want 100123", c)
+		snapshotOf(t, "S1", 1, at("2026-05-05", 0, 5), 100000),
+		snapshotOf(t, "S2", 1, at("2026-05-06", 0, 5), 100123),
+	), "api", dayRun{"2026-04-27", "2026-05-05"})
+	s = valued(t, in, "2026-05-04", "2026-05-05", at("2026-05-06", 0, 10), vti)
+	sameDays(t, "two anchors at 00:05 on weekdays", s, map[string]string{"2026-05-04": "missing disagrees", "2026-05-05": "exact at S2"})
+	if c := cents(s, "2026-05-05"); c != 100123 || !s.Stretches[0].Crossable {
+		t.Errorf("two anchors at 00:05 on weekdays: 2026-05-05 is worth %d cents, and the stretches are %+v; want 100123, S1 to S2 crossable",
+			c, s.Stretches)
 	}
 
 	friday := snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 100000, held{"VTI", 10_000_000, 250})

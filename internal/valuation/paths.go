@@ -105,21 +105,28 @@ type place struct {
 //
 //   - before the calendar's first session, nowhere (before_calendar);
 //   - with no admitted anchor, nowhere (no_anchor);
-//   - on a day of a crossable stretch that does not agree, from its first
-//     anchor's market date to the day before the last day whose rows its
-//     second may hold, nowhere (disagrees): the row that Δ measures may be
-//     on any of them, or have been posted after the first anchor's fetch
-//     and booked on or before its market date, so that the first anchor's
-//     days are in doubt too, or, when the second was fetched on a later
-//     session's day before that session opened, booked on that day and
-//     posted before the fetch, so that the second's days before it are in
-//     doubt as well; the second's other days keep their mark (D17);
+//   - on a day of a crossable stretch that does not agree, nowhere
+//     (disagrees): every day from its first anchor's market date to the
+//     day before the last day whose rows its second may hold, and every
+//     day that its first anchor, fetched outside a session, would stand
+//     for (D17, D19). The row that Δ measures may be on any of them; or
+//     have been posted after the first anchor's fetch and booked on or
+//     before its market date, so that the first anchor's days are in doubt
+//     too; or, when the second was fetched on a later session's day from
+//     04:00, before that session opened, booked on that day and posted
+//     before the fetch, so that the second's days before it are in doubt
+//     as well. When the two are of one market date, as at 16:05 on Friday
+//     and at 00:05 on Saturday, the first's days are the second's, and in
+//     doubt as much: the row, which the second holds and the first does
+//     not, may be booked on that date, as interest posted in the evening
+//     is, so that the date's days hold it, or on the next session's day, as
+//     an evening's fill may be (probe Q2), so that they do not. The
+//     second's other days keep their mark (D17);
 //   - else from the anchor that stands for the day (at): of those fetched
 //     outside a session whose market date is the day's last session, so
 //     that a Friday evening's, or one taken at 00:05 on Saturday or on
 //     Monday before the open, stands for Friday, Saturday and Sunday, the
-//     first by fetch after the last crossable stretch between two of them
-//     that does not agree, whose holdings at the end of the day no row of
+//     first by fetch whose holdings at the end of the day no row of
 //     unknown amount, quantity or day enters, and whose path to the day
 //     crosses only covered days (standing);
 //   - else along the rows, H(D) = O + L(D), from A, the latest anchor
@@ -135,13 +142,15 @@ type place struct {
 //
 // A path forward from A crosses every day from its market date to the
 // day, that day's rows among them; a path back from B every day after the
-// day to B's market date. An anchor fetched on a session's day before the
-// session opened holds the rows of that day posted before its fetch, which
-// a path from it, or its holdings at the end of a day it stands for, undo:
-// they cross every day after the day to that one too. The day before the
-// first day that a carrier covers, reached back with nothing held and no
-// cash, is noted empty_before_history: it is the account's start, as far
-// as the store knows (D30).
+// day to B's market date. An anchor fetched on a session's day from 04:00,
+// before the session opened, holds the rows of that day posted before its
+// fetch, which a path from it, or its holdings at the end of a day it
+// stands for, undo: they cross every day after the day to that one too. A
+// day whose path, or whose anchor's holdings, cross a day that api_file
+// alone covers is noted history_not_established. The day before the first
+// day that a carrier covers, reached back with nothing held and no cash,
+// is noted empty_before_history: it is the account's start, as far as the
+// store knows (D30).
 func (a *account) place(c calendarDay) place {
 	p := place{calendarDay: c, covered: a.carriers.covered.has(c.day)}
 	switch {
@@ -164,7 +173,7 @@ func (a *account) place(c calendarDay) place {
 		return -1
 	})
 	k--
-	if rs := a.inDoubt(k, c.day); len(rs) > 0 {
+	if rs := a.inDoubt(k, c); len(rs) > 0 {
 		p.reasons = rs
 		return p
 	}
@@ -182,6 +191,7 @@ func (a *account) place(c calendarDay) place {
 					x.Snapshot, c.day, x.MarketDate),
 			})
 		}
+		p.notes = append(p.notes, a.carriers.established(mustAddDays(c.day, 1), x.through)...)
 		p.notes = append(p.notes, dust...)
 		return p
 	}
@@ -229,16 +239,21 @@ func (a *account) place(c calendarDay) place {
 }
 
 // inDoubt returns the reason disagrees of each of a's crossable stretches
-// that do not agree whose days hold d (D17): from its first anchor's market
-// date to the day before the last day whose rows its second may hold. k is
-// the index in a's chain of the latest anchor whose market date is on or
-// before d, -1 for none: no stretch from a later anchor holds d, and, the
-// last days of the anchors' rows being in order, no stretch before the
-// last whose second's last day is d or earlier.
-func (a *account) inDoubt(k int, d nytime.Date) []Reason {
+// that do not agree whose days hold the day c (D17, D19): from its first
+// anchor's market date to the day before the last day whose rows its
+// second may hold, and, when its first anchor was fetched outside a
+// session, every day whose last session is that anchor's market date,
+// which, when the second is of the same market date, are the second's
+// days too. k is the index in a's chain of the latest anchor whose market
+// date is on or before the day, -1 for none: no stretch from a later
+// anchor holds the day; and, the anchors' market dates and the last days
+// whose rows they may hold being in order, once a stretch's second may
+// hold no row of a day after the day, and its first's market date is
+// before the day's last session, no stretch before it holds the day.
+func (a *account) inDoubt(k int, c calendarDay) []Reason {
 	var out []Reason
-	for j := min(k, len(a.stretches)-1); j >= 0 && d < a.chain[j+1].through; j-- {
-		if s := a.stretches[j]; s.Crossable && !s.Agrees {
+	for j := min(k, len(a.stretches)-1); j >= 0 && (c.day < a.chain[j+1].through || a.chain[j].MarketDate == c.session); j-- {
+		if s := a.stretches[j]; s.Crossable && !s.Agrees && (c.day < a.chain[j+1].through || !a.chain[j].InSession) {
 			out = append(out, disagreeing(s))
 		}
 	}
@@ -249,33 +264,17 @@ func (a *account) inDoubt(k int, d nytime.Date) []Reason {
 // standing returns the index in a's chain of the anchor that stands for
 // the day c, -1 for none (D18, D19): of the anchors fetched outside a
 // session whose market date is the day's last session, the first, by
-// fetch, after the last crossable stretch between two of them that does
-// not agree, whose holdings at the end of the day no row of unknown
-// amount, quantity or day enters, and whose path to the day crosses only
-// covered days: every day after it to the last day whose rows the anchor
-// may hold. When none does, it returns what keeps each of them from it:
-// each such row (unknown_row), and the first of those days that no
-// carrier covers (not_whole).
-//
-// The anchors of a market date up to the first of such a stretch stand for
-// no day, their windows in doubt (D17). The second, and the anchors after
-// it, hold what the rows do not explain, which was posted between the two:
-// booked on or before the day, which their holdings take, or after it, on
-// a day whose rows the second may hold, which inDoubt leaves to no anchor.
+// fetch, whose holdings at the end of the day no row of unknown amount,
+// quantity or day enters, and whose path to the day crosses only covered
+// days: every day after it to the last day whose rows the anchor may hold.
+// When none does, it returns what keeps each of them from it: each such
+// row (unknown_row), and the first of those days that no carrier covers
+// (not_whole). A crossable stretch from one of them that does not agree
+// leaves the day to no anchor, as inDoubt says first.
 func (a *account) standing(c calendarDay) (int, []Reason) {
-	first, _ := slices.BinarySearchFunc(a.chain, c.session, func(x *anchor, s nytime.Date) int { return cmp.Compare(x.MarketDate, s) })
-	end := first
-	for end < len(a.chain) && a.chain[end].MarketDate == c.session {
-		end++
-	}
-	from := first
-	for j := first; j+1 < end; j++ {
-		if s := a.stretches[j]; s.Crossable && !s.Agrees {
-			from = j + 1
-		}
-	}
+	i, _ := slices.BinarySearchFunc(a.chain, c.session, func(x *anchor, s nytime.Date) int { return cmp.Compare(x.MarketDate, s) })
 	var why []Reason
-	for i := from; i < end; i++ {
+	for ; i < len(a.chain) && a.chain[i].MarketDate == c.session; i++ {
 		x := a.chain[i]
 		if x.InSession {
 			continue

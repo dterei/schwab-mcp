@@ -43,15 +43,25 @@ type anchor struct {
 	// inside, which it places by assumption, in order.
 	assumed []*row
 	// through is the last day whose rows its holdings may hold: its market
-	// date, or, when it was fetched on a later session's day, before that
-	// session opened, that day, whose rows posted before the fetch it holds,
-	// such as a dividend posted that morning or a fill just after midnight.
-	// A fetch on a day without a session, as at 00:05 on a Saturday, is
-	// taken to hold no row booked on that day, and no fetch to hold one
-	// booked on a later day, though an evening's fill of the overnight
-	// session may be booked on the next session's day (probe Q2).
+	// date, or, when it was fetched on a later session's day from 04:00,
+	// before that session opened, that day, whose rows posted before the
+	// fetch it holds, such as a dividend posted that morning or a fill of
+	// the pre-market session. Before 04:00, the end of the window that
+	// probe Q2 asks about, the only rows of that day that may have posted
+	// are fills of the overnight session, which are taken as the store
+	// holds them, as an evening's are (Q2's default); so a fetch at 00:05,
+	// as a schedule in Pacific time takes it, holds no row of the day it
+	// was taken. A fetch on a day without a session, as at 00:05 on a
+	// Saturday, is taken to hold no row booked on that day, and no fetch to
+	// hold one booked on a later day.
 	through nytime.Date
 }
+
+// overnightEnds is the hour in New York at which the window of probe Q2,
+// the fills from 18:00 to 04:00 that may be booked on the next session's
+// day, ends: from it, an anchor fetched before a session opens may hold
+// other rows of that session's day.
+const overnightEnds = 4
 
 // admit returns v as an anchor, admitted when it proves itself (A1-A4 and
 // A6 of the design; A5, of the snapshots of one instant, is conflicts'):
@@ -82,7 +92,8 @@ func admit(v *history.ValSnapshot) *anchor {
 	}
 	a.through = a.MarketDate
 	if f := nytime.DateOf(v.FetchedAt); a.MarketDate != "" && f > a.MarketDate {
-		if _, ok, err := nyse.On(f); err == nil && ok {
+		morning, err := clock(f, overnightEnds)
+		if _, ok, onErr := nyse.On(f); err == nil && onErr == nil && ok && !v.FetchedAt.Before(morning) {
 			a.through = f
 		}
 	}

@@ -253,9 +253,11 @@ func testStretchCashRounding(t *testing.T) {
 // holdings. A day not covered makes it uncrossable, though it agrees; an
 // undated row of unknown when makes it neither crossable nor agree, and is
 // its candidate. An anchor taken in session stands for its session in
-// this. One taken on a session's day before the session opens, which may
-// hold rows booked on that day, needs that day covered too; one taken at
-// 00:05 on a Saturday, a day without a session, does not.
+// this. One taken on a session's day from 04:00, before the session
+// opens, which may hold rows booked on that day, needs that day covered
+// too; one taken before 04:00, as at 00:05 on a Monday, when only fills of
+// the overnight session may have posted that day, does not, nor one taken
+// at 00:05 on a Saturday, a day without a session.
 func testStretchCrossable(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	week := []dayRun{{"2026-05-01", "2026-05-04"}, {"2026-05-05", "2026-05-08"}}
@@ -327,6 +329,15 @@ func testStretchCrossable(t *testing.T) {
 	}
 	if s := stretchOf(t, week, nil, nil, s1, snapshotOf(t, "S2", 1, at("2026-05-09", 0, 5), 100000)); !s.Crossable {
 		t.Errorf("to a snapshot taken at 00:05 on Saturday 2026-05-09: %+v, want crossable", s)
+	}
+	for _, c := range []struct {
+		hour, minute int
+		crossable    bool
+	}{{0, 5, true}, {3, 59, true}, {4, 0, false}} {
+		v := snapshotOf(t, "S2", 1, at("2026-05-11", c.hour, c.minute), 100000)
+		if s := stretchOf(t, week, nil, nil, s1, v); s.Crossable != c.crossable {
+			t.Errorf("to a snapshot taken at %02d:%02d on Monday 2026-05-11, which is not covered: %+v, want crossable %v", c.hour, c.minute, s, c.crossable)
+		}
 	}
 }
 

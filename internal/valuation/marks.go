@@ -73,7 +73,8 @@ func (p *prices) observe(account int64, id string, c calendarDay) observation {
 //   - A day whose every holding an observation prices is exact when an
 //     anchor stands for it, else rebuilt, with what its holdings rest on:
 //     an exact day's window unconfirmed, a rebuilt one's path one_sided,
-//     history_not_established, a holding taken as 0 (dust), the account's
+//     the days its path crosses that api_file alone covers
+//     (history_not_established), a holding taken as 0 (dust), the account's
 //     start (empty_before_history); and the notes on its prices. Its value
 //     is its cash and each holding's value, rounded once.
 //   - Any other day is missing, with every reason that leaves a holding

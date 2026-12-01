@@ -223,9 +223,9 @@ type Stretch struct {
 	From, To string
 	// Crossable says that a rebuild can cross it: every day from the first
 	// anchor's market date to the second's is covered, and, when the second
-	// was fetched on a later session's day before that session opened, to
-	// that day, and no row of unknown amount or quantity was posted between
-	// their fetches.
+	// was fetched on a later session's day from 04:00, before that session
+	// opened, to that day, and no row of unknown amount or quantity was
+	// posted between their fetches.
 	Crossable bool
 	// Agrees says that what the rows do not explain is within the
 	// tolerance: 0 cents, but a cent a position of each anchor whose cash
