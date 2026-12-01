@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dterei/schwab-mcp/internal/schwab/schwabtest"
 )
@@ -406,6 +407,13 @@ func addSizeCases(cs ...sizeCase) bool {
 	return true
 }
 
+// sizeCallTimeout is each call's budget in TestSizeCap. Its cases check
+// what an answer holds, not how soon the fake answers, and their largest
+// worlds are slow to read under the race detector: a macOS runner took
+// more than 3 seconds, the environment's usual budget, for one page of
+// the biggest chain.
+const sizeCallTimeout = 30 * time.Second
+
 // Every answer fits the cap (design 8.3): each tool's size cases, and the
 // core's own of a fitter, of an answer that is no fitter, and of the
 // margin between the page budget and the cap.
@@ -414,7 +422,8 @@ func TestSizeCap(t *testing.T) {
 	for _, sc := range sizeCases {
 		t.Run(sc.name, func(t *testing.T) {
 			t.Parallel()
-			sc.run(t, newEnv(t, sc.opts...))
+			opts := append([]envOption{withOptions(func(o *Options) { o.CallTimeout = sizeCallTimeout })}, sc.opts...)
+			sc.run(t, newEnv(t, opts...))
 		})
 	}
 }
