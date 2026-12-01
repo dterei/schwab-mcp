@@ -13,11 +13,12 @@ import (
 
 // The checks of a path's holdings (D28 of the design, as R2 of its
 // revisions adds to them). They run on an account's days once every day is
-// placed, since a check of a path looks at all of its days at once, and
-// before the prices step: a day that a check finds wrong is left to no
-// path, so that nothing prices it. A day that a crossable stretch that
-// does not agree leaves to no path (inDoubt) is not checked, nor does a
-// check decide it again.
+// placed, and before the prices step: a day that a check finds wrong is
+// left to no path, so that nothing prices it. A check of a path looks at
+// every day that the path gives, not only at the days that the series asks
+// for, so that a day's mark does not depend on which days those are. A day
+// that a crossable stretch that does not agree leaves to no path
+// (inDoubt) is not checked, nor does a check decide it again.
 
 // identityChanges are the actions of History's rows, in lower case, that
 // write a change of a security's identity as two rows of two securities,
@@ -25,56 +26,89 @@ import (
 // the old ticker then push one of them below 0.
 var identityChanges = []string{"reverse split", "stock merger", "name change", "conversion"}
 
-// A piece is the days of places, an account's days in order, whose
-// holdings come from one anchor by one way, back, at or forward, by their
-// indexes, in order.
+// A piece is the days that an anchor's path one way, back, at or forward,
+// may give: x is the anchor, k its index in its account's chain, and its
+// days are from from to to, both included, "" for no first day and
+// everyDay for no last. Back, they are the days from the market date of
+// the anchor before x, whose path forward gives them too, to the day
+// before x's market date; at, the days from x's market date to the sixth
+// after it, which hold those whose last session it is; forward, the days
+// from x's market date to the day before the next anchor's. Which of them
+// the path gives, reaches says.
 type piece struct {
-	x    *anchor
-	path string
-	days []int
+	x        *anchor
+	k        int
+	path     string
+	from, to nytime.Date
 }
 
-// piecesOf returns the pieces of places: each anchor's days back, at and
-// forward, in order of their first day.
-func piecesOf(places []place) []*piece {
-	type key struct {
-		x    *anchor
-		path string
-	}
-	var out []*piece
-	byKey := map[key]*piece{}
-	for i, p := range places {
-		if p.from == nil {
-			continue
+// pieceOf returns the piece of the anchor at index k of a's chain that goes
+// the way path says.
+func (a *account) pieceOf(k int, path string) piece {
+	x := a.chain[k]
+	pc := piece{x: x, k: k, path: path, from: x.MarketDate, to: everyDay}
+	switch path {
+	case pathAt:
+		// No run of days without a session since 2000 is longer than six;
+		// of the days to the sixth after x's market date, those whose last
+		// session is later x stands for none of (reaches).
+		pc.to = mustAddDays(x.MarketDate, 6)
+	case pathBack:
+		pc.from, pc.to = "", mustAddDays(x.MarketDate, -1)
+		if k > 0 {
+			pc.from = a.chain[k-1].MarketDate
 		}
-		k := key{p.from, p.path}
-		pc := byKey[k]
-		if pc == nil {
-			pc = &piece{x: p.from, path: p.path}
-			byKey[k] = pc
-			out = append(out, pc)
+	case pathForward:
+		if k+1 < len(a.chain) {
+			pc.to = mustAddDays(a.chain[k+1].MarketDate, -1)
 		}
-		pc.days = append(pc.days, i)
 	}
-	return out
+	return pc
+}
+
+// reaches reports whether the path of pc gives the day d, one of its
+// days, as place finds it: at, when its anchor stands for the day; back or
+// forward, when nothing breaks the path from its anchor to the day (back,
+// forward), whether or not place takes the other anchor's path for it.
+func (a *account) reaches(pc piece, d nytime.Date) bool {
+	s, ok := sessionOf(d)
+	if !ok {
+		return false
+	}
+	switch pc.path {
+	case pathAt:
+		c := calendarDay{d, s}
+		e, _ := a.standing(c)
+		return e == pc.k && len(a.inDoubt(a.latest(d), c)) == 0
+	case pathBack:
+		return len(a.back(pc.x, d)) == 0
+	}
+	return len(a.forward(pc.x, d)) == 0
 }
 
 // check leaves to no path the days of places, a's days in order, that the
 // checks of D28 find wrong, each with every reason that a check gives it;
-// instruments name the options. Of each anchor's days, back, at and
-// forward, each a piece (piecesOf):
+// instruments name the options. Each anchor's days back, at and forward
+// are a piece (pieceOf), which the first two checks look at whole, every
+// day that its path gives, whichever of them places holds, and whose days
+// in places they void:
 //
 //   - a holding below 0 by more than History's places, on a run of days
-//     whose first day holds no row that opens a short of it, and that does
-//     not hold the market date of the piece's anchor holding it short,
-//     voids the piece, every day of it (negative_holding,
-//     negativeRuns): the row missing, or the one too many, may be on any
-//     day between the run and the anchor (DC example A);
-//   - an opening row of an option on a day of a piece back or forward,
-//     whose direction what the path holds of the option just before it
-//     contradicts, an opening sale while long or an opening buy while
-//     short, leaves every day of the piece to the option's expiration to no
-//     path (option_without_end, R2): a row of the option's end is missing;
+//     that holds a day that the piece's path gives, whose first day holds
+//     no row that opens a short of it, and that holds the market date of no
+//     anchor that holds it short as much as the path does, voids the piece,
+//     every day of it (negative_holding, negativeRuns): the row missing, or
+//     the one too many, may be on any day between the run and the anchor
+//     (DC example A); and, of a piece back or forward, each of the anchor's
+//     own days whose window holds a row of the instrument that the path
+//     crosses too, posted after the anchor's fetch going forward and at or
+//     before it going back, which may be that row;
+//   - an opening row of an option booked on the day after a day of a piece
+//     back or forward, whose direction what the path holds of the option at
+//     the end of that day contradicts, an opening sale while long or an
+//     opening buy while short, leaves every day of the piece to the
+//     option's expiration to no path (option_without_end, R2): a row of the
+//     option's end is missing;
 //   - an option held on a day after its expiration, back or forward, leaves
 //     that day to no path (option_without_end); an anchor's own day is not
 //     checked, since Schwab's snapshots may hold an option after its
@@ -93,51 +127,67 @@ func (a *account) check(places []place, instruments map[string]history.ValInstru
 			why[i] = append(why[i], r)
 		}
 	}
-	// rowDays are the days of a's rows of each instrument, in order, each
-	// once, found once for each.
-	rowDays := map[string][]nytime.Date{}
-	daysOf := func(id string) []nytime.Date {
-		if days, ok := rowDays[id]; ok {
-			return days
-		}
-		var days []nytime.Date
-		for _, r := range a.rows {
-			if (r.moved.micros[id] != 0 || slices.Contains(r.idsUnknown, id)) && (len(days) == 0 || days[len(days)-1] != r.Day) {
-				days = append(days, r.Day)
-			}
-		}
-		rowDays[id] = days
-		return days
+	// voids are the reasons negative_holding of each piece, by its anchor
+	// and way, and ends the options that an opening row on it contradicts,
+	// each worked out once.
+	type key struct {
+		x    *anchor
+		path string
 	}
-	for _, pc := range piecesOf(places) {
-		for _, r := range a.negativeRuns(pc, places, instruments, daysOf) {
-			for _, i := range pc.days {
-				add(i, r)
+	voids, ends := map[key][]Reason{}, map[key][]string{}
+	checked := map[key]bool{}
+	index := map[*anchor]int{}
+	for k, x := range a.chain {
+		index[x] = k
+	}
+	checkPiece := func(x *anchor, path string) {
+		if k := (key{x, path}); !checked[k] {
+			checked[k] = true
+			pc := a.pieceOf(index[x], path)
+			voids[k] = a.negativeRuns(pc, instruments)
+			if path != pathAt {
+				ends[k] = a.contradictions(pc, instruments)
 			}
 		}
-		if pc.path == pathAt {
+	}
+	for _, p := range places {
+		if p.from == nil {
 			continue
 		}
-		for _, c := range a.contradictions(pc, places, instruments) {
-			v := instruments[c]
-			for _, i := range pc.days {
-				if v.Expiration == "" || places[i].day <= v.Expiration {
-					add(i, withoutEnd(c, v, true))
-				}
-			}
-		}
-		for _, i := range pc.days {
-			for _, id := range slices.Sorted(maps.Keys(places[i].held.micros)) {
-				if v := instruments[id]; v.Kind == "option" && v.Expiration != "" && places[i].day > v.Expiration {
-					add(i, withoutEnd(id, v, false))
-				}
-			}
+		checkPiece(p.from, p.path)
+		if p.path == pathAt {
+			checkPiece(p.from, pathBack)
+			checkPiece(p.from, pathForward)
 		}
 	}
 	pairs := a.pairs(instruments)
 	for i, p := range places {
 		if p.from == nil {
 			continue
+		}
+		k := key{p.from, p.path}
+		for _, r := range voids[k] {
+			add(i, r)
+		}
+		for _, c := range ends[k] {
+			if v := instruments[c]; v.Expiration == "" || p.day <= v.Expiration {
+				add(i, withoutEnd(c, v, true))
+			}
+		}
+		if p.path == pathAt {
+			for _, path := range []string{pathBack, pathForward} {
+				for _, r := range voids[key{p.from, path}] {
+					if a.crossedIn(p.from, p.day, r.IDs[0], path == pathForward) {
+						add(i, r)
+					}
+				}
+			}
+		} else {
+			for _, id := range slices.Sorted(maps.Keys(p.held.micros)) {
+				if v := instruments[id]; v.Kind == "option" && v.Expiration != "" && p.day > v.Expiration {
+					add(i, withoutEnd(id, v, false))
+				}
+			}
 		}
 		for _, pr := range pairs {
 			if pr.a.enters(p.from, p.day) != pr.b.enters(p.from, p.day) {
@@ -151,86 +201,188 @@ func (a *account) check(places []place, instruments map[string]history.ValInstru
 	}
 }
 
+// crossedIn reports whether the window of the day d of the anchor x, which
+// stands for it, holds a counted row of a's that moved the instrument id,
+// by a quantity known or not, posted after x's fetch when after says so,
+// else at or before it (windows).
+func (a *account) crossedIn(x *anchor, d nytime.Date, id string, after bool) bool {
+	return slices.ContainsFunc(a.rows, func(r *row) bool {
+		before, _ := r.postedBy(x.FetchedAt)
+		return before != after && (slices.Contains(r.exact, id) || slices.Contains(r.idsUnknown, id)) && r.enters(x, d)
+	})
+}
+
 // negativeRuns returns the reason negative_holding of each instrument that
-// a day of pc, a piece of places, holds below 0 on a run of days that
-// nothing explains (check). Such a day holds it below 0 by more than
-// History's places, since heldAt takes a holding within them as 0. Its run
-// is the days, one after another, that the piece's path, O + L(D), holds
-// it below 0 by as much: found along the days of the account's rows of it,
-// which daysOf gives and on which alone that changes, and not along the
-// piece's days, since the series' first day, or a day that no carrier
-// covers, may cut off the start of a run that a row before it opened. The
-// run is explained when a counted row of the account booked on its first
-// day opens a short of it, or when the piece's anchor holds it short and
-// the run holds the anchor's market date. Its text names the likely cause:
-// an option without the row of its end, a change of identity that History
-// writes as two rows of two securities, two securities of one id, or else
-// a row missing or one too many.
-func (a *account) negativeRuns(pc *piece, places []place, instruments map[string]history.ValInstrument, daysOf func(string) []nytime.Date) []Reason {
-	var ids []string
-	for _, i := range pc.days {
-		for id, m := range places[i].held.micros {
-			if m < 0 && !slices.Contains(ids, id) {
-				ids = append(ids, id)
-			}
+// the path of pc, O + L(D) from its anchor, holds below 0 by more than
+// History's places, as heldAt takes a holding within them as 0, on a day
+// that the path gives (reaches), on a run of days that nothing explains
+// (explained). The path's holding changes only on the days of the
+// account's rows of the instrument, so that its runs are found along them,
+// and the days from one of them to the next, or before the first, are
+// looked at one by one only when the path holds it below 0 there. A run is
+// the days, one after another, that the path holds it below 0 by as much,
+// which may start before the piece's days, as before a day that no carrier
+// covers, and end after them. Its text names the likely cause: an option
+// without the row of its end, a change of identity that History writes as
+// two rows of two securities, two securities of one id, or else a row
+// missing or one too many.
+func (a *account) negativeRuns(pc piece, instruments map[string]history.ValInstrument) []Reason {
+	x := pc.x
+	// lo and hi bound the days that the path may give: back, none before
+	// the last day that no carrier covers before the last day whose rows x
+	// may hold; forward, none from the first day after x's market date that
+	// no carrier covers.
+	lo, hi := pc.from, pc.to
+	switch pc.path {
+	case pathBack:
+		r, ok := a.carriers.covered.run(x.through)
+		if !ok {
+			return nil
 		}
+		lo = max(lo, mustAddDays(r.From, -1))
+	case pathForward:
+		r, ok := a.carriers.covered.run(x.MarketDate)
+		if !ok {
+			return nil
+		}
+		hi = min(hi, r.To)
+	}
+	if lo > hi {
+		return nil
+	}
+	ids := slices.Collect(maps.Keys(x.open.micros))
+	for id := range a.sums.ids {
+		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	x := pc.x
 	var out []Reason
-	for _, id := range ids {
-		days := daysOf(id)
-		// below reports whether the path holds id below 0 at the end of d by
-		// more than History's places, as heldAt takes a holding as 0.
-		below := func(d nytime.Date) bool {
-			h := x.open.micros[id] + a.sums.at(d).micros[id]
-			return h < -historyTolerance*int64(a.historyRows(x, d, id))
+	for _, id := range slices.Compact(ids) {
+		var days []nytime.Date
+		var sums []int64
+		if st := a.sums.ids[id]; st != nil {
+			days, sums = st.days, st.sums
 		}
-		var end nytime.Date
-		for _, i := range pc.days {
-			d := places[i].day
-			if places[i].held.micros[id] >= 0 || end != "" && d <= end {
+		// below reports whether the path holds id below 0 at the end of d by
+		// more than History's places, as heldAt takes a holding as 0; none of
+		// them is more than 50 millionths for each of a's History rows of it.
+		below := func(d nytime.Date) bool {
+			h := x.open.micros[id]
+			if st := a.sums.ids[id]; st != nil {
+				h += st.at(d)
+			}
+			return h < -historyTolerance*int64(len(a.history[id])) || h < -historyTolerance*int64(a.historyRows(x, d, id))
+		}
+		// j is the index of the last row day on or before lo, -1 for none:
+		// the path holds id from each row day to the day before the next as
+		// it does at the end of that day, and before the first as x does,
+		// less what the rows posted by its fetch moved.
+		j, found := slices.BinarySearch(days, lo)
+		if !found {
+			j--
+		}
+		for ; j < len(days) && (j < 0 || days[j] <= hi); j++ {
+			from, to, h := lo, hi, x.open.micros[id]
+			if j >= 0 {
+				from, h = max(from, days[j]), h+sums[j]
+			}
+			if j+1 < len(days) {
+				to = min(to, mustAddDays(days[j+1], -1))
+			}
+			if h >= 0 {
 				continue
 			}
-			// p is the index of the last row day on or before d, -1 for none;
-			// the path holds id on d as it does at the end of that day.
-			p, found := slices.BinarySearch(days, d)
-			if !found {
-				p--
+			d := from
+			for d <= to && (!below(d) || !a.reaches(pc, d)) {
+				d = mustAddDays(d, 1)
 			}
-			// The run starts on the row day after the last one before d on
-			// which the path holds id at 0 or more; on the first row day
-			// when the path holds it so before every row; and "", before
-			// every row, when it does not.
-			start := nytime.Date("")
-			j := p - 1
-			for j >= 0 && below(days[j]) {
-				j--
-			}
-			switch {
-			case j >= 0:
-				start = days[j+1]
-			case p >= 0 && !below(mustAddDays(days[0], -1)):
-				start = days[0]
-			}
-			// It ends on the day before the first row day after d on which
-			// the path holds id at 0 or more, everyDay when none does.
-			end = everyDay
-			for _, e := range days[p+1:] {
-				if !below(e) {
-					end = mustAddDays(e, -1)
-					break
-				}
-			}
-			reaches := (start == "" || start <= x.MarketDate) && end >= x.MarketDate
-			if start != "" && a.opensShortOn(id, start) || x.held.micros[id] < 0 && reaches {
+			if d > to {
 				continue
 			}
-			out = append(out, a.negative(id, instruments[id]))
-			break
+			start, end := runOf(days, d, below)
+			if !a.explained(x, id, start, end) {
+				out = append(out, a.negative(id, instruments[id]))
+				break
+			}
+			// The days to the run's end are explained with it.
+			if end == everyDay {
+				break
+			}
+			if k, found := slices.BinarySearch(days, end); found {
+				j = k
+			} else {
+				j = k - 1
+			}
 		}
 	}
 	return out
+}
+
+// runOf returns the run below 0 that holds the day d, on which a path
+// holds an instrument below 0 as below says, which changes only on days,
+// the days of the account's rows of it, in order: from the row day after
+// the last one before d on which the path holds it at 0 or more; from the
+// first row day when the path holds it so before every row; and from "",
+// before every row, when it does not. It ends on the day before the first
+// row day after d on which the path holds it at 0 or more, on everyDay
+// when there is none.
+func runOf(days []nytime.Date, d nytime.Date, below func(nytime.Date) bool) (start, end nytime.Date) {
+	// p is the index of the last row day on or before d, -1 for none.
+	p, found := slices.BinarySearch(days, d)
+	if !found {
+		p--
+	}
+	j := p - 1
+	for j >= 0 && below(days[j]) {
+		j--
+	}
+	switch {
+	case j >= 0:
+		start = days[j+1]
+	case p >= 0 && !below(mustAddDays(days[0], -1)):
+		start = days[0]
+	}
+	end = everyDay
+	for _, e := range days[p+1:] {
+		if !below(e) {
+			end = mustAddDays(e, -1)
+			break
+		}
+	}
+	return start, end
+}
+
+// explained reports whether a run below 0 of the instrument id, from start
+// to end ("" before every row, everyDay for no end), on the path from x,
+// is explained (D28): when a counted row of a booked on its first day
+// opens a short of it; or when it holds the market date of an admitted
+// anchor of a that holds the id short as much as the path does: whose
+// opening holdings of it are x's within 50 millionths for each History
+// row of it posted between their fetches, so that the anchor's own path
+// holds what x's does. x itself is such an anchor when it holds the id
+// short.
+func (a *account) explained(x *anchor, id string, start, end nytime.Date) bool {
+	if start != "" && a.opensShortOn(id, start) {
+		return true
+	}
+	for _, z := range a.chain {
+		if z.held.micros[id] >= 0 || start != "" && start > z.MarketDate || end < z.MarketDate {
+			continue
+		}
+		from, to := x.FetchedAt, z.FetchedAt
+		if to.Before(from) {
+			from, to = to, from
+		}
+		n := 0
+		for _, r := range a.postedIn(from, to) {
+			if r.Source == "file" && slices.Contains(r.exact, id) {
+				n++
+			}
+		}
+		if abs(z.open.micros[id]-x.open.micros[id]) <= historyTolerance*int64(n) {
+			return true
+		}
+	}
+	return false
 }
 
 // opensShortOn reports whether a counted row of a booked on the day d opens
@@ -271,35 +423,49 @@ func (a *account) negative(id string, v history.ValInstrument) Reason {
 	return Reason{
 		Code: "negative_holding", IDs: []string{id},
 		Text: fmt.Sprintf("a path holds %s below 0, by more than History's places allow, from a day on which no row opens a short of it, "+
-			"and not up to an anchor that holds it short: likely %s; the row at fault may be on any day between there and the path's anchor, "+
-			"so that none of the path's days is known", id, cause),
+			"and on the market date of no anchor that holds it short as much as the path does: likely %s; the row at fault may be on any day "+
+			"between there and the path's anchor, so that none of the path's days is known", id, cause),
 	}
 }
 
-// contradictions returns the options of which an opening row booked on a
-// day of pc, a piece of places back or forward, goes against what the
-// path holds of the option at the end of the day before (R2): an opening
-// sale while it holds the option long, or an opening buy while it holds
-// it short, by more than History's places. That an opening row of a
-// written option comes while the path holds it long is what a row of the
-// option's end missing leaves on a path back from after its expiration, as
-// of a covered call that expired with no row of it.
-func (a *account) contradictions(pc *piece, places []place, instruments map[string]history.ValInstrument) []string {
-	first, last := places[pc.days[0]].day, places[pc.days[len(pc.days)-1]].day
+// contradictions returns the options of which an opening row goes against
+// what the path of pc, a piece back or forward, holds of the option at the
+// end of the day before the row's, one of the piece's days (R2): an opening
+// sale while it holds the option long, or an opening buy while it holds it
+// short, by more than History's places. Those are the rows booked from the
+// day after the piece's first day to the day after its last, which a's
+// rows hold in order of day, so that the pieces of all of a's anchors cost
+// a's rows once; whether or not the path gives the day before the row: a
+// day that no carrier covers, which keeps the path from it, need not hold
+// the row of the option's end either, so that the days that the path gives
+// may lack it all the same. That an opening row of a written option comes
+// while the path holds it long is what a row of the option's end missing
+// leaves on a path back from after its expiration, as of a covered call
+// that expired with no row of it.
+func (a *account) contradictions(pc piece, instruments map[string]history.ValInstrument) []string {
 	var out []string
-	// The rows booked from first to last, which a's rows hold in order of
-	// day, so that the pieces of all of a's anchors cost a's rows once.
-	i, _ := slices.BinarySearchFunc(a.rows, first, func(r *row, d nytime.Date) int { return strings.Compare(string(r.Day), string(d)) })
+	i := 0
+	if pc.from != "" {
+		i, _ = slices.BinarySearchFunc(a.rows, pc.from, func(r *row, d nytime.Date) int {
+			if r.Day > d {
+				return 1
+			}
+			return -1
+		})
+	}
 	for _, r := range a.rows[i:] {
-		if r.Day > last {
+		before := mustAddDays(r.Day, -1)
+		if before > pc.to {
 			break
 		}
 		for _, id := range slices.Sorted(maps.Keys(r.moved.micros)) {
 			if instruments[id].Kind != "option" || slices.Contains(out, id) || !opens(r, id) {
 				continue
 			}
-			before := mustAddDays(r.Day, -1)
-			held := pc.x.open.micros[id] + a.sums.at(before).micros[id]
+			held := pc.x.open.micros[id]
+			if st := a.sums.ids[id]; st != nil {
+				held += st.at(before)
+			}
 			tol := historyTolerance * int64(a.historyRows(pc.x, before, id))
 			if q := r.moved.micros[id]; q < 0 && held > tol || q > 0 && held < -tol {
 				out = append(out, id)

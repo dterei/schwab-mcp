@@ -244,9 +244,12 @@ func (b *accountBasis) assuming(d nytime.Date, c *credit, held inRead) (Ratio, b
 		}
 		after := x.r.Day > d
 		if x.event && !after {
-			// On or after a share event, the quantity and the closes are
-			// on its basis after it, whichever basis the closes before it
-			// are on.
+			// On or after a share event's day, B takes none of its ratio:
+			// the quantity is on its basis after it, and so are the closes
+			// from its first session on that basis on, and every close of
+			// a read whose closes before it are on that basis; the days of
+			// its window, whose closes may be on either basis of a read
+			// whose closes before it are not, are not priced (eventCut).
 			continue
 		}
 		switch {
@@ -433,22 +436,27 @@ func (f *facts) sessionOf(d nytime.Date) (nytime.Date, bool) {
 //     happened, when Schwab had not yet applied the split to the closes
 //     before it: the account's days of the instrument from the window's
 //     first session on are unpriced (split_not_in_prices).
-//   - A split of the closes that is a split, and a credit of another
-//     account that no such split holds, are splits that every account
-//     holding the instrument must credit: in an account that holds it, by a
-//     row or an anchor, and that holds no credit within its window, the
-//     days of the instrument before the last day that the split may take
-//     effect on, and those whose holdings come from an anchor fetched
-//     before the fifth session after it had ended, which may hold the old
-//     basis, are unpriced (split_without_row). That is strict: an account
-//     that sold the instrument before the split needs no credit, and its
-//     quantities are then on the old basis, which B of its credits would
-//     not convert.
+//   - A split of the closes that is a split, a credit of another account
+//     that no such split holds, and a share event that the checks settle
+//     on the basis after it, which is a split's credit (D21), are splits
+//     that every account holding the instrument must credit: in an account
+//     that holds it, by a row or an anchor, and that holds no credit or
+//     share event within its window, the days of the instrument before the
+//     last day that the split may take effect on, and those whose holdings
+//     come from an anchor fetched before the fifth session after it had
+//     ended, which may hold the old basis, are unpriced
+//     (split_without_row). That is strict: an account that sold the
+//     instrument before the split needs no credit, and its quantities are
+//     then on the old basis, which B of its credits would not convert. A
+//     share event that nothing settles, of another account, leaves such an
+//     account's days of the instrument before the end of its window
+//     unpriced, since the closes before it may be on the basis after it
+//     (share_event).
 func (f *facts) basisOf(ip *instrumentPrices, id string, accounts []*account) {
 	changes := f.revisions(ip, id)
 	splits := slices.DeleteFunc(slices.Clone(changes), func(v *revision) bool { return !v.split() })
 	ip.basis = map[int64]*accountBasis{}
-	var credits []*credit
+	var credits, events []*credit
 	for _, a := range accounts {
 		b := &accountBasis{}
 		for _, r := range f.byID[a.ID][id] {
@@ -459,7 +467,9 @@ func (f *facts) basisOf(ip *instrumentPrices, id string, accounts []*account) {
 				b.windows = append(b.windows, dayRun{c.from, c.to})
 				credits = append(credits, c)
 			case isShareEvent(r.ValRow) && r.moved.micros[id] != 0:
-				b.events = append(b.events, f.eventOf(a, r, id))
+				c := f.eventOf(a, r, id)
+				b.events = append(b.events, c)
+				events = append(events, c)
 			}
 		}
 		for _, e := range f.events[id] {
@@ -519,7 +529,7 @@ func (f *facts) basisOf(ip *instrumentPrices, id string, accounts []*account) {
 		}
 		f.restatedCuts(ip, b, a, id)
 	}
-	f.withoutRows(ip, id, accounts, splits, credits)
+	f.withoutRows(ip, id, accounts, splits, credits, events)
 }
 
 // restatedCuts adds to b, the basis of the instrument id, whose closes ip
@@ -855,26 +865,48 @@ func within25(rho *big.Rat) bool {
 }
 
 // shareEvent returns the reason share_event of c, a share event of the
-// instrument id, whose basis is not known, why.
+// instrument id, whose basis is not known, why. Its first session on the
+// basis after it may be any of its window's, so that its days are not
+// priced to the end of its window (eventCut).
 func (c *credit) shareEvent(id, why string) Reason {
+	end, _ := c.windowEnd()
 	return Reason{
 		Code: "share_event", IDs: []string{id}, Refs: []string{c.r.Ref},
-		Text: fmt.Sprintf("%s, a %s of %s on %s, moved its shares without cash, so that the closes before it may be on the basis of the shares "+
-			"before it or after it: %s; its days of %s before then are not priced", c.r.Ref, c.r.Kind, id, c.r.Day, why, id),
+		Text: fmt.Sprintf("%s, a %s of %s on %s, moved its shares without cash, so that the closes before its first session on the basis "+
+			"after it, which may be any of the five either side of it, may be on the basis of the shares before it or after it: %s; "+
+			"its days of %s before %s are not priced", c.r.Ref, c.r.Kind, id, c.r.Day, why, id, end),
 	}
 }
 
+// windowEnd returns the session after the last of c's window, and whether
+// the calendar holds it; else c's day.
+func (c *credit) windowEnd() (nytime.Date, bool) {
+	if c.to != "" {
+		if end, ok := session(c.to, 1); ok {
+			return end, true
+		}
+	}
+	return c.r.Day, false
+}
+
 // eventCut returns the cut of c, a share event of the instrument id, of
-// the days that its basis leaves unpriced, and whether there is one: when
-// no check settles its basis, every day before it (share_event, why
-// unknown or eventOf says); when a check settles that the closes before it
-// are on the basis before it, as read, the basis read, serves them, but
-// read was answered before the fifth session after its day had closed, the
-// days from its window's first session to the day before it, since read
-// may serve the closes of the sessions from the first on the new basis as
-// they happened, which may be any of the window's, while the account held
-// the shares before it. An event into a holding of 0 leaves none (R1).
+// the days that its basis leaves unpriced, and whether there is one. Its
+// first session on the basis after it, as its ex-date is, may fall on
+// either side of its day, within its window (DC 6.10), so that a close of
+// a session of its window may be on either basis, as read, the basis read,
+// serves it: of a share event whose closes before it are on the basis
+// before it, the closes from that session on are on the basis after it,
+// and of one whose closes before it are on the basis after it, every close
+// is. So when no check settles its basis, every day before the session
+// after its window is unpriced (share_event, why unknown or eventOf says);
+// when a check settles that the closes before it are on the basis before
+// it, the days of its window, either side of it, whenever read was
+// answered, since B takes the quantity before it on the basis of the
+// closes before it and the quantity after it on the basis of those after
+// it; and when one settles that they are on the basis after it, none. An
+// event into a holding of 0 leaves none either (R1).
 func (c *credit) eventCut(id string, read *history.ValPriceRead) (cut, bool) {
+	end, ok := c.windowEnd()
 	switch {
 	case c.empty:
 		return cut{}, false
@@ -892,23 +924,18 @@ func (c *credit) eventCut(id string, read *history.ValPriceRead) (cut, bool) {
 					"the two bases apart from a day's move (R8)", took, formatFactor(f)))
 			}
 		}
-		return cut{before: c.r.Day, reason: why}, true
-	case c.held == readLacks && read != nil:
-		fifth, ok := session(c.r.Day, splitSessions)
-		if !ok {
-			return cut{}, false
+		return cut{before: end, reason: why}, true
+	case c.held == readLacks && ok:
+		r := Reason{Code: "share_event", IDs: []string{id}, Refs: []string{c.r.Ref}}
+		basis := "as they happened"
+		if read != nil {
+			r.Refs, basis = append(r.Refs, read.Ref), "as "+read.Ref+", the basis read of its prices, serves them"
 		}
-		if s, _, err := nyse.On(fifth); err != nil || !read.AnsweredAt.Before(s.Close) {
-			return cut{}, false
-		}
-		return cut{since: c.from, until: c.r.Day, reason: Reason{
-			Code: "share_event", IDs: []string{id}, Refs: []string{c.r.Ref, read.Ref},
-			Text: fmt.Sprintf("%s, a %s of %s on %s, moved its shares without cash, and a check of a price before %s, the fifth session before it, "+
-				"shows the closes before it on the basis of the shares before it; but %s, the basis read of its prices, was answered before "+
-				"%s's session, the fifth after it, had closed, so that it may serve the closes from the first session on the new basis on as "+
-				"they happened: its days of %s from %s to the day before it are not priced until schwabtx prices -symbols %s reads them after then",
-				c.r.Ref, c.r.Kind, id, c.r.Day, c.from, read.Ref, fifth, id, c.from, id),
-		}}, true
+		r.Text = fmt.Sprintf("%s, a %s of %s on %s, moved its shares without cash, and a check of a price before %s, the fifth session before it, "+
+			"shows the closes before it on the basis of the shares before it, %s; but its first session on the basis after it may be any of the "+
+			"five either side of it, so that the closes of those sessions may be on either basis: its days of %s from %s to the day before %s "+
+			"are not priced", c.r.Ref, c.r.Kind, id, c.r.Day, c.from, basis, id, c.from, end)
+		return cut{since: c.from, until: end, reason: r}, true
 	}
 	return cut{}, false
 }
@@ -1232,8 +1259,9 @@ func (f *facts) decide(ip *instrumentPrices, id string, accounts []*account) {
 }
 
 // A knownSplit is a split of an instrument that every account holding it
-// across it must credit: a split of the closes that is a split, or a
-// credit of an account that no such split holds, as split says it. The
+// across it must credit: a split of the closes that is a split, a credit of
+// an account that no such split holds, or a share event that the checks of
+// its account's prices settle on the basis after it, as split says it. The
 // first day on its new basis lies from first to last, and what says what
 // shows it.
 type knownSplit struct {
@@ -1249,13 +1277,20 @@ type knownSplit struct {
 // may take effect on, and every day whose holdings come from an anchor
 // fetched before the fifth session after that day had ended, which may
 // hold the old basis. The splits are those of revisions that are splits,
-// and the credits of every account that none of them holds, each once: a
-// credit within the window of a split already known is that split. An
-// account holds a credit of a split when it holds a credit of id whose
-// window meets the split's. An account that no counted row and no
-// admitted anchor of id names holds it on no day, so that the split is not
-// one of what it held (AccountSeries.Splits).
-func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account, revisions []*revision, credits []*credit) {
+// and the credits of every account and its share events settled on the
+// basis after them, events, a split's credits too (D21), that none of them
+// holds, each once: a credit within the window of a split already known
+// is that split. An account holds a credit of a split when it holds a
+// credit or a share event of id whose window meets the split's. An account
+// that no counted row and no admitted anchor of id names holds it on no
+// day, so that the split is not one of what it held
+// (AccountSeries.Splits). And a share event of events that nothing
+// settles, which may be a distribution to every holder whose closes before
+// it Schwab adjusted, leaves unpriced, in each other account that holds id
+// and no credit or share event of it within its window, the days of it
+// before the end of its window (share_event): what the account held then
+// may be on the basis before it, and the closes on the basis after it.
+func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account, revisions []*revision, credits, events []*credit) {
 	var known []knownSplit
 	for _, v := range revisions {
 		if v.trusted {
@@ -1263,25 +1298,36 @@ func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account
 			known = append(known, knownSplit{v.first, v.last, v.describe(id), s})
 		}
 	}
-	for _, c := range slices.SortedStableFunc(slices.Values(credits), func(x, y *credit) int { return cmp.Compare(x.r.Day, y.r.Day) }) {
+	settled := slices.DeleteFunc(slices.Clone(events), func(c *credit) bool { return c.empty || c.held != readHolds || c.ratio.Num == 0 })
+	for _, c := range slices.SortedStableFunc(slices.Values(slices.Concat(credits, settled)), func(x, y *credit) int { return cmp.Compare(x.r.Day, y.r.Day) }) {
 		if c.revision != nil || c.from == "" || c.to == "" ||
 			slices.ContainsFunc(known, func(k knownSplit) bool { return c.from <= k.last && c.to >= k.first }) {
 			continue
 		}
 		what := fmt.Sprintf("%s, a %s of %s on %s in A%d, credited a split", c.r.Ref, c.r.Kind, id, c.r.Day, c.r.AccountID)
-		if c.ratio.Num != 0 {
+		switch {
+		case c.event:
+			what = fmt.Sprintf("%s, a %s of %s on %s in A%d, moved its shares without cash, and the checks of prices before it show the closes "+
+				"before it on the basis of the shares after it, as of a %s split", c.r.Ref, c.r.Kind, id, c.r.Day, c.r.AccountID, splitWords(c.ratio))
+		case c.ratio.Num != 0:
 			what = fmt.Sprintf("%s, a %s of %s on %s in A%d, credited a %s split", c.r.Ref, c.r.Kind, id, c.r.Day, c.r.AccountID, splitWords(c.ratio))
 		}
 		s := Split{ID: id, Ratio: c.ratio, From: "credit", Refs: []string{c.r.Ref}, Applied: c.held == readHolds}
 		known = append(known, knownSplit{c.from, c.to, what, s})
 	}
+	unsettled := slices.DeleteFunc(slices.Clone(events), func(c *credit) bool { return c.empty || c.held != readUnknown || c.from == "" || c.to == "" })
 	for _, a := range accounts {
 		if len(f.byID[a.ID][id]) == 0 && !slices.ContainsFunc(a.chain, func(x *anchor) bool { return x.held.micros[id] != 0 }) {
 			continue
 		}
 		b := ip.basis[a.ID]
+		// holds reports whether the account holds a credit or a share event of
+		// id whose window meets the days from first to last.
+		holds := func(first, last nytime.Date) bool {
+			return slices.ContainsFunc(slices.Concat(b.credits, b.events), func(c *credit) bool { return c.from <= last && c.to >= first })
+		}
 		for _, k := range known {
-			if slices.ContainsFunc(b.credits, func(c *credit) bool { return c.from <= k.last && c.to >= k.first }) {
+			if holds(k.first, k.last) {
 				continue
 			}
 			end, fifth, ok := fifthEnd(k.last)
@@ -1294,6 +1340,20 @@ func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account
 					"the account fetched before the end of %s held, may be on the old basis, so that those days of %s are not priced", k.what, id, k.last, fifth, id),
 			}})
 			b.splits = append(b.splits, k.split)
+		}
+		for _, c := range unsettled {
+			if holds(c.from, c.to) {
+				continue
+			}
+			end, _ := c.windowEnd()
+			b.cuts = append(b.cuts, cut{before: end, reason: Reason{
+				Code: "share_event", IDs: []string{id}, Refs: []string{c.r.Ref},
+				Text: fmt.Sprintf("%s, a %s of %s on %s in A%d, moved its shares without cash, and whether the closes before its first session on "+
+					"the basis after it, which may be any of the five either side of it, are on the basis of the shares before it or after it is not "+
+					"known: were it a distribution to every holder, whose closes before it Schwab adjusted, what the account held before %s would be "+
+					"on the basis before it and the closes on the basis after it, so that those days of %s are not priced", c.r.Ref, c.r.Kind, id,
+					c.r.Day, c.r.AccountID, end, id),
+			}})
 		}
 	}
 }

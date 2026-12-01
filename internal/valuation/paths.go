@@ -197,13 +197,7 @@ func (a *account) place(c calendarDay) place {
 	p.own = a.ownOf(c)
 	// k is the index in the chain of A, -1 for none: the first anchor
 	// whose market date is after the day is B.
-	k, _ := slices.BinarySearchFunc(a.chain, c.day, func(x *anchor, d nytime.Date) int {
-		if x.MarketDate > d {
-			return 1
-		}
-		return -1
-	})
-	k--
+	k := a.latest(c.day)
 	if rs := a.inDoubt(k, c); len(rs) > 0 {
 		p.reasons = rs
 		return p
@@ -267,6 +261,18 @@ func (a *account) place(c calendarDay) place {
 	}
 	p.notes = append(p.notes, dust...)
 	return p
+}
+
+// latest returns the index in a's chain of the latest anchor whose market
+// date is on or before the day d, -1 for none.
+func (a *account) latest(d nytime.Date) int {
+	k, _ := slices.BinarySearchFunc(a.chain, d, func(x *anchor, d nytime.Date) int {
+		if x.MarketDate > d {
+			return 1
+		}
+		return -1
+	})
+	return k - 1
 }
 
 // inDoubt returns the reason disagrees of each of a's crossable stretches

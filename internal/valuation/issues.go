@@ -249,16 +249,16 @@ func (s *Series) fix(i *Issue) string {
 	case "no_candle":
 		return fmt.Sprintf("schwabtx prices -symbols %s -from %s, which reads the sessions of its days again; none for a halt", id, i.Runs[0][0])
 	case "share_event":
-		return fmt.Sprintf("schwabtx prices -symbols %s, run after the fifth session after the event has closed, when the issue's text names a read "+
-			"answered before then; else none yet: a decision of the event's basis, which a later version of the series' rules adds, or probe S6, "+
-			"whether Schwab adjusts its daily closes for a stock dividend", id)
+		return fmt.Sprintf("schwabtx edit %s -category transfer_in, or -category transfer_out, when the row is a transfer of shares; "+
+			"else none yet: a decision of the event's basis, which a later version of the series' rules adds, or probe S6, "+
+			"whether Schwab adjusts its daily closes for a stock dividend", ref)
 	case "spin_off_parent":
 		return "a probe of S6 (MMM's daily bars around 2024-04-01)"
 	case "spin_off_window":
 		return "none yet: the spin-off's ex-date, which no row of the store gives (S6)"
 	case "quantity_basis_unknown":
 		return fmt.Sprintf("none yet: a decision of the quantity of %s, which a later version of the series' rules adds; "+
-			"schwabtx status -review names the export or the API row that gives it another", ref)
+			"schwabtx status -review names the export that gives it another", ref)
 	case "id_conflict":
 		return fmt.Sprintf("schwabtx edit K:… -same K:…, of two keys of %s that are one security; if they are two, none yet: "+
 			"the series joins securities by their ids (U3)", id)
@@ -269,7 +269,8 @@ func (s *Series) fix(i *Issue) string {
 		return fmt.Sprintf("schwabtx edit %s -link none, which counts it from the file; or schwabtx edit T… -count yes, "+
 			"of the API row that it is linked to, if that stands", ref)
 	case "doubtful_row":
-		return fmt.Sprintf("schwabtx status -review, then the edit of %s that the issue's text names", ref)
+		// -all lists the flags for information too, not_in_files among them.
+		return fmt.Sprintf("schwabtx status -review -all, then the edit of %s that the issue's text names", ref)
 	case "pending_row":
 		return fmt.Sprintf(settles["pending"]+"; else a stretch over it whose snapshots agree, as one to a snapshot taken after it, "+
 			"schwabtx snapshot, then schwabtx import, when it is posted after the account's last snapshot", ref)
@@ -281,9 +282,10 @@ func (s *Series) fix(i *Issue) string {
 		return "export the account's History of the days of the option's opening trade on schwab.com, of every type and no symbol, then " +
 			"schwabtx import -all-types FILE, whose opening row settles its sign; else none yet: probe S3, the sign that History writes of an option's end"
 	case "tda_trade":
-		return fmt.Sprintf("schwabtx status -review, which lists %s; none yet for the shares that it traded, which no row of the store moves (S12)", ref)
+		// tda_history is a flag for information, which -all lists.
+		return fmt.Sprintf("schwabtx status -review -all, which lists %s; none yet for the shares that it traded, which no row of the store moves (S12)", ref)
 	case "symbol_unsure":
-		return "nothing, if one security changed its ticker; else schwabtx edit K:… -differ K:…, as schwabtx status -review names the keys"
+		return "schwabtx edit K:… -same K:…, if one security changed its ticker; else schwabtx edit K:… -differ K:…, as schwabtx status -review names the keys"
 	case "posting_assumed":
 		row := ""
 		if len(i.Refs) > 1 {

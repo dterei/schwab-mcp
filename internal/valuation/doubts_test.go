@@ -23,7 +23,12 @@ import (
 // value less their positions' market values, a cent a position apart, it is
 // not settled; but each day between the anchors has a path that it does not
 // enter, the path forward from the first before its day and the path back
-// from the second from its day on, which gives the day, one_sided.
+// from the second from its day on, which gives the day, one_sided. So too of
+// a History row held out of -0.0001 shares, which counted would leave the
+// stretch 100 millionths apart, within the 50 of a counted History row of
+// them and its own 50; and of a row held out of a share and an amount not
+// known, which nothing settles. A row waiting for you, which more than one
+// API row may be, is in doubt as one held out is.
 func TestHeldOutDeposit(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
@@ -69,11 +74,6 @@ func TestHeldOutDeposit(t *testing.T) {
 
 	// A cent, between anchors whose cash is a cent a position off, which hold
 	// a position each.
-	liquid := func(v history.ValSnapshot) history.ValSnapshot {
-		v.CashBalanceCents = nil
-		delete(v.Figures, "cashBalance")
-		return v
-	}
 	in = covering(inputOf(nil, []history.ValRow{deposit(1)},
 		liquid(snapshotOf(t, "S0", 1, at("2026-04-30", 16, 5), 100000, held{"AAA", 1_000_000, 10})),
 		liquid(snapshotOf(t, "S1", 1, at("2026-05-06", 16, 5), 100000, held{"AAA", 1_000_000, 10}))), "api", dayRun{"2026-04-20", "2026-05-20"})
@@ -82,6 +82,57 @@ func TestHeldOutDeposit(t *testing.T) {
 		"2026-04-28..2026-04-29": "rebuilt back S0 one_sided", "2026-04-30": "exact at S0", "2026-05-01..2026-05-03": "rebuilt forward S0 one_sided",
 		"2026-05-04..2026-05-05": "rebuilt back S1 one_sided", "2026-05-06": "exact at S1",
 	})
+
+	// A counted History buy of a share on Friday, and a History row held out
+	// on Monday of -0.0001 of it; and a row held out of a share whose amount
+	// is not known.
+	bought := fileRow("C1.2", "2026-05-01", "2026-05-01", -1000, history.ValMove{Instrument: "AAA", Micros: new(int64(1_000_000)), Price: new(10.0)})
+	dust := deposit(0)
+	dust.Moves = []history.ValMove{{Instrument: "AAA", Micros: new(int64(-100))}}
+	unknown := deposit(0)
+	unknown.AmountCents, unknown.Moves = nil, []history.ValMove{{Instrument: "AAA", Micros: new(int64(1_000_000))}}
+	for _, c := range []struct {
+		what       string
+		row        history.ValRow
+		rows       []history.ValRow
+		held, cash int64
+	}{
+		{"a History row of -0.0001 shares inside a stretch that agrees either way", dust, []history.ValRow{bought}, 1_000_000, 99000},
+		{"a row of a share and an amount not known inside a stretch that agrees", unknown, nil, 0, 100000},
+	} {
+		var positions []held
+		if c.held != 0 {
+			positions = append(positions, held{"AAA", c.held, 10})
+		}
+		in = covering(inputOf(c.rows, []history.ValRow{c.row}, s0, snapshotOf(t, "S1", 1, at("2026-05-06", 16, 5), c.cash, positions...)),
+			"api", dayRun{"2026-04-20", "2026-05-20"})
+		s = valued(t, in, "2026-04-30", "2026-05-06", now, flat(map[string]float64{"AAA": 10}))
+		sameDays(t, c.what, s, map[string]string{
+			"2026-04-30": "exact at S0", "2026-05-01..2026-05-03": "rebuilt forward S0 one_sided", "2026-05-04..2026-05-05": "rebuilt back S1 one_sided",
+			"2026-05-06": "exact at S1",
+		})
+	}
+
+	uncertain := deposit(50000)
+	uncertain.CountedWhy, uncertain.Flags = "uncertain", []string{"uncertain"}
+	s = valued(t, covering(inputOf(nil, []history.ValRow{uncertain}, s1), "api", dayRun{"2026-04-20", "2026-05-20"}), "2026-04-28", "2026-05-06", now, flat(nil))
+	sameDays(t, "a row waiting for you", s, map[string]string{
+		"2026-04-28..2026-05-03": "missing waiting_row", "2026-05-04..2026-05-05": "rebuilt back S1 one_sided", "2026-05-06": "exact at S1",
+	})
+	want.Text = "C1.1, a row that does not count, waits for you, since more than one API row may be it; it may count, " +
+		"and no stretch whose snapshots agree shows whether it does"
+	if r := reasonOf(t, s, "2026-05-03", "waiting_row"); !sameReason(r, want) {
+		t.Errorf("a row waiting for you: the reason is\n%+v, want\n%+v", r, want)
+	}
+}
+
+// liquid returns v without Schwab's cashBalance, so that its anchor's cash
+// is its liquidation value less its positions' market values, a cent a
+// position off.
+func liquid(v history.ValSnapshot) history.ValSnapshot {
+	v.CashBalanceCents = nil
+	delete(v.Figures, "cashBalance")
+	return v
 }
 
 // A counted row that a flag or PENDING questions, and an uncounted row
@@ -92,13 +143,18 @@ func TestHeldOutDeposit(t *testing.T) {
 // were it taken otherwise, it is settled as the store counts it. Of each:
 // a deposit flagged near_duplicate (doubtful_row), one that is PENDING
 // (pending_row), a sweep without its opposite (sweep_unpaired), a
-// MONEY_MARKET row of cash and no fund's shares (money_market_cash), a TD
-// Ameritrade row whose description is a trade and that moved no shares
-// (tda_trade), a History row linked to an API row that does not count
-// (linked_api_uncounted), and a row of shares whose exports name two
-// symbols (symbol_unsure). A doubt in an exact day's window, as a PENDING
-// deposit posted after the anchor's fetch and booked that day, keeps the
-// anchor from standing for it.
+// MONEY_MARKET row of cash and no fund's shares, whatever category you set
+// (money_market_cash), a TD Ameritrade row whose description is a trade and
+// that moved no shares (tda_trade), a History row linked to an API row
+// that does not count (linked_api_uncounted), and a row of shares whose
+// exports name two symbols (symbol_unsure). A doubt in an exact day's
+// window, as a PENDING deposit posted after the anchor's fetch and booked
+// that day, keeps the anchor from standing for it. A doubt that moves what
+// no tolerance holds, a TD Ameritrade trade, posted after the last anchor
+// of a stretch that agrees, is in no stretch, and leaves the days that the
+// path forward from that anchor gives missing; and a History row of 0.0000
+// shares and no cash, flagged near_duplicate, moved nothing and is no
+// doubt.
 func TestDoubtfulRows(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
@@ -115,7 +171,9 @@ func TestDoubtfulRows(t *testing.T) {
 	sweep := api("T2", -50000)
 	sweep.Kind, sweep.Flags = "JOURNAL", []string{"unpaired_sweep"}
 	moneyMarket := api("T3", -50000)
-	moneyMarket.Kind, moneyMarket.Flags = "MONEY_MARKET", []string{"awaits_probe"}
+	// As the store gives it once you set its category, which answers
+	// nothing that S8 asks.
+	moneyMarket.Kind, moneyMarket.Category, moneyMarket.Rule = "MONEY_MARKET", "withdrawal", "user"
 	tda := file("C1.2", -123400)
 	tda.Description, tda.Flags = "TDA TRAN - Bought 100 (XYZ) @12.3400", []string{"tda_history"}
 	linked := file("C1.3", 50000)
@@ -212,6 +270,89 @@ func TestDoubtfulRows(t *testing.T) {
 	if d := dayOf(t, s, "2026-05-04"); d.Schwab == nil || d.Schwab.Snapshot != "S1" || d.Schwab.DiffCents != nil {
 		t.Errorf("a doubt in an exact day's window: Schwab's figure is %+v, want S1's without a difference", d.Schwab)
 	}
+
+	// A doubt that moves what no tolerance holds, posted after the last
+	// anchor of a stretch that agrees, which no stretch holds; and a History
+	// row of 0.0000 shares and no cash flagged near_duplicate, which moved
+	// nothing.
+	tdaLate := fileRow("C1.2", "2026-05-07", "2026-05-07", -123400)
+	tdaLate.Description, tdaLate.Flags = "TDA TRAN - Bought 100 (XYZ) @12.3400", []string{"tda_history"}
+	in = covering(inputOf([]history.ValRow{tdaLate}, nil, snapshotOf(t, "S0", 1, at("2026-04-30", 16, 5), 100000),
+		snapshotOf(t, "S1", 1, at("2026-05-06", 16, 5), 100000)), "api", dayRun{"2026-04-20", "2026-05-20"})
+	s = valued(t, in, "2026-04-30", "2026-05-08", now, flat(nil))
+	sameDays(t, "a TD Ameritrade trade after the last anchor", s, map[string]string{
+		"2026-04-30": "exact at S0", "2026-05-01..2026-05-05": "rebuilt forward S0", "2026-05-06": "exact at S1", "2026-05-07..2026-05-08": "missing tda_trade",
+	})
+	nothing := file("C1.5", 0, history.ValMove{Instrument: "AAA", Micros: new(int64(0))})
+	nothing.Flags = []string{"near_duplicate"}
+	in = covering(inputOf([]history.ValRow{nothing}, nil, snapshotOf(t, "S1", 1, at("2026-05-06", 16, 5), 100000)), "api", dayRun{"2026-04-20", "2026-05-20"})
+	s = valued(t, in, "2026-04-28", "2026-05-06", now, flat(nil))
+	sameDays(t, "a near duplicate of 0.0000 shares and no cash", s, map[string]string{
+		"2026-04-28..2026-05-05": "rebuilt back S1 one_sided", "2026-05-06": "exact at S1",
+	})
+}
+
+// Doubts of one stretch are settled together (D27): a stretch whose
+// snapshots agree with the rows as the store counts them settles a doubt
+// only when they agree with no other counting of it, alone or with the
+// stretch's other doubts. Each pair here, between anchors of Thursday
+// 2026-04-30 and of the Wednesday or Thursday after that agree, would leave
+// the stretch agreeing taken the other way too, and so settles nothing:
+// the days that each enters by one path take the other, and those that
+// both paths cross are missing. A sweep of 500.00 out on Friday and back on
+// Monday, which the store does not pair, as it pairs sweeps a day apart; a
+// MONEY_MARKET row of 500.00 out on Monday and one in on Wednesday, the
+// purchase of a money market fund and its sale (S8); and a counted deposit
+// of 500.00 on Monday flagged near_duplicate and one held out on Tuesday.
+func TestOffsettingDoubts(t *testing.T) {
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	now := at("2026-05-21", 12, 0)
+	api := func(ref string, day nytime.Date, cents int64, kind string, flags ...string) history.ValRow {
+		x := apiRow(ref, day, at(day, 10, 0), cents)
+		x.Kind, x.Flags = kind, flags
+		return x
+	}
+	duplicate := fileRow("C1.1", "2026-05-04", "2026-05-04", 50000)
+	duplicate.Kind, duplicate.Category, duplicate.Flags = "MoneyLink Deposit", "deposit", []string{"near_duplicate"}
+	heldOut := fileRow("C1.2", "2026-05-05", "2026-05-05", 50000)
+	heldOut.Kind, heldOut.Category, heldOut.CountedWhy, heldOut.Flags = "MoneyLink Deposit", "deposit", "held_out", []string{"held_out"}
+	for _, c := range []struct {
+		what            string
+		rows, uncounted []history.ValRow
+		last            history.ValSnapshot
+		want            map[string]string
+	}{
+		{
+			what: "a sweep out on Friday and back on Monday",
+			rows: []history.ValRow{api("T1", "2026-05-01", -50000, "JOURNAL", "unpaired_sweep"), api("T2", "2026-05-04", 50000, "JOURNAL", "unpaired_sweep")},
+			last: snapshotOf(t, "S1", 1, at("2026-05-06", 16, 5), 100000),
+			want: map[string]string{
+				"2026-04-30": "exact at S0", "2026-05-01..2026-05-03": "missing sweep_unpaired sweep_unpaired",
+				"2026-05-04..2026-05-05": "rebuilt back S1 one_sided", "2026-05-06": "exact at S1",
+			},
+		},
+		{
+			what: "a money market fund bought on Monday and sold on Wednesday",
+			rows: []history.ValRow{api("T1", "2026-05-04", -50000, "MONEY_MARKET"), api("T2", "2026-05-06", 50000, "MONEY_MARKET")},
+			last: snapshotOf(t, "S1", 1, at("2026-05-07", 16, 5), 100000),
+			want: map[string]string{
+				"2026-04-30": "exact at S0", "2026-05-01..2026-05-03": "rebuilt forward S0 one_sided",
+				"2026-05-04..2026-05-05": "missing money_market_cash money_market_cash", "2026-05-06": "rebuilt back S1 one_sided", "2026-05-07": "exact at S1",
+			},
+		},
+		{
+			what: "a deposit flagged near_duplicate and one held out", rows: []history.ValRow{duplicate}, uncounted: []history.ValRow{heldOut},
+			last: snapshotOf(t, "S1", 1, at("2026-05-06", 16, 5), 150000),
+			want: map[string]string{
+				"2026-04-30": "exact at S0", "2026-05-01..2026-05-03": "rebuilt forward S0 one_sided", "2026-05-04": "missing doubtful_row waiting_row",
+				"2026-05-05": "rebuilt back S1 one_sided", "2026-05-06": "exact at S1",
+			},
+		},
+	} {
+		in := covering(inputOf(c.rows, c.uncounted, snapshotOf(t, "S0", 1, at("2026-04-30", 16, 5), 100000), c.last), "api", dayRun{"2026-04-20", "2026-05-20"})
+		s := valued(t, in, "2026-04-30", c.last.MarketDate, now, flat(nil))
+		sameDays(t, c.what, s, c.want)
+	}
 }
 
 // A row that an anchor fetched inside its posting window places by
@@ -236,6 +377,14 @@ func TestDoubtfulRows(t *testing.T) {
 // assumes Monday's deposit; settled by a stretch from Thursday's anchor,
 // with the weekend not covered, its weekend's window is unconfirmed: (a),
 // which its fetch after the weekend's end would meet, does not confirm it.
+// Of anchors of Friday and Monday at 16:05 whose cash is their liquidation
+// value less their positions' market values, a stretch within 2 cents, a
+// deposit of 2 cents on Monday that Monday's anchor takes as posted before
+// it, though its cash lacks it, would agree posted after, and is not
+// settled; one of an anchor that holds 2 cents more than it explains is.
+// Nor is a History row of 0.0001 shares that Monday's anchor holds, which
+// posted after it would leave the stretch 100 millionths apart, within the
+// 50 of the row and 50 more of it taken otherwise.
 func TestPostingAssumed(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
@@ -296,6 +445,36 @@ func TestPostingAssumed(t *testing.T) {
 		"2026-05-01..2026-05-03": "missing posting_assumed", "2026-05-04": "missing posting_assumed posting_assumed",
 		"2026-05-05..2026-05-06": "missing posting_assumed",
 	})
+
+	// A deposit of 2 cents on Monday, between anchors whose cash is a cent a
+	// position off, which hold a position each.
+	cents := fileRow("C1.3", "2026-05-04", "2026-05-04", 2)
+	cents.Kind, cents.Category = "MoneyLink Deposit", "deposit"
+	friday := liquid(snapshotOf(t, "S0", 1, at("2026-05-01", 16, 5), 100000, held{"AAA", 1_000_000, 10}))
+	for _, c := range []struct {
+		what string
+		cash int64
+		want map[string]string
+	}{
+		{"an anchor that lacks a deposit of 2 cents that it takes as posted before it", 100000, map[string]string{
+			"2026-05-01..2026-05-03": "exact at S0", "2026-05-04..2026-05-06": "missing posting_assumed",
+		}},
+		{"an anchor that holds 2 cents more than a deposit that it takes as posted before it explains", 100004, map[string]string{
+			"2026-05-01..2026-05-03": "exact at S0", "2026-05-04": "exact at S1", "2026-05-05..2026-05-06": "rebuilt forward S1 one_sided",
+		}},
+	} {
+		in := cover(inputOf([]history.ValRow{cents}, nil, friday, liquid(snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), c.cash, held{"AAA", 1_000_000, 10}))))
+		s = valued(t, in, "2026-05-01", "2026-05-06", now, flat(map[string]float64{"AAA": 10}))
+		sameDays(t, c.what, s, c.want)
+	}
+	share := fileRow("C1.4", "2026-05-04", "2026-05-04", 0, history.ValMove{Instrument: "AAA", Micros: new(int64(100))})
+	share.Kind, share.Category = "Journal", "journal"
+	in = cover(inputOf([]history.ValRow{share}, nil, snapshotOf(t, "S0", 1, at("2026-05-01", 16, 5), 100000, held{"AAA", 1_000_000, 10}),
+		snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 100000, held{"AAA", 1_000_100, 10})))
+	s = valued(t, in, "2026-05-01", "2026-05-06", now, flat(map[string]float64{"AAA": 10}))
+	sameDays(t, "a History row of 0.0001 shares that an anchor takes as posted before it", s, map[string]string{
+		"2026-05-01..2026-05-03": "exact at S0", "2026-05-04..2026-05-06": "missing posting_assumed",
+	})
 }
 
 // A History row that ends an option, Expired, Assigned or Exercised, takes
@@ -303,10 +482,13 @@ func TestPostingAssumed(t *testing.T) {
 // row (D29): a call bought to open on Monday and written Expired +1 on its
 // expiration, the Friday after, as History may write a long's, is taken
 // as -1, so that the path back from an anchor after it holds the call from
-// Monday to Thursday and none before. With no opening row, it takes the
-// sign against what an anchor before its expiration holds of it: +1 held,
-// -1. With neither, it keeps the sign written, and the days that it
-// enters by their path are missing (option_end_sign, a doubt).
+// Monday to Thursday and none before; so too when History's Buy to Open,
+// which no flag marks, opens it. With no opening row, it takes the sign
+// against what an anchor before its expiration holds of it: +1 held, -1.
+// With neither, it keeps the sign written, and the days that it enters by
+// their path are missing (option_end_sign, a doubt): an anchor before the
+// expiration that holds none of it, or one after the expiration that holds
+// it, settles nothing.
 func TestOptionEndSign(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
@@ -335,6 +517,13 @@ func TestOptionEndSign(t *testing.T) {
 	if h := heldOn(dayOf(t, s, "2026-05-05"), call); h == nil || h.Micros != 1_000_000 {
 		t.Errorf("an Expired row of a long written +1: 2026-05-05 holds %+v of the call, want 1", h)
 	}
+	buyToOpen := fileRow("C1.2", "2026-05-04", "2026-05-04", -30000, history.ValMove{Instrument: call, Micros: new(int64(1_000_000)), Price: new(3.0)})
+	buyToOpen.Kind = "Buy to Open"
+	s = valued(t, cover(inputOf([]history.ValRow{buyToOpen, expired}, nil, after)), "2026-05-01", "2026-05-11", now, nil)
+	sameDays(t, "an Expired row of a long written +1, opened by History's Buy to Open", s, map[string]string{
+		"2026-05-01..2026-05-03": "rebuilt back S1 one_sided", "2026-05-04..2026-05-07": "missing back S1 unpriced",
+		"2026-05-08..2026-05-10": "rebuilt back S1 one_sided", "2026-05-11": "exact at S1",
+	})
 
 	before := option(snapshotOf(t, "S0", 1, at("2026-04-30", 16, 5), 100000), 1_000_000, 300)
 	s = valued(t, cover(inputOf([]history.ValRow{expired}, nil, before, snapshotOf(t, "S1", 1, at("2026-05-11", 16, 5), 100000))),
@@ -356,4 +545,19 @@ func TestOptionEndSign(t *testing.T) {
 	if r := reasonOf(t, s, "2026-05-07", "option_end_sign"); !sameReason(r, want) {
 		t.Errorf("an Expired row that nothing settles: the reason is\n%+v, want\n%+v", r, want)
 	}
+
+	// An anchor that holds none of the call before its expiration, and one
+	// that holds it after its expiration, before an Expired row of the day
+	// after it, settle nothing.
+	s = valued(t, cover(inputOf([]history.ValRow{expired}, nil, snapshotOf(t, "S0", 1, at("2026-04-30", 16, 5), 100000))), "2026-04-30", "2026-05-11", now, nil)
+	sameDays(t, "an Expired row after an anchor that holds none of it", s, map[string]string{
+		"2026-04-30": "exact at S0", "2026-05-01..2026-05-07": "rebuilt forward S0 one_sided", "2026-05-08..2026-05-11": "missing option_end_sign",
+	})
+	late := expired
+	late.Day, late.PostedDay = "2026-05-12", "2026-05-12"
+	s = valued(t, cover(inputOf([]history.ValRow{late}, nil, option(snapshotOf(t, "S1", 1, at("2026-05-11", 16, 5), 100000), 1_000_000, 1))),
+		"2026-05-11", "2026-05-13", now, nil)
+	sameDays(t, "an Expired row after an anchor after the expiration", s, map[string]string{
+		"2026-05-11": "exact at S1", "2026-05-12..2026-05-13": "missing option_end_sign",
+	})
 }

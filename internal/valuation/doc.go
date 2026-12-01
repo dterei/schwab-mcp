@@ -46,43 +46,50 @@
 // unconfirmed when nothing confirms the rows posted between its anchor's
 // fetch and its end.
 //
-// A row that the store counts one way and that may be the other is a
-// doubt (D27): a row held out, or waiting for you, that may count
-// (waiting_row), or linked to an API row that does not count
-// (linked_api_uncounted); a counted row that a flag of the store
-// questions (doubtful_row), that is PENDING (pending_row), a sweep without
-// its opposite (sweep_unpaired), a MONEY_MARKET row of cash and no fund's
-// shares (money_market_cash), a TD Ameritrade row whose description is a
-// trade and that moved no shares (tda_trade), or a row of shares whose
-// exports name two symbols (symbol_unsure); a History row that ends an
-// option, Expired, Assigned or Exercised, whose sign neither its opening
-// row on the account's rows nor an anchor holding it before its expiration
-// settles (option_end_sign, D29); and a row that an anchor fetched inside
-// its posting window places by assumption (posting_assumed), which leaves
-// every path from the anchor in doubt. The values count each as the store
-// counts it, as Store.Flows does, and a stretch that a carrier covers
-// whole, whose snapshots agree and would not with the row taken otherwise,
-// settles it: Schwab's own snapshots agree with the store's counting; of
-// the rows that two anchors place by assumption, together, when no other
-// placement of them agrees. A doubt that nothing settles breaks each path
-// that rests on it, as a row of unknown amount does, so that a day of a
-// one-sided path, or an anchor's own day, that it enters is missing, while
-// each day of a stretch that agrees has the path that it does not enter.
+// A row that the store counts one way and that may be the other is a doubt
+// (D27): a row held out, or waiting for you, that may count (waiting_row),
+// or linked to an API row that does not count (linked_api_uncounted); a
+// counted row that a flag of the store questions (doubtful_row), that is
+// PENDING (pending_row), a sweep without its opposite (sweep_unpaired), a
+// MONEY_MARKET row of cash and no fund's shares, whatever its category
+// (money_market_cash), a TD Ameritrade row whose description is a trade and
+// that moved no shares (tda_trade), or a row of shares whose exports name
+// two symbols (symbol_unsure); a History row that ends an option, Expired,
+// Assigned or Exercised, whose sign neither its opening row on the account's
+// rows nor an anchor holding it before its expiration settles
+// (option_end_sign, D29); and a row that an anchor fetched inside its
+// posting window places by assumption (posting_assumed), which leaves every
+// path from the anchor in doubt. The values count each as the store counts
+// it, as Store.Flows does, and a stretch that a carrier covers whole and
+// whose snapshots agree settles each of its doubts that, taken otherwise,
+// alone or with any of its other doubts, would leave it not agreeing:
+// Schwab's own snapshots agree with the store's counting of it, and with no
+// other. So two doubts that offset each other, as a sweep out and its
+// opposite back that the store does not pair, or two anchors that place one
+// row by assumption alike, settle nothing, nor does a stretch that may hold
+// a row in doubt whose amount is not known. A doubt that nothing settles
+// breaks each path that rests on it, as a row of unknown amount does, so
+// that a day of a one-sided path, or an anchor's own day, that it enters is
+// missing, while each day of a stretch that agrees has the path that it does
+// not enter.
 //
-// The holdings that a path gives are checked (D28): one below 0 by more
-// than History's places, from a day on which no row opens a short and not
-// up to an anchor that holds it short, voids every day of that path from
-// its anchor, back, at or forward (negative_holding), naming the likely
-// cause; an option held on a day of a path after its expiration, an
-// anchor's own day apart, leaves that day missing, as does, of every day
-// of a path to the expiration, an opening sale of it while the path holds
-// it long, or an opening buy while short, as a row of its end missing
-// leaves a path back from after it (option_without_end, R2); and a day
-// that one of two rows that should move the account together enters and
-// the other does not is missing: an option's end and its underlying's
-// trade at the strike that History books days later (assignment_unaligned),
-// or a sweep and its opposite booked on two days (sweep_split). Cash below
-// 0 at the end of a day of a CASH account is noted (negative_cash).
+// The holdings that a path gives are checked (D28), on every day that it
+// gives, whichever of them the series asks for: one below 0 by more than
+// History's places, on a run from a day on which no row opens a short that
+// holds the market date of no anchor holding it short as much as the path
+// does, voids every day of that path from its anchor, back, at or forward,
+// and of the anchor's own days, each whose window holds a row of it that
+// the path crosses (negative_holding), naming the likely cause; an option
+// held on a day of a path after its expiration, an anchor's own day apart,
+// leaves that day missing, as does, of every day of a path to the
+// expiration, an opening sale of it while the path holds it long, or an
+// opening buy while short, as a row of its end missing leaves a path back
+// from after it (option_without_end, R2); and a day that one of two rows
+// that should move the account together enters and the other does not is
+// missing: an option's end and its underlying's trade at the strike that
+// History books days later (assignment_unaligned), or a sweep and its
+// opposite booked on two days (sweep_split). Cash below 0 at the end of a
+// day of a CASH account is noted (negative_cash).
 //
 // A holding is priced by an observation of its day, and by nothing else: a
 // stock's or an ETF's close of the day's last session, as the latest read
@@ -134,36 +141,45 @@
 // 49, with no row that credits it (adjustment_unknown), and a check that
 // fails (basis_mismatch, near a split's ratio, else price_check_failed).
 //
-// A share event, a History Stock Div Dist row or a row of shares of the
-// RECEIVE_AND_DELIVER kind that the probes have not settled (D23), moves
-// what an account holds without cash, and the closes before it may be on
-// the basis of the shares before it, B 1, or after it, B its ratio, what it
-// took the holding from and to. A check of a price before it settles which,
-// when exactly one of the two puts it in the band and they are farther
-// apart than the band is wide, below 16/25 or above 25/16 (R8); else its
-// days of the instrument before it are unpriced (share_event), and so are
-// those of its window before it when a check settles B 1 of a read answered
-// before its fifth session had closed. Into a holding of 0 it has no
-// question of basis (R1). The band cannot see a missing row of a ratio
-// below 1.25, as a split of 5 for 4 or a stock dividend of a few percent
-// is: a check of a price fits both bases, or neither by a day's move, so
-// that such an event is never settled, and a split of such a ratio that
-// the store holds no row of passes every check. A History Spin-off row
-// names only the new security (R6): every holding that takes closes and
-// that the account held across its day may be its parent, whose closes
-// Schwab may adjust for it by a factor that the store cannot measure (S6),
-// so that its days before it are unpriced (spin_off_parent); and the new
-// shares' days within five sessions either side of it, where the parent's
-// drop and their arrival may fall on different days (spin_off_window). A
-// counted row whose quantity another export or the API row it is linked to
-// gives otherwise may be on the basis of a later split
+// A share event (D23), a History Stock Div Dist row or an API row of a kind
+// that the probes have not settled, RECEIVE_AND_DELIVER, MEMORANDUM,
+// MARGIN_CALL, MONEY_MARKET or SMA_ADJUSTMENT, that moves shares and no cash
+// and that you booked no trade, transfer or journal, whatever its flags,
+// moves what an account holds without cash, and the closes before it may be
+// on the basis of the shares before it, B 1, or after it, B its ratio, what
+// it took the holding from and to. A check of a price before it settles
+// which, when exactly one of the two puts it in the band and they are
+// farther apart than the band is wide, below 16/25 or above 25/16 (R8); else
+// its days of the instrument before the end of its window are unpriced
+// (share_event). Its first session on the basis after it, as its ex-date is,
+// may be any of its window's, on either side of it (DC 6.10), so that
+// settled to the basis before it, the days of its window are unpriced,
+// however late its read was answered; settled to the basis after it, it is a
+// split's credit (D21), which another account that held the instrument
+// across it must credit too (split_without_row); and not settled, it leaves
+// such an account's days of the instrument before the end of its window
+// unpriced too. Into a holding of 0 it has no question of basis (R1). The
+// band cannot see a missing row of a ratio below 1.25, as a split of 5 for 4
+// or a stock dividend of a few percent is: a check of a price fits both
+// bases, or neither by a day's move, so that such an event is never settled,
+// and a split of such a ratio that the store holds no row of passes every
+// check. A History Spin-off row names only the new security (R6): every
+// holding that takes closes and that the account held across its day may be
+// its parent, whose closes Schwab may adjust for it by a factor that the
+// store cannot measure (S6), so that its days before it are unpriced
+// (spin_off_parent); and the new shares' days within five sessions either
+// side of it, where the parent's drop and their arrival may fall on
+// different days (spin_off_window). A counted row whose quantity another
+// export gives otherwise may be on the basis of a later split
 // (quantity_basis_unknown): its own price, checked against its day's close
-// times B, settles it, or a stretch whose snapshots agree, and else the
-// days it enters are unpriced. A change of identity, as a reverse split,
-// is two rows of two securities (D24), which the uniform rule applies to,
-// and whose old CUSIP a path holds below 0. An id that two securities may
-// share, which your decision or two CUSIPs say, is never priced
-// (id_conflict).
+// times B, settles it, or a stretch whose snapshots agree, and else the days
+// it enters are unpriced. A History row linked to an API row never counts,
+// so that the API row's quantity is the one used, which RS §3.3 shows on its
+// day's basis, though whether the API restates one is still open (S2). A
+// change of identity, as a reverse split, is two rows of two securities
+// (D24), which the uniform rule applies to, and whose old CUSIP a path holds
+// below 0. An id that two securities may share, which your decision or two
+// CUSIPs say, is never priced (id_conflict).
 //
 // Compute gives, of the set of accounts that the input was read for, every
 // calendar day of each account, with where its holdings come from, their

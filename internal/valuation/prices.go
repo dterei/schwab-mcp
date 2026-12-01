@@ -50,13 +50,27 @@ const spinOff = "spin-off"
 const spinOffParentsUnadjusted = false
 
 // isShareEvent reports whether x, a counted row, is a share event (D23): a
-// History row of shareActions, or an awaits_probe row, of the
-// RECEIVE_AND_DELIVER kind that the probes have not settled, unless you
-// booked it a trade, a transfer or a journal; of a day, moving shares.
+// History row of shareActions, or an API row of a kind that the probes
+// have not settled (probeKinds), that has a day, moves shares, by a
+// quantity known or not, and moved no cash, unless you booked it a trade, a
+// transfer or a journal. It is decided by the row itself, whatever rule
+// booked it: setting any other category answers nothing of the basis of
+// the closes before it, and drops the flag awaits_probe, which says only
+// that no category is set. Whatever its kind, a row that moves shares
+// without cash and that is no trade, transfer or journal leaves the basis
+// of the closes before it in doubt, so that every such kind is one.
 func isShareEvent(x *history.ValRow) bool {
-	return x.Day != "" && (x.Source == "file" && slices.Contains(shareActions, strings.ToLower(x.Kind)) ||
-		slices.Contains(x.Flags, "awaits_probe") && !slices.Contains(tradeCategories, x.Category))
+	if x.Day == "" || x.AmountCents == nil || *x.AmountCents != 0 || slices.Contains(tradeCategories, x.Category) ||
+		!slices.ContainsFunc(x.Moves, func(m history.ValMove) bool { return m.Instrument != "" && (m.Micros == nil || *m.Micros != 0) }) {
+		return false
+	}
+	return x.Source == "file" && slices.Contains(shareActions, strings.ToLower(x.Kind)) || x.Source == "api" && slices.Contains(probeKinds, x.Kind)
 }
+
+// probeKinds are the kinds of the API's transactions that the probes have
+// not settled, which the store books awaits_probe until you set a category
+// (classify.go): what such a row moves of a security is booked as sent.
+var probeKinds = []string{"RECEIVE_AND_DELIVER", "MEMORANDUM", "MARGIN_CALL", "MONEY_MARKET", "SMA_ADJUSTMENT"}
 
 // tradeCategories are the categories of a row that trades, transfers or
 // journals shares, which is no share event (D23) whatever its kind.

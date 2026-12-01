@@ -169,15 +169,26 @@ type doubt struct {
 	// settled.
 	reason Reason
 	// alt is what taking r otherwise adds to what the rows do not explain
-	// of a stretch between whose anchors' fetches it was posted; beyond
-	// says that taking it otherwise moves what no tolerance holds, such as
-	// shares of an instrument that the store does not name; and open that
-	// what it moved is not all known, so that nothing settles it.
-	alt    holdings
-	beyond bool
-	open   bool
+	// of a stretch between whose anchors' fetches it was posted: of a
+	// doubt that moves what no instrument of the store is, such as a money
+	// market fund's shares that a MONEY_MARKET row may have bought, what it
+	// moves of that too (unseen), which no tolerance holds; and open says
+	// that what r moved is not all known, so that nothing settles it, nor
+	// any doubt that it may offset.
+	alt  holdings
+	open bool
 	// settled says that a stretch settles it (settleDoubts).
 	settled bool
+}
+
+// unseen returns the id, in a doubt's alt, of what the doubt taken
+// otherwise moves that no instrument of the store is, of the kind and of
+// the instrument id that it is named by: an id that no instrument has, of
+// which no tolerance holds anything, so that a stretch whose rows it would
+// leave unexplained agrees with the doubt taken otherwise only when another
+// doubt of the stretch taken otherwise moves as much of it back.
+func unseen(kind, id string) string {
+	return "\x00" + kind + "\x00" + id
 }
 
 // doubtFlags are the flags that question whether a counted row counts as
@@ -189,19 +200,21 @@ var doubtFlags = []string{
 	"unpaired_reversal",
 }
 
-// restatedFlags are the flags that say that a counted History row's
-// quantity may be on the basis of a later split than its day's (D23):
-// another export shows it with another quantity, or the API row it is
-// linked to does.
-var restatedFlags = []string{"restated_quantity", "differs_from_api"}
+// restated is the flag that says that a counted History row's quantity may
+// be on the basis of a later split than its day's (D23): another export
+// shows it with another quantity. A History row linked to an API row never
+// counts, whatever quantity each gives (differs_from_api), so that the API
+// row's quantity is the one used: RS §3.3 shows it on its day's basis, and
+// whether the API restates a quantity is S2, which is still open.
+const restated = "restated_quantity"
 
 // tdaTrade matches the description of a row of TD Ameritrade's history that
-// is a trade, "TDA TRAN - Bought 100 (XYZ) @12.3400", in any case (R3).
-var tdaTrade = regexp.MustCompile(`(?i)^TDA TRAN - (BOUGHT|SOLD)\b.*\(.+\).*@`)
+// is a trade, "TDA TRAN - Bought 100 (XYZ) @12.3400", in any case (R3), and
+// gives which way it traded and the symbol.
+var tdaTrade = regexp.MustCompile(`(?i)^TDA TRAN - (BOUGHT|SOLD)\b.*\((.+)\).*@`)
 
-// maxFlips is how many rows placed by assumption the anchors of a stretch
-// may hold between them for the stretch to settle them: it tries each
-// other placement of them (settleAssumed).
+// maxFlips is how many doubts a stretch may hold for it to settle any of
+// them: it tries each set of them taken otherwise (settle).
 const maxFlips = 10
 
 // doubtsOf finds a's doubts (D27): of each of its uncounted rows that move
@@ -209,15 +222,15 @@ const maxFlips = 10
 // API row that does not count, linked_api_uncounted (R7); of its counted
 // rows, an option's end whose sign nothing settles (option_end_sign), a
 // row that is PENDING (pending_row), flagged by doubtFlags (doubtful_row),
-// a sweep without its opposite (sweep_unpaired), an awaits_probe
-// MONEY_MARKET row of cash without a fund's shares (money_market_cash, RH
-// S8), a TD Ameritrade row whose description is a trade that moved no
+// a sweep without its opposite (sweep_unpaired), a MONEY_MARKET row of
+// cash without a fund's shares, whatever its category (money_market_cash,
+// RH S8), a TD Ameritrade row whose description is a trade that moved no
 // shares (tda_trade, R3), and a row of shares flagged symbol_unsure (R7),
 // each by the first of these that it is; of each row that an admitted
 // anchor of its chain places by assumption and that moved something,
 // posting_assumed of the anchor (R4); and, apart, the counted rows of
-// shares whose quantity may be restated (restatedFlags), which the prices
-// step settles by their own price when no stretch does
+// shares whose quantity may be restated (restated), which the prices step
+// settles by their own price when no stretch does
 // (quantity_basis_unknown). A row that moved nothing, as a History row of
 // 0.0000 shares and no cash, is in no doubt: it moved less than History's
 // places. Then it settles them by the stretches (settleDoubts).
@@ -275,7 +288,15 @@ func (a *account) doubtsOf() {
 }
 
 // rowDoubt returns the doubt of r, a counted row of a that has a day, nil
-// for none (doubtsOf).
+// for none (doubtsOf). Taken otherwise, a row flagged by doubtFlags, a
+// PENDING row and a sweep without its opposite do not count, and an
+// option's end takes the other sign; a MONEY_MARKET row of cash bought or
+// sold as many shares of a money market fund as it moved dollars, and a
+// TD Ameritrade trade moved shares of its symbol, which way its
+// description says, both unseen by any instrument of the store; a row
+// flagged symbol_unsure moved another security than the one that the store
+// names, unseen; and a row whose quantity may be restated moved another
+// quantity, as much of its instrument unseen.
 func (a *account) rowDoubt(r *row) *doubt {
 	if r.unknown() {
 		// It breaks every path that it enters already (unknown_row).
@@ -310,23 +331,35 @@ func (a *account) rowDoubt(r *row) *doubt {
 		code = "sweep_unpaired"
 		text = fmt.Sprintf("%s is a sweep without its opposite, so that whether the cash it moved left the account's value is in doubt (S7), "+
 			"and no stretch whose snapshots agree shows that it did", r.Ref)
-	case r.Kind == "MONEY_MARKET" && slices.Contains(r.Flags, "awaits_probe") && !shares && r.moved.cash != 0:
-		code, d.beyond = "money_market_cash", true
+	case r.Kind == "MONEY_MARKET" && !shares && r.moved.cash != 0:
+		// A dollar a share, in millionths of a share.
+		code, d.alt = "money_market_cash", holdings{micros: map[string]int64{unseen("money market fund", ""): -r.moved.cash * 10_000}}
 		text = fmt.Sprintf("%s, a MONEY_MARKET row of cash and no fund's shares, may have moved as many shares of a money market fund (S8), "+
 			"and no stretch whose snapshots agree shows that it did not", r.Ref)
 	case slices.Contains(r.Flags, "tda_history") && tdaTrade.MatchString(r.Description) && len(r.Moves) == 0:
-		code, d.beyond = "tda_trade", true
+		m := tdaTrade.FindStringSubmatch(r.Description)
+		way := int64(1_000_000)
+		if strings.EqualFold(m[1], "sold") {
+			way = -way
+		}
+		code, d.alt = "tda_trade", holdings{micros: map[string]int64{unseen("tda_trade", strings.ToUpper(strings.TrimSpace(m[2]))): way}}
 		text = fmt.Sprintf("%s, a row of TD Ameritrade's history whose description is a trade, moved no shares, so that the shares it traded "+
 			"may be in no row of the store (S12), and no stretch whose snapshots agree shows that they are", r.Ref)
 	case slices.Contains(r.Flags, "symbol_unsure") && shares:
-		code, d.beyond = "symbol_unsure", true
+		code, d.alt = "symbol_unsure", holdings{}
+		for id, m := range r.moved.micros {
+			d.alt.addMicros(id, m)
+			d.alt.addMicros(unseen(code, id), -m)
+		}
 		text = fmt.Sprintf("%s is flagged symbol_unsure: History's exports name two symbols for it, so that which security it moved is in doubt, "+
 			"and no stretch whose snapshots agree shows that it moved %s", r.Ref, strings.Join(r.idsOf(), " and "))
-	case slices.ContainsFunc(restatedFlags, func(f string) bool { return slices.Contains(r.Flags, f) }) && shares:
-		code, d.beyond = "quantity_basis_unknown", true
-		flag := restatedFlags[slices.IndexFunc(restatedFlags, func(f string) bool { return slices.Contains(r.Flags, f) })]
-		text = fmt.Sprintf("%s is flagged %s: its quantity may be on the basis of a split after its day, as another export or the API restates it, "+
-			"and neither its own price nor a stretch whose snapshots agree shows that it is on its day's", r.Ref, flag)
+	case slices.Contains(r.Flags, restated) && shares:
+		code, d.alt = "quantity_basis_unknown", holdings{}
+		for id, m := range r.moved.micros {
+			d.alt.addMicros(unseen(code, id), m)
+		}
+		text = fmt.Sprintf("%s is flagged %s: its quantity may be on the basis of a split after its day, as another export restates it, "+
+			"and neither its own price nor a stretch whose snapshots agree shows that it is on its day's", r.Ref, restated)
 	default:
 		return nil
 	}
@@ -351,124 +384,143 @@ func (r *row) idsOf() []string {
 }
 
 // settleDoubts settles a's doubts by its stretches that a carrier covers
-// whole and whose snapshots agree (D27), each as the store counts it:
-//
-//   - a doubt of a row, posted between the anchors' fetches with
-//     certainty, by a stretch that, the row taken otherwise, would not
-//     agree; so that Schwab's own snapshots agree with the store's counting
-//     of it and not with the other;
-//   - the rows that the two anchors of a stretch place by assumption, all
-//     of them at once, when the stretch would not agree were any of them,
-//     or any two or more, posted on the other side of an anchor's fetch
-//     (settleAssumed).
-//
-// A doubt of a row whose amount or quantity is not known is settled by
-// none, and nor is one taken otherwise within the stretch's tolerance.
+// whole and whose snapshots agree (D27), each as the store counts it, all
+// of a stretch's together (settle).
 func (a *account) settleDoubts() {
 	for k, s := range a.stretches {
 		if !s.Crossable || !s.Agrees {
 			continue
 		}
 		x, y := a.chain[k], a.chain[k+1]
-		delta := holdings{cash: s.CashCents, micros: s.Micros}
-		tol := toleranceOf(x, y, a.postedIn(x.FetchedAt, y.FetchedAt))
-		for _, d := range slices.Concat(a.doubts, a.restated) {
-			r := d.r
-			_, atX := r.postedBy(x.FetchedAt)
-			_, atY := r.postedBy(y.FetchedAt)
-			if d.settled || d.open || r.undated || atX || atY || !r.at.After(x.FetchedAt) || r.at.After(y.FetchedAt) {
-				continue
-			}
-			if d.beyond {
-				d.settled = true
-				continue
-			}
-			other := delta.clone()
-			other.add(d.alt, 1)
-			if !tol.widened(r).within(other) {
-				d.settled = true
-			}
-		}
-		a.settleAssumed(x, y, delta, tol)
+		a.settle(x, y, holdings{cash: s.CashCents, micros: s.Micros}, toleranceOf(x, y, a.postedIn(x.FetchedAt, y.FetchedAt)))
 	}
 }
 
-// settleAssumed settles the rows that x and y, the anchors of a stretch
-// that a carrier covers whole and that agrees, by what its rows do not
-// explain, delta, within tol, place by assumption, when no other placement
-// of them agrees: each such row posted on the other side of one anchor's
-// fetch than that anchor takes it, and each set of two or more, would leave
-// delta beyond the tolerance, which widens for each History row among
-// them. A row that the posting rule places at or before an anchor's fetch,
-// posted after it instead, takes what it moved out of the anchor's opening
-// holdings, and one placed after it puts it in; the first anchor's opening
-// holdings are taken from delta, and the second's added to it. So two
-// anchors that misplace one row alike, as one fetched at 00:05 and one at
-// 09:00 of the day that History dates interest of the evening before, which
-// leave delta as it is, settle nothing; nor does a stretch whose anchors
-// place more than maxFlips rows by assumption.
-func (a *account) settleAssumed(x, y *anchor, delta holdings, tol tolerance) {
-	var flips []*doubt
-	for _, z := range []*anchor{x, y} {
-		flips = append(flips, z.doubts...)
+// settle settles the doubts of the stretch from x to y, which a carrier
+// covers whole and which agrees, by what its rows do not explain, delta,
+// within tol. Its doubts are those that no stretch settles yet of the rows
+// that may have been posted between x's fetch and y's: a doubt of a row
+// whose posting window holds neither fetch, posted between them; one of a
+// row whose posting window holds either, which may be; and the rows that x
+// and y place by assumption. Each of them taken otherwise adds its alt to
+// delta, and widens the tolerance by 50 millionths of each instrument that
+// it moves, of a History row: a row that the posting rule places at or
+// before its anchor's fetch, posted after it instead, takes what it moved
+// out of the anchor's opening holdings, and one placed after it puts it in,
+// the first anchor's opening holdings being taken from delta and the
+// second's added to it. A doubt of a row posted between the fetches, or of a
+// row placed by assumption, is settled when no set of the doubts that holds
+// it, taken otherwise, agrees: Schwab's own snapshots then agree with the
+// store's counting of it, and with no other, however the others are taken.
+// So two doubts that offset each other, as a sweep out and its opposite back
+// that the store does not pair, or the purchase of a money market fund and
+// its sale by two MONEY_MARKET rows, settle nothing, nor do two anchors that
+// misplace one row alike, as one fetched at 00:05 and one at 09:00 of the
+// day that History dates interest of the evening before; and a restated
+// quantity, whose other quantity is not known, is settled only when no other
+// of the doubts moves its instrument. No doubt is settled of a stretch that
+// holds more than maxFlips of them, or a doubt of a row whose amount or
+// quantity is not known, which may offset any of them.
+func (a *account) settle(x, y *anchor, delta holdings, tol tolerance) {
+	// flips are the doubts, each with what taking it otherwise adds to delta
+	// and to the tolerance, and whether this stretch can settle it.
+	type flip struct {
+		d       *doubt
+		effect  holdings
+		widen   tolerance
+		settles bool
 	}
-	if len(flips) == 0 || len(flips) > maxFlips || !slices.ContainsFunc(flips, func(d *doubt) bool { return !d.settled }) {
+	var flips []flip
+	for _, d := range slices.Concat(a.doubts, a.restated) {
+		r := d.r
+		_, atX := r.postedBy(x.FetchedAt)
+		_, atY := r.postedBy(y.FetchedAt)
+		between := !r.undated && !atX && !atY && r.at.After(x.FetchedAt) && !r.at.After(y.FetchedAt)
+		if d.settled || !between && !atX && !atY && !r.undated {
+			continue
+		}
+		if d.open {
+			return
+		}
+		flips = append(flips, flip{d: d, effect: d.alt, widen: tolerance{}.widened(r), settles: between})
+	}
+	for _, z := range []*anchor{x, y} {
+		for _, d := range z.doubts {
+			if d.settled {
+				continue
+			}
+			before, _ := d.r.postedBy(z.FetchedAt)
+			sign := int64(1)
+			if before != (z == y) {
+				sign = -1
+			}
+			var effect holdings
+			effect.add(d.r.moved, sign)
+			flips = append(flips, flip{d: d, effect: effect, widen: tolerance{}.widened(d.r), settles: true})
+		}
+	}
+	if len(flips) == 0 || len(flips) > maxFlips {
 		return
 	}
-	// The parts of delta that a placement can change, cash first and then
-	// each instrument that a flipped row moves, or that its History places
-	// widen the tolerance of: of each, delta's part and its tolerance, and,
-	// of each flip, what it adds to the part and to its tolerance.
+	// The parts of delta that taking a doubt otherwise can change, cash
+	// first and then each instrument that one moves, or that its History
+	// places widen the tolerance of: of each, delta's part and its
+	// tolerance, and, of each doubt, what it adds to the part and to its
+	// tolerance.
 	ids := []string{""}
-	for _, d := range flips {
-		for _, id := range slices.Concat(slices.Collect(maps.Keys(d.r.moved.micros)), d.r.exact) {
+	for _, f := range flips {
+		for _, id := range slices.Concat(slices.Collect(maps.Keys(f.effect.micros)), slices.Collect(maps.Keys(f.widen.micros))) {
 			if !slices.Contains(ids, id) {
 				ids = append(ids, id)
 			}
 		}
 	}
+	slices.Sort(ids[1:])
 	part, room := make([]int64, len(ids)), make([]int64, len(ids))
 	part[0], room[0] = delta.cash, tol.cash
 	for k, id := range ids[1:] {
 		part[k+1], room[k+1] = delta.micros[id], tol.micros[id]
 	}
-	effects, widens := make([][]int64, len(flips)), make([][]int64, len(flips))
-	for i, d := range flips {
-		z := x
-		if slices.Contains(y.doubts, d) {
-			z = y
-		}
-		before, _ := d.r.postedBy(z.FetchedAt)
-		sign := int64(1)
-		if before != (z == y) {
-			sign = -1
-		}
-		effects[i], widens[i] = make([]int64, len(ids)), make([]int64, len(ids))
-		effects[i][0] = sign * d.r.moved.cash
-		for k, id := range ids[1:] {
-			effects[i][k+1] = sign * d.r.moved.micros[id]
-			if d.r.Source == "file" && slices.Contains(d.r.exact, id) {
-				widens[i][k+1] = historyTolerance
-			}
-		}
-	}
+	// held are the doubts that a set that agrees holds.
+	held := make([]bool, len(flips))
 	for set := uint(1); set < 1<<len(flips); set++ {
 		within := true
-		for k := range ids {
+		for k, id := range ids {
 			v, t := part[k], room[k]
-			for i := range flips {
-				if set&(1<<i) != 0 {
-					v, t = v+effects[i][k], t+widens[i][k]
+			for i, f := range flips {
+				if set&(1<<i) == 0 {
+					continue
+				}
+				if k == 0 {
+					v += f.effect.cash
+				} else {
+					v, t = v+f.effect.micros[id], t+f.widen.micros[id]
 				}
 			}
-			within = within && abs(v) <= t
+			if abs(v) > t {
+				within = false
+				break
+			}
 		}
-		if within {
-			return
+		if !within {
+			continue
+		}
+		for i := range flips {
+			if set&(1<<i) != 0 {
+				held[i] = true
+			}
 		}
 	}
-	for _, d := range flips {
-		d.settled = true
+	for i, f := range flips {
+		if held[i] || !f.settles {
+			continue
+		}
+		if f.d.reason.Code == "quantity_basis_unknown" && slices.ContainsFunc(flips, func(o flip) bool {
+			return o.d != f.d && slices.ContainsFunc(o.d.r.exact, func(id string) bool { return f.d.r.moved.micros[id] != 0 })
+		}) {
+			continue
+		}
+		f.d.settled = true
 	}
 }
 
