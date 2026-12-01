@@ -604,23 +604,36 @@ func holdWriteLock(t *testing.T, path string) {
 }
 
 // A write behind a lock that another connection holds ends with its
-// context, at the deadline: neither SQLite's wait nor the pauses between
-// retries outlast it. SQLite waits 1 ms, so after a second of retries the
-// deadline falls in a pause, which lasts half a second or more by then.
+// context: the pauses between retries do not outlast it. Its context ends
+// as a pause of 400 ms or more starts, once the pauses have grown, and the
+// write ends before that pause would have: a write that waited the pause
+// out could not, while a loaded runner's delay in waking it, which a bound
+// of 50 ms after a deadline did not allow for (216 ms on Windows), leaves
+// it hundreds of milliseconds to spare.
 func TestWaitEndsWithContext(t *testing.T) {
 	t.Parallel()
 	s := newStore(t, Options{BusyTimeout: time.Millisecond})
 	holdWriteLock(t, s.Path())
-	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	deadline, _ := ctx.Deadline()
-	err := s.withWrite(ctx, "adding an account", func(w *wtx) error { return insertAccount(w, "12345678") })
-	late := time.Since(deadline)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("the write: %v, want context.DeadlineExceeded", err)
+	var ended time.Time
+	var pause time.Duration
+	s.testPause = func(d time.Duration) {
+		if pause == 0 && d >= 400*time.Millisecond {
+			ended, pause = time.Now(), d
+			cancel()
+		}
 	}
-	if late > 50*time.Millisecond {
-		t.Errorf("the write ended %v after the deadline, want within 50ms", late)
+	err := s.withWrite(ctx, "adding an account", func(w *wtx) error { return insertAccount(w, "12345678") })
+	took := time.Since(ended)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("the write: %v, want context.Canceled", err)
+	}
+	if pause == 0 {
+		t.Fatal("no pause of 400 ms or more began")
+	}
+	if took >= pause {
+		t.Errorf("the write ended %v after its context did, which a pause of %v outlasts", took, pause)
 	}
 }
 

@@ -560,7 +560,10 @@ $ schwabtx export -what ledger,snapshots
 error: -what ledger,snapshots needs -dir
 ```
 
-[Exports](#exports) has the tables, their columns and formats.
+[Exports](#exports) has the tables, their columns and formats, and how
+`-format pp` and `-format ghostfolio` write the ledger for [Portfolio
+Performance and Ghostfolio](#portfolio-performance-and-ghostfolio) to
+import.
 
 ### Upkeep
 
@@ -1031,9 +1034,15 @@ detail, as `warning: code: detail`.
 ## Exports
 
 ```
-schwabtx export [-store PATH] [-what WHAT] [-format csv|jsonl] [-account ACCOUNT]
+schwabtx export [-store PATH] [-what WHAT] [-format csv|jsonl|pp|ghostfolio] [-account ACCOUNT]
                 [-from DATE] [-to DATE] [-all] [-raw] [-show-accounts] [-o FILE | -dir DIR]
+                [-ghostfolio-manual SYMBOLS]
 ```
+
+`-format csv`, the default, and `-format jsonl` write the store's tables, as
+this section says; `-format pp` and `-format ghostfolio` write the ledger as
+Portfolio Performance and Ghostfolio import it ([Portfolio Performance and
+Ghostfolio](#portfolio-performance-and-ghostfolio)).
 
 `-what` names one of these tables, a comma-separated list of them, or
 `all`; a list and `all` need `-dir`:
@@ -1104,11 +1113,530 @@ entry, counted or not.
   writes them, so that a slow reader of its output (`| less`) keeps no
   transaction open.
 
-Portfolio Performance and Ghostfolio formats are not written yet. The ledger
-holds what both need (the type from the category, the security by symbol or
-CUSIP, shares, gross, fees, net, date; journal pairs mark moves between your
-accounts), so they will be `-format pp` and `-format ghostfolio` over the
-same rows.
+### Portfolio Performance and Ghostfolio
+
+`-format pp` writes the ledger as [Portfolio
+Performance](https://www.portfolio-performance.info)'s CSV import reads it,
+and `-format ghostfolio` as [Ghostfolio](https://ghostfol.io)'s JSON import
+reads it. Both map the ledger's counted rows, the rows of `-what ledger`, by
+the same rules, and take `-account`, `-from` and `-to` as the ledger does.
+What does not apply is refused, and nothing is written; `-format pp` without
+`-dir`, and `-ghostfolio-manual` without `-format ghostfolio`, before the
+store is opened:
+
+```
+$ schwabtx export -format pp
+error: -format pp writes 5 files; give -dir
+$ schwabtx export -format pp -dir pp -what transactions
+error: -format pp maps the ledger; -what transactions does not apply
+$ schwabtx export -format ghostfolio -all
+error: -format ghostfolio maps the ledger's counted rows; -all does not apply
+$ schwabtx export -format ghostfolio -show-accounts
+error: -format ghostfolio writes no account numbers; -raw and -show-accounts do not apply
+$ schwabtx export -ghostfolio-manual XYZ
+error: -ghostfolio-manual is for -format ghostfolio
+```
+
+- **Files.** `-format pp` writes five files into `-dir DIR`:
+  `pp-account-transactions.csv`, Portfolio Performance's Account
+  Transactions, which holds every move of cash, trades included;
+  `pp-portfolio-transactions.csv`, its Portfolio Transactions, which holds
+  the shares moved without cash, and only its header when there are none;
+  `pp-account-transactions.json` and `pp-portfolio-transactions.json`, an
+  import template ("CSV configuration") for each, labelled `schwabtx v1:
+  account transactions` and `schwabtx v1: portfolio transactions`; and
+  `pp-setup.txt`, which names the accounts to make, gives the steps of the
+  import, the notes, and lists the rows left out or written without a value.
+  `-format ghostfolio` writes `ghostfolio.json` to stdout, to `-o FILE`, or
+  into `-dir DIR` with `ghostfolio-skipped.txt` beside it, which gives the
+  steps of the import, the accounts, the Yahoo tickers the file holds and the
+  notes, and lists the rows left out or written at a price of 0. Each file is
+  written as the other exports' are, readable only by you; neither format
+  writes `manifest.json`. An export of a store that has not changed is the
+  same bytes.
+- **The summary** on stderr names the files written (`ghostfolio.json`
+  alone without `-dir`, whatever `-o` names it), gives each account's
+  coverage by source and the file transactions that wait for you, as for the
+  ledger, then counts the rows left out by their reason, and the rows written
+  without a value, and names the file that lists them:
+
+  ```
+  left out 2 rows (listed in pp/pp-setup.txt): 1 corporate_action, 1 other
+  wrote 1 row of shares moved without cash at a value of 0, which the store does not know (listed in pp/pp-setup.txt)
+  ```
+
+  Without `-dir` it lists the rows themselves, each on a line indented by
+  two spaces. Then come the notes, each after `note: `. A listed row is its
+  day, account, ref and category, and its kind, symbol, amount and quantity
+  when it has them, two spaces apart, then its reason and what you can do:
+
+  ```
+  2026-09-09  Schwab ...398  Cbe0aaf75.1  other  Misc Cash Entry  amount 1.00: other: booked other: set its category with schwabtx edit, or book it by hand
+  ```
+
+**Importing into Portfolio Performance.** `pp-setup.txt` gives these steps,
+read against Portfolio Performance 0.90:
+
+1. Open or make a Portfolio Performance file, in USD or another base
+   currency.
+2. Make the accounts that `pp-setup.txt` names, with exactly those names:
+   for each account, a deposit account in USD, `Schwab ...135 Cash`, then a
+   securities account, `Schwab ...135`, with that deposit account as its
+   reference account. A row whose account Portfolio Performance does not
+   find goes, without a word, to the account its import page shows.
+3. Once, add the templates: File > Import > CSV files, choose
+   `pp-account-transactions.csv`, then the gear button > Import
+   configuration..., once for each `.json` file. They then sit in File >
+   Import > Templates. Portfolio Performance keeps them only once it has
+   been closed normally: close it, and open it again.
+4. Import `pp-account-transactions.csv` with File > Import > Templates >
+   "schwabtx v1: account transactions", then
+   `pp-portfolio-transactions.csv` with "schwabtx v1: portfolio
+   transactions". The templates give the columns by position, dates as
+   `yyyy-MM-dd`, numbers as `0,000.00` and the types' names, so Portfolio
+   Performance reads the files alike in every language and locale. The
+   portfolio file's types (Shares In, Shares Out, Shares Transfer) are known
+   only to its template: imported without it, or as account transactions,
+   the file fails rather than book shares as cash. If the import page shows
+   another type than the template's, or a Value other than the file's,
+   cancel.
+5. On the review page, leave "Convert buy/sell transactions into
+   deliveries" unticked and "Import notes" ticked, leave unticked the rows
+   marked "Transaction does already exist", and check the account columns
+   before Finish. When Portfolio Performance then offers quote providers
+   for the new securities, choose "Do not change configuration": a provider
+   it picks may change a ticker, and the next import would then make the
+   security again. Until both files are in, it may warn that an account
+   holds fewer shares than it sells.
+6. Book by hand, or with Portfolio Performance's own tools, the rows that
+   `pp-setup.txt` lists.
+
+**Importing into Ghostfolio.** `ghostfolio-skipped.txt` gives these steps:
+
+1. Open Portfolio > Activities > Import and choose `ghostfolio.json`. Its
+   first step checks the file without importing it; the import then makes
+   the accounts, with their cash, and the custom asset profiles.
+2. Ghostfolio asks Yahoo for each ticker the file holds, which
+   `ghostfolio-skipped.txt` lists, and refuses the whole file if Yahoo does
+   not know one, saying `activities.N.symbol ("X") cannot be resolved`.
+   Export again with `-ghostfolio-manual X`, or `-ghostfolio-manual all`, to
+   give it a custom profile instead.
+3. Add by hand the rows that `ghostfolio-skipped.txt` lists.
+
+**Accounts** are named by their masked number, never by their nicknames,
+which you can change at Schwab and which would then name an account
+otherwise from one export to the next: `Schwab ...135`, and `Schwab ...135
+(A4)` when an account of a lower ref, such as A1, ends in the same three
+digits. The account of the lowest ref keeps the bare name, and refs only
+grow, so an account that the store learns later never renames one it knew
+before. The names are made over every account of the store, so an account
+has the same name in every export, whatever `-account`, `-from` and `-to`
+select.
+
+- In Portfolio Performance an account is a securities account, `Schwab
+  ...135`, and a deposit account, `Schwab ...135 Cash`. Every row names its
+  accounts: a row of the account file its deposit account in Cash Account,
+  and a trade its securities account too; a row of the portfolio file its
+  securities account. A transfer names the other account in Offset Account
+  (cash) or Offset securities account (shares). `pp-setup.txt` names the
+  accounts that the export's rows are of, and the account that `-account`
+  names.
+- In Ghostfolio an account is `Schwab ...135 (schwabtx)`, so that it is not
+  taken for one you made; its id is a UUID (version 5) made from its ref and
+  masked number, the same in every export, and its comment is `schwabtx A1
+  ...135`. `ghostfolio.json` holds the accounts that the export's rows are
+  of, the account that `-account` names, and the accounts whose snapshots
+  give their cash in the export's days.
+
+A nickname is shown beside the name, in `pp-setup.txt` and
+`ghostfolio-skipped.txt` as `(at Schwab: Joint)` and in a Ghostfolio
+account's comment as `, at Schwab Joint`, each run of spaces and control
+characters in it made one space; not at all when it holds 8 digits or
+more once its other characters are taken out, since they could be an
+account number that masking missed, written `2947.0135`. No file holds a
+full account number.
+
+**Securities.** A row's security is the store's ([`securities`](#securities)),
+by its latest symbol, CUSIP and name, else the row's symbol:
+
+| Security | Portfolio Performance | Ghostfolio |
+| --- | --- | --- |
+| A stock, an ETF or a fund (asset type `EQUITY`, `COLLECTIVE_INVESTMENT`, `MUTUAL_FUND`, `ETF`, or none, as in a History file) whose symbol is a plain ticker: a letter, up to five letters or digits, and a class of up to three letters after `.` or `/` | Ticker Symbol, as Yahoo writes it, a class after a dash: `BRK-B` for `BRK/B` and `BRK.B`, since Portfolio Performance cuts a ticker at its first dot | the same ticker, data source `YAHOO`; a custom profile when the store's last move of its shares, of any day and account, is their removal by a corporate action (a cash merger's, or a reverse split's old shares), since Yahoo may no longer know it, so that every export of the store gives it the same profile; or when `-ghostfolio-manual` names it |
+| An option, by its OCC symbol, a History file's symbol, or the store's contract | Ticker Symbol: its OCC symbol without padding, `XYZ260918C00050000` | a custom profile, asset class `EQUITY` |
+| An option on a future | WKN: its symbol as Schwab writes it, `/ESH25_P5050:XCME`, since Portfolio Performance would cut a ticker at the dot of a strike such as `110.5` | a custom profile |
+| A bond (asset type `FIXED_INCOME`, or a History file's symbol that is a CUSIP with its check digit right), or another security known only by its CUSIP | WKN: its CUSIP | a custom profile with its CUSIP; a bond's of asset class `FIXED_INCOME`, sub-class `BOND` |
+| Anything else | WKN: its symbol | a custom profile |
+
+- **Portfolio Performance** leaves ISIN empty: a CUSIP is no ISIN, and
+  Portfolio Performance takes WKN as it is written, so a later import finds
+  the security by it, which a note says. Security Name is one name for each
+  security, on every row, so that whichever row makes the security in
+  Portfolio Performance names it: its name in the store, the same in every
+  export; else the description of a History file's row of a trade, a
+  journal, a transfer or booked `other` that names it; else its OCC symbol
+  or symbol.
+- **Ghostfolio**'s custom profile (data source `MANUAL`) has as its symbol a
+  UUID (version 5) made from the security, the same in every export, and as
+  its name its OCC symbol, CUSIP or symbol and ` (schwabtx)`. A stock gets
+  one in place of Yahoo's as the table says, and when `-ghostfolio-manual`
+  names it: symbols, comma-separated and in any case, each a symbol or a
+  Yahoo ticker, or `all` for every stock. Interest, fees and taxes are
+  written on three custom profiles of their own, `Interest (schwabtx)`,
+  `Fees (schwabtx)` and `Taxes (schwabtx)`, without an asset class.
+  Ghostfolio values a custom profile at its last trade's price, which a note
+  says.
+- **Units.** A row's shares are its quantity; an option's, its contracts
+  times its multiplier, which is 100, with a note, when the store does not
+  know it. A bond's are its face value, so a price you give it in Portfolio
+  Performance is per 1 of face, its percent price over 100, which a note
+  says. A future is listed, since neither tool holds its position; so is an
+  option on a future whose multiplier the store does not know.
+
+**Rows.** Each row is mapped by what it moves and by its signs, then by its
+category:
+
+| Ledger row | Portfolio Performance | Ghostfolio |
+| --- | --- | --- |
+| Cash in: a `deposit`, `withdrawal`, `journal`, `transfer_in` or `transfer_out` without shares, its amount above 0 | Deposit | nothing: an account's cash is its balances |
+| Cash out: the same, its amount below 0 | Withdrawal | nothing |
+| Cash between two of your accounts: a pair of journals, both in the export, of opposite amounts and no shares | one Transfer (Outbound), from the account that pays, Offset Account the other | nothing |
+| A trade: shares in for cash out, or out for cash in, of a `buy` or `sell`, or of a `transfer_in`, `transfer_out`, `journal`, `deposit` or `withdrawal` | Buy or Sell: Value the cash paid or received, after fees; Fees; Shares | BUY or SELL: quantity; unit price, its gross (its cash before fees) over the quantity; fee |
+| A spread: a `buy` or `sell` without a quantity, of two or more legs of securities | a Buy or Sell of each leg | a BUY or SELL of each leg |
+| A `buy` or `sell` of shares for 0.00 | Shares In or Shares Out, of value 0 | BUY or SELL at 0 |
+| Shares in or out without cash: a `transfer_in`, `transfer_out`, `journal`, `deposit` or `withdrawal` | Shares In or Shares Out, valued at the row's price | BUY or SELL at the row's price, fee 0 |
+| Shares between two of your accounts: a pair of journals, both in the export, of opposite quantities of one security and no cash | one Shares Transfer, from the account they leave, Offset securities account the other, valued at either row's price | a SELL from the account they leave and a BUY into the other, at either row's price |
+| A `dividend`, summed with the others of its account, day and security | Dividend | DIVIDEND: quantity 1, unit price the amount, fee 0 |
+| An `interest` of a bond, its amount above 0 | Dividend of the bond | DIVIDEND of the bond |
+| Any other `interest` above 0 | Interest | INTEREST on `Interest (schwabtx)`: quantity 1, unit price the amount |
+| An `interest` below 0, such as margin interest | Interest Charge | FEE on `Fees (schwabtx)` |
+| A `fee` below 0 | Fees, with the security it names | FEE on `Fees (schwabtx)`: quantity 0, unit price 0, fee the amount |
+| A `fee` above 0, a refund | Fees Refund, with the security it names | listed, as `refund` |
+| A `tax` below 0 | Taxes, with the security it names | FEE on `Taxes (schwabtx)` |
+| A `tax` above 0, a refund | Tax Refund, with the security it names | listed, as `refund` |
+| A History file's Cash Merger or Full Redemption Adj, with the row of its account, day and symbol that takes the shares out | one Sell: the shares of the one, for the cash of the other | one SELL |
+| A History file's end of an option (Expired, Assigned, Exercised, Exchange or Exercise), without cash | Shares Out at 0, or Shares In for a written option | SELL at 0, or BUY |
+
+- **Signs, not names.** A row that moves shares and cash is a trade when
+  they move opposite ways, whatever its category: a `transfer_in` that pays
+  cash for shares is a Buy. A row whose shares and cash move the same way is
+  listed, and so is a `dividend`, `interest`, `fee` or `tax` that moves
+  shares.
+- **Fees.** A trade's fees are its Fees in Portfolio Performance, and its
+  fee in Ghostfolio, whose unit price leaves them out. A credit of fees,
+  below 0, is left in the price, and the row's note says so. A row of cash
+  with fees of its own, such as a wire's, is written at its gross, and its
+  fees as Fees, or a FEE, of their own.
+- **Spreads.** Each leg is written at its cost, and the trade's fees on one
+  leg, the buy of the largest cost, else the sale of the largest, so that
+  the legs' cash adds up to the trade's. Each leg is named by the trade's
+  ref and its number, `REF leg 2`.
+- **Bonds.** A bond's shares moved without cash are valued at its price over
+  100, a percent of face. The interest accrued since a bond's last coupon,
+  which the cash of its trade holds, is a row of its own: what the trade's
+  gross is over face times price over 100, when the store knows the
+  security is a bond, the row has a price, and the difference is above 0 and
+  below a tenth of face times price over 100. It is an Interest Charge, or a
+  FEE, on a buy, and Interest, or INTEREST, on a sale.
+- **Dividends** of one account, day and security, such as a dividend and its
+  adjustment, are written once, as their sum, and the note names them. A sum
+  of 0 is nothing; a negative sum, a dividend taken back, is listed. A
+  return of capital is written as a dividend, as income, since neither tool
+  takes an activity that lowers a holding's cost; a note says so.
+- **Pairs.** A pair is honoured only when it nets as the store's rules make
+  it: a sweep and its opposite in one account, of opposite amounts and no
+  shares; a cancel and the trade it cancels in one account, of opposite
+  amounts and quantities; two journals of opposite amounts and no shares, or
+  of opposite quantities of one security and no cash. A sweep pair, a cancel
+  pair and two journals of one account move nothing in or out of it, and are
+  left out; `pp-setup.txt` counts them. Any other pair, such as one your
+  decision made of rows that do not net, or one whose other row is outside
+  the export's days or account, is mapped row by row: two journals that
+  `-from`, `-to` or `-account` cut apart are cash or shares out of one
+  account and into the other, which add up to the transfer. A cancel with the
+  sign of the trade it cancels (flag `reversal_signs`) is listed, and so is
+  the trade.
+- **Rows of nothing**, without cash or shares, are left out, and
+  `pp-setup.txt` counts them.
+- **Option ends.** Only a History file's end of an option, without cash, is
+  written. It closes the contracts that the export holds of the option in
+  the account, at 0. The signs of such rows are not settled, so the row is
+  written only when the export's own rows hold the contracts the other way,
+  at least as many as it ends; otherwise it is listed, as when the option
+  was opened before `-from`. Its premium is not carried into the trade of
+  the stock, which is a row of its own.
+- **Short sales.** A short sale or a written option is a plain sale, and its
+  cover a buy; the tools show a negative holding between the two, which a
+  note says.
+- **What the export holds.** The tools learn your holdings only from the
+  export's rows. A sale, a delivery or a transfer out of more than the
+  export's own rows hold, but for a short sale or a written option, is
+  written as it is, and a note names the account, the security and how
+  much: the tool will show a short position. Export from an earlier day.
+
+**Listed.** A row that neither format can map exactly is left out and
+listed, with its reason and what you can do:
+
+- `no_date`: Schwab sent no date for it.
+- `inexact`: the store could not read its amount, its fees, or a spread
+  leg's quantity or cost exactly.
+- `late_api_row`: you said it counts from the file, and an API row that may
+  be the same transaction has come since; settle which with `schwabtx edit`.
+- `reversal_signs`: a cancel with the sign of the trade it cancels, so that
+  the cash counts twice.
+- `shape`: a `dividend`, `interest`, `fee` or `tax` that moves shares.
+- `legs`: a row of several securities, which moves their shares in its
+  legs, other than a `buy` or `sell` (a spread) or a row booked `other`;
+  neither format maps it, so book it by hand.
+- `sign_mismatch`: shares and cash that move the same way, or fees more
+  than the cash they are taken from.
+- `zero_quantity`: a `buy` or `sell` of cash that names no shares and is
+  no spread.
+- `legs_mismatch`: a spread whose legs' cash does not add up to its amount.
+- `no_security`: the store names no security for a row that needs one, a
+  spread's leg included.
+- `future`: a future, a spread's leg included, whose position neither tool
+  holds; its daily settlement moves cash.
+- `no_multiplier`: an option on a future whose multiplier the store does not
+  know.
+- `negative_dividend`: dividends that sum to below 0.
+- `two_row_event`: the cash of an event whose shares leave in another row,
+  which the export could not pair with exactly one such row.
+- `cash_in_lieu`: cash for shares that the row does not name, such as cash
+  in lieu of a fraction of a share; book it with its corporate action.
+- `corporate_action`: a row booked `other` of a split, a merger, a
+  spin-off, a stock dividend, a name change, a conversion, a redemption, an
+  exchange, a reorganization or a tender, which neither tool imports; apply
+  it there by hand. A History
+  file may already show quantities as after a split (flag
+  `restated_quantity`).
+- `option_event`: a row booked `other` of an expiration, an assignment or
+  an exercise that is not a History file's end of an option without cash.
+- `expired_sign`: a History file's end of an option whose contracts the
+  export does not hold, or holds the other way.
+- `awaits_probe`: a kind of row the probes have not settled; set its
+  category with `schwabtx edit`.
+- `sweep`: a sweep without its opposite, which the export cannot tell from
+  cash in or out.
+- `other`: any other row booked `other`; set its category with `schwabtx
+  edit`, or book it by hand.
+- `refund`, in Ghostfolio: a fee or a tax refunded, since Ghostfolio takes
+  no negative fee.
+- `needs_value`, in Ghostfolio: shares moved between two of your accounts
+  without a price in the store, which Ghostfolio needs for the sale and the
+  buy; both rows are listed.
+
+Shares moved without cash that the store has no price for are written all
+the same, since leaving them out would leave the holding wrong, and listed
+apart, as `needs_value`: in Portfolio Performance at a value of 0, which you
+set there, a transfer between your accounts included; in Ghostfolio, but for
+such a transfer, at a price of 0: shares in at a cost of 0, and shares out
+as a sale for nothing, which it books as a loss of their whole cost. You
+edit the price there, though an activity you edited is not found again by a
+later import.
+
+**Notes** say, where it applies: that options whose multiplier the store
+does not know are written as 100 units a contract; that returns of capital
+are written as dividends, which in Portfolio Performance their notes say,
+and in Ghostfolio the note lists by their comments; how much of which
+security an account sells or moves out beyond what the export holds; that
+short sales and written options are plain sales; in Portfolio Performance,
+that a CUSIP is in WKN and that a bond's shares are its face value; in
+Ghostfolio, that custom profiles are valued at their last trade's price,
+that shares moved between your accounts are a sale and a buy, which
+restarts their cost, which stocks that left the market an earlier export
+may have written on their Yahoo ticker (see Re-imports below), which
+accounts have no cash in the export's days, which dates of an account's
+cash are left out because of a margin or short balance, that its cash comes
+only from snapshots, that its balances are dated midnight UTC and its
+activities about noon UTC, which a server at UTC+12 or later reads as the
+next day, that a later import adds activities but not cash, that its Import
+dividends would add each dividend again, and that the file is over the
+10 MB that Ghostfolio takes, when it is.
+
+**Order, dates and times.** Rows are written in the order they happened, as
+far as the store knows: by day, then by account, by its name; an account's
+rows of a day with a time, the API's, before those without, a History
+file's, and by their time; a History file's rows of a day in the file's
+order, read backwards when it lists the newest first, as Schwab's do; then
+shares in before shares out, then by ref. Ghostfolio's activities are in the
+same order, its accounts by ref, its custom profiles by symbol. A row's date
+is its day, the trade day in New York:
+
+- Portfolio Performance writes Date as `yyyy-MM-dd`, and Time as the row's
+  time of day in New York, `HH:mm`, when it has one on its day; else Time is
+  empty.
+- Ghostfolio writes an activity's date as its day at noon UTC, and a row
+  with a time on its day its New York time of day over 24 after noon, to
+  the millisecond: 11:54:14 is `2024-04-04T12:29:45.583Z`. Ghostfolio gives
+  an activity the day its server's time zone reads, and an hour about noon
+  UTC is the same day from UTC−11 to UTC+11, and the next day at UTC+12 or
+  later, where midnight would be the day before on a server behind UTC; a
+  note says so. The time keeps one day's activities in their order, which
+  Ghostfolio would otherwise draw by lot. A balance's date is its market
+  date at `T00:00:00.000Z`, as Ghostfolio writes them, so a server behind
+  UTC shows it a day early; a note says so.
+
+A row's amounts are dollars with two places, without grouping, and never
+negative: its type says which way they go. Shares have up to six places, and
+Ghostfolio's unit prices of trades and dividends up to ten, without trailing
+zeros. The currency is USD.
+Portfolio Performance's ISIN and Taxes are always empty: a withholding is a
+Taxes row of its own.
+
+**Notes on rows.** Each row of Portfolio Performance has as its Note
+`schwabtx`, the account's ref and the row's (`schwabtx A1 T73508261950`),
+with `+` between the refs of rows written as one, a spread's leg as `REF
+leg 2`, and for a transfer the other row's after ` / `; then the
+row's description; what the export says of it, in brackets, such as `[the
+fees of REF]`, `[the sum of REF, REF]`, `[a return of capital]`, `[a credit
+of fees, in the price]` or `[the option's end (expired); its premium is not
+carried into a trade of the stock]`; and its flags that need attention,
+`[flags: unpaired_journal]`. Each activity of Ghostfolio has as its comment
+`schwabtx`, the account's ref and its rows' refs, the same, and nothing that
+a later export could write otherwise, so that Ghostfolio finds it again. For
+the walk-through's dividend of BND, its withholding and its reinvestment,
+`pp-account-transactions.csv` holds:
+
+```
+2024-04-04,11:54,Dividend,3.86,USD,,,,,,BND,VANGUARD TOTAL BOND MARKET ETF,Schwab ...135 Cash,,,schwabtx A1 T73508261950: Ordinary Dividend~BND
+2024-04-04,11:54,Taxes,1.16,USD,,,,,,BND,VANGUARD TOTAL BOND MARKET ETF,Schwab ...135 Cash,,,schwabtx A1 T73508261954: W-8 Withholding~BND
+2024-04-04,11:56,Buy,2.70,USD,0.00,,0.0378,,,BND,VANGUARD TOTAL BOND MARKET ETF,Schwab ...135 Cash,,Schwab ...135,schwabtx A1 T73508261946: Dividend Reinvest
+```
+
+and `ghostfolio.json` the three activities:
+
+```json
+{
+  "accountId": "7356f0cc-13b9-5571-8ab1-b953af2dd24b",
+  "comment": "schwabtx A1 T73508261950",
+  "currency": "USD",
+  "dataSource": "YAHOO",
+  "date": "2024-04-04T12:29:45.583Z",
+  "fee": 0.00,
+  "quantity": 1,
+  "symbol": "BND",
+  "type": "DIVIDEND",
+  "unitPrice": 3.86
+},
+{
+  "accountId": "7356f0cc-13b9-5571-8ab1-b953af2dd24b",
+  "comment": "schwabtx A1 T73508261954",
+  "currency": "USD",
+  "dataSource": "MANUAL",
+  "date": "2024-04-04T12:29:45.625Z",
+  "fee": 1.16,
+  "quantity": 0,
+  "symbol": "864c0603-a50c-5292-8578-cea571fb0156",
+  "type": "FEE",
+  "unitPrice": 0
+},
+{
+  "accountId": "7356f0cc-13b9-5571-8ab1-b953af2dd24b",
+  "comment": "schwabtx A1 T73508261946",
+  "currency": "USD",
+  "dataSource": "YAHOO",
+  "date": "2024-04-04T12:29:50.291Z",
+  "fee": 0.00,
+  "quantity": 0.0378,
+  "symbol": "BND",
+  "type": "BUY",
+  "unitPrice": 71.4285714286
+}
+```
+
+**Cash in Ghostfolio.** Ghostfolio takes no activity for cash in or out: an
+account's cash is its balances. `ghostfolio.json` gives an account's cash,
+the `cash_cents` of [`snapshots`](#snapshots), at each market date of the
+export's days that a snapshot of it not taken during a session stands for,
+the latest of the date. A date whose snapshot holds a current
+`marginBalance` or `shortBalance` other than 0 is left out, since its cash
+figure leaves them out, and a note names it.
+
+**Limits.**
+
+- **Cash in Ghostfolio** is right only at the snapshots' dates: there is
+  none before the first, and between two it is off by the trades between
+  them, until the next. A snapshot every day ([`schwabtx
+  snapshot`](../cmd/schwabtx/README.md#snapshots)) keeps it close.
+- **Splits** and the other corporate actions are listed, for you to apply in
+  each tool by hand; neither format writes them.
+- **Shares without a price** are written at 0, and listed, for you to value
+  in each tool, except that Ghostfolio leaves out a transfer of them between
+  your accounts, and lists both rows.
+- **Re-imports.** Export only the days after the last import (`-from`), and
+  import each day once. Portfolio Performance marks a row as a possible
+  duplicate when it already holds one of the same day, amount, shares,
+  security and type, and imports it only if you tick it; it does not compare
+  the rows of one file with each other. Ghostfolio skips an activity when it
+  holds one with the same comment, date, type, symbol, quantity, unit price
+  and fee, and an account it already holds, with its balances: a later
+  import adds activities, not cash, so update the balances in Ghostfolio, or
+  delete the account's activities and the account before importing it again.
+  An activity you edited there, or one whose row the store has restated
+  since, is not found again. A stock that leaves the market by a corporate
+  action, such as a cash merger, is written on a custom profile by every
+  export once the store holds its removal, but an export made before then
+  wrote it on its Yahoo ticker, and those activities stay there in
+  Ghostfolio. When an export writes such a stock and the store holds moves
+  of its shares before the export's first day, a note names it and its first
+  day: delete its activities on the Yahoo ticker in Ghostfolio, and import
+  an export from that day, which writes them on the custom profile.
+- **Ghostfolio takes up to 10 MB** in one file; a note says when the file is
+  over, and `-from` and `-to` make it smaller.
+
+## Cash flows
+
+`schwabtx flows` (and `Store.Flows`) reads the external cash flows of a set
+of accounts over days, from the ledger's counted rows, for the returns of
+milestone 4: what came into an account from outside it, or left it.
+
+- **Flows of an account**: rows of category `deposit`, `withdrawal`,
+  `transfer_in`, `transfer_out` and `journal`, positive into the account.
+  A cash row's flow is its `gross`, its amount before its own fees, which
+  are part of the return. Shares moved in or out are a flow of their value
+  at the row's price, or at its journal partner's, a bond's in percent of
+  its face, with the cash the row moved besides them before its own fees (a
+  History file row's Fees & Comm, an API row's legs of a fee type), and of
+  unknown value without a price or of a quantity off the grid. An API row
+  of several securities, which the ledger keeps without a quantity, moves
+  the shares of each of its legs of a security, each at its leg's price or
+  at its partner's for that security; its value is unknown when one of
+  them has no price, or a quantity off the grid. A journal that your
+  decision paired within one account, and that nets, is none; one whose
+  other side `-from` or `-to` cuts off is a flow on its side inside the
+  days, as the exports map it (see [Portfolio Performance and
+  Ghostfolio](#portfolio-performance-and-ghostfolio)).
+- **Flows of the set**: those of its accounts, less the pairs of journals
+  between two of them on one day that net, of opposite cash and no shares
+  or of opposite shares of one security and no cash, which cancel
+  (`Internal`). A pair that your decision made of rows that do not net, or
+  of shares of several securities, stays a flow at both ends, as the
+  exports map it row by row. A journal whose two sides are a day apart
+  stays a flow at both ends, which keeps a daily return neutral; one whose
+  other account is outside the set, or whose other side is outside the
+  days, is a flow of the set.
+- **No flows**: trades, those the rules could not read and booked `other`
+  among them, dividends, interest, fees and taxes, which are the return;
+  sweeps, a History file's holdings and corporate actions, cancels.
+- **Warnings**: `unvalued_shares` (shares moved without a price, or of a
+  quantity off the grid), `shares_with_cash` (cash besides the row's own
+  fees), `unknown_amount` (an amount off the grid), `unclassified_shares` (a
+  row booked `other` that moves shares, by its quantity or a leg's: if it
+  is a transfer, set its category; or a journal or transfer of shares of a
+  quantity off the grid, over whose day a return is not to be trusted),
+  `unclassified_cash` (cash booked `other` that nothing classifies, counted
+  as return), `unexpected_sign`, `unpaired_journal` (a journal you booked
+  without its other side), `late_api_row` (a file row that may count
+  twice), and `not_whole`: days from the account's first row, or `-from`,
+  to its last, or `-to`, that neither the API nor a complete History file
+  covers. File transactions waiting for you are counted, and hold no flow.
+
+The return math itself is `internal/returns`: the time-weighted return,
+daily as Portfolio Performance's TTWROR, `(V_t + O_t) / (V_{t−1} + I_t)` with
+flows in from the day's start and out from its end, bridged by Modified
+Dietz over days without a value; the money-weighted return, the XIRR of the
+investor's cash; and annualized rates only over a year or more, as GIPS
+asks. Valuing each day is the next part of milestone 4.
 
 ## Backup and restore
 

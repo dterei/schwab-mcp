@@ -31,7 +31,7 @@ Schwab & Co.
 | [`schwabtx snapshot`](cmd/schwabtx/README.md#snapshots): save your current positions and balances; [run it daily](cmd/schwabtx/schedule) with launchd, cron or Task Scheduler | Works |
 | [The store](docs/store.md) (milestone 2): `schwabtx import` of snapshots, of `schwabtx transactions -json` and of [schwab.com's History and Realized Gain/Loss exports](docs/schwab-exports.md), each transaction counted once and classified; `status`, `edit` to settle what it flags; `export` as CSV or JSON Lines; backups | Works |
 | `schwabtx sync`: your whole history from Schwab's API into the store, kept current (milestone 2) | Waits for the live probes |
-| Export formats for Portfolio Performance and Ghostfolio (milestone 2) | Planned |
+| [Export formats for Portfolio Performance and Ghostfolio](docs/store.md#portfolio-performance-and-ghostfolio) (milestone 2): `schwabtx export -format pp` and `-format ghostfolio` write the ledger for each to import, and list what neither can hold | Works, not yet imported into either tool |
 | Go client for Schwab's API (milestone 1): the login, retries under a shared rate limit, and the account records | In progress, internal for now |
 | [`schwab-mcp`](docs/mcp.md) (milestone 3): a read-only MCP server over stdio for your accounts, balances, positions, transactions and orders, from Schwab and the store, account numbers masked; `schwabtx setup` saves its config | Works, not yet tried against a real account |
 | Market data in the MCP server (milestone 3): quotes, price history, option chains and expirations, instrument search and fundamentals, market hours, movers | Works, not yet tried against a real account |

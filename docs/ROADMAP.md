@@ -349,12 +349,28 @@ The data your return calculators need, kept complete and current.
       positions and balances, closed lots, coverage, gaps and flags, with
       raw JSON optional. Each account's coverage by source is printed with
       it, and an export of an unchanged store is the same bytes
-- [ ] Export formats for existing tools: Portfolio Performance and Ghostfolio.
-      What is left is the two formats: the ledger already holds what both
-      need (the type from the category, the security by symbol or CUSIP,
-      shares, gross, fees, net, date; journal pairs mark moves between your
-      accounts), so they will be `schwabtx export -format pp` and
-      `-format ghostfolio` over the same rows
+- [x] Export formats for existing tools: Portfolio Performance and
+      Ghostfolio. `schwabtx export -format pp` writes the ledger as
+      Portfolio Performance's CSV import reads it, its account and its
+      portfolio transactions, with a template to import each through, which
+      reads them alike in every language and locale, and a setup text that
+      names the accounts to make; `-format ghostfolio` writes it as
+      Ghostfolio's JSON import reads it, the accounts with their cash from
+      the snapshots, the activities, and a custom profile for each security
+      that Yahoo would not find. One plan of the counted rows serves both: a
+      row is mapped by what it moves and its signs; a pair counts as one only
+      when it nets, so a journal that the export's days cut in two is cash
+      out of one account and into the other; one day's dividends of a
+      security are written as their sum, a spread leg by leg, a cash
+      merger's two rows as one sale, a bond's accrued interest as a row of
+      its own; and a History file's end of an option closes the position the
+      export holds. A row that neither tool can hold exactly, such as a
+      split, is left out and listed, with why and what to do, never guessed;
+      shares without a price are written at 0 and listed, except that
+      Ghostfolio leaves out a transfer of them between your accounts and
+      lists both rows. Accounts are named by their masked number, the same
+      in every export, and no file holds a full account number (see
+      [the store](store.md#portfolio-performance-and-ghostfolio))
 - [x] `schwabtx accounts`, `positions` and `balances` for quick lookups:
       each account's nickname, type and value; its positions, with
       quantity, average cost, value, cost basis and open profit or loss,
@@ -467,9 +483,10 @@ comes once `schwabtx sync` exists.
 
 ### M4. Returns and performance
 
-- [ ] Per-account and whole-portfolio views of the cash flows classified in
+- [x] Per-account and whole-portfolio views of the cash flows classified in
       milestone 2 (a journal between two of your accounts is external to each
-      but internal to the total)
+      but internal to the total): `schwabtx flows`, with what a return over
+      them should warn of
 - [ ] Valuation series: exact from snapshots where they exist. Before the
       first snapshot, holdings and cash are rebuilt backwards from it by
       undoing each transaction, so positions bought or transferred in before
@@ -479,7 +496,9 @@ comes once `schwabtx sync` exists.
       options, bonds), the gap is reported rather than guessed
 - [ ] Time-weighted return (daily chain-linked, Modified Dietz where daily
       values are missing) and money-weighted return (XIRR), per account and
-      in total, over any period
+      in total, over any period. The math is done (`internal/returns`), with
+      Portfolio Performance's, Excel's and LibreOffice's examples as tests;
+      the returns wait for the valuation series
 - [ ] Benchmarks from price history, such as an S&P 500 ETF. Total return
       needs the benchmark's dividends, which the API does not keep: price bars
       carry none and a quote shows only the latest one. Unless daily bars
@@ -659,14 +678,14 @@ Everything planned, by area.
 | History | Local store of transactions, snapshots and schwab.com's files, with backups | done |
 | History | Import of schwab.com History and Realized Gain/Loss CSVs, each transaction counted once | done |
 | History | CSV and JSON Lines export | done |
-| History | Portfolio Performance and Ghostfolio export | M2 |
+| History | Portfolio Performance and Ghostfolio export | done |
 | Lookups | Accounts, positions and balances at a glance (`schwabtx accounts`, `positions`, `balances`) | done |
 | MCP | Read-only tools for accounts, balances, positions and transactions | done |
 | MCP | Read-only tools for orders | done |
 | MCP | Read-only tools for market data | done |
 | MCP | Resources, a prompt, structured output, tool annotations, masked account numbers | done |
 | MCP | Streamable HTTP on `127.0.0.1`, with a token and an `Origin` check | M7 |
-| Returns | Per-account and whole-portfolio cash flows | M4 |
+| Returns | Per-account and whole-portfolio cash flows | done |
 | Returns | Daily valuation series, exact or rebuilt, with gaps reported | M4 |
 | Returns | TWR, MWR/XIRR, Modified Dietz, per account and in total | M4 |
 | Returns | Benchmarks, income, fees, realized and unrealized gains | M4 |
