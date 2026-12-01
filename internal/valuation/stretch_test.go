@@ -2,6 +2,7 @@ package valuation
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -31,6 +32,8 @@ func TestStretch(t *testing.T) {
 	t.Run("History's places", testStretchHistoryPlaces)
 	t.Run("cash rounding", testStretchCashRounding)
 	t.Run("crossable", testStretchCrossable)
+	t.Run("a row posted near an anchor", testStretchNearAnchor)
+	t.Run("refused and twin anchors", testStretchRefusedAndTwins)
 }
 
 // RM's example 2 (the method's research, §5.5): S1, fetched at 20:30 New
@@ -41,6 +44,15 @@ func TestStretch(t *testing.T) {
 // the command that counts it; a gone row of 99.00 does not. Two held-out
 // deposits of 100.00 and 150.00 explain it together. Every day is covered,
 // so the stretch is crossable, and it does not agree.
+//
+// A candidate explains Δ only the way that its command would settle it.
+// Counting a held-out deposit takes it out of Δ, so one of 250.00 does not
+// explain S2 holding 250.00 less than the rows give, and of two held-out
+// deposits of 500.00 and 250.00 against 250.00 only the second does. Not
+// counting a counted deposit puts it back: a near_duplicate deposit of
+// 250.00, posted between the fetches though dated before S1, is a
+// candidate, and explains S2 holding 250.00 less, but not 250.00 more,
+// than the rows give.
 func testStretchRM2(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	week := coveredBy(dayRun{"2026-05-01", "2026-05-08"})
@@ -72,14 +84,65 @@ func testStretchRM2(t *testing.T) {
 	if len(s.Candidates) != 2 || !s.Candidates[0].Explains || !s.Candidates[1].Explains {
 		t.Errorf("two held-out deposits of 100.00 and 150.00: %+v, want both to explain it", s.Candidates)
 	}
+
+	// withCash returns S2 holding cents; explains returns the Explains of
+	// each candidate of s, by its ref and why.
+	withCash := func(cents int64) history.ValSnapshot {
+		return snapshotOf(t, "S2", 1, s2.FetchedAt, cents, held{"VTI", 114_000_000, 250})
+	}
+	explains := func(s Stretch) map[string]bool {
+		out := map[string]bool{}
+		for _, c := range s.Candidates {
+			out[c.Ref+" "+c.Why] = c.Explains
+		}
+		return out
+	}
+	duplicate := apiRow("T9", "2026-04-28", at("2026-05-04", 7, 10), 25000)
+	duplicate.Kind, duplicate.Flags = "ACH_RECEIPT", []string{"near_duplicate"}
+	for _, c := range []struct {
+		what      string
+		rows      []history.ValRow
+		uncounted []history.ValRow
+		cash      int64
+		delta     int64
+		want      map[string]bool
+	}{
+		{
+			"a held-out deposit of 250.00, and S2 250.00 short", rows,
+			[]history.ValRow{heldOut("C1.1", 25000)},
+			729781, -25000,
+			map[string]bool{"C1.1 held_out": false},
+		},
+		{
+			"held-out deposits of 500.00 and 250.00, and S2 250.00 over", rows,
+			[]history.ValRow{heldOut("C1.2", 50000), heldOut("C1.3", 25000)},
+			779781, 25000,
+			map[string]bool{"C1.2 held_out": false, "C1.3 held_out": true},
+		},
+		{
+			"a near_duplicate deposit of 250.00, and S2 250.00 over", append(slices.Clone(rows), duplicate), nil, 804781, 25000,
+			map[string]bool{"T9 near_duplicate": false},
+		},
+		{
+			"a near_duplicate deposit of 250.00, and S2 250.00 short", append(slices.Clone(rows), duplicate), nil, 754781, -25000,
+			map[string]bool{"T9 near_duplicate": true},
+		},
+	} {
+		s := stretchOf(t, week, c.rows, c.uncounted, s1, withCash(c.cash))
+		if s.Agrees || s.CashCents != c.delta || len(s.Micros) > 0 || !reflect.DeepEqual(explains(s), c.want) {
+			t.Errorf("%s: %+v, want Δ %d and the candidates' Explains %v", c.what, s, c.delta, c.want)
+		}
+	}
 }
 
 // What the rows do not explain of a stretch may be 50 millionths of an
 // instrument for each History row of it posted between the anchors, since
 // History writes four places, and none for an API row: a History buy of
-// 1.2346 VTI, against 1.234650 or 1.234549 held, agrees, its difference
-// kept; against 1.234651 it does not, unless two History rows bought it;
-// an API row of 1.2346, against 1.234601, does not.
+// 1.2346 VTI, against 1.234650 or 1.234550 held, agrees, its difference
+// kept; against 1.234651 or 1.234549 it does not, unless two History rows
+// bought it; an API row of 1.2346, against 1.234601, does not. A History
+// row "as of" a day before S1's and posted between the anchors is posted
+// inside the stretch, and earns its 50 millionths.
 func testStretchHistoryPlaces(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	week := coveredBy(dayRun{"2026-05-01", "2026-05-08"})
@@ -99,6 +162,10 @@ func testStretchHistoryPlaces(t *testing.T) {
 			fileRow("C1.1", "2026-05-05", "2026-05-05", 0, vtiMove(617_300)),
 			fileRow("C1.2", "2026-05-06", "2026-05-06", 0, vtiMove(617_300))), 111_234_651, true},
 		{"an API row, 1 under", buy(apiRow("T1", "2026-05-05", at("2026-05-05", 11, 0), 0, vtiMove(1_234_600))), 111_234_601, false},
+		{
+			"a History row as of a day before S1's, posted between, 50 under",
+			buy(fileRow("C1.1", "2026-04-30", "2026-05-05", 0, vtiMove(1_234_600))), 111_234_650, true,
+		},
 	} {
 		s2 := snapshotOf(t, "S2", 1, at("2026-05-08", 20, 30), 100000, held{"VTI", c.holds, 250})
 		s := stretchOf(t, week, c.rows, nil, s1, s2)
@@ -146,14 +213,20 @@ func testStretchCashRounding(t *testing.T) {
 
 // A stretch can be crossed when every day from its first anchor's market
 // date to its second's is covered and no row of unknown amount or
-// quantity was posted between their fetches. A row of unknown amount
-// posted between them makes it neither crossable nor agree, and is its
-// candidate, as does one posted at the very instant the second was
-// fetched, which it holds; one posted at the instant the first was
-// fetched, which the first holds, and one of unknown quantity posted
-// after the second change nothing. A day not covered makes it
-// uncrossable, though it agrees; so does an undated row of unknown when.
-// An anchor taken in session stands for its session in this.
+// quantity was posted between their fetches, whatever its day. A row of
+// unknown amount posted between them makes it neither crossable nor agree,
+// and is its candidate, as does one dated before the first's market date
+// and posted between them, and one posted at the very instant the second
+// was fetched, which it holds; one posted at the instant the first was
+// fetched, which the first holds, one of unknown quantity posted after the
+// second, and one of unknown amount dated between them and posted after
+// the second change nothing. A row of unknown quantity posted between
+// them makes it neither crossable nor agree, and is its candidate, while
+// its known amount still enters the sums and the second's opening
+// holdings. A day not covered makes it uncrossable, though it agrees; an
+// undated row of unknown when makes it neither crossable nor agree, and is
+// its candidate. An anchor taken in session stands for its session in
+// this.
 func testStretchCrossable(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	week := coveredBy(dayRun{"2026-05-01", "2026-05-04"}, dayRun{"2026-05-05", "2026-05-08"})
@@ -165,9 +238,11 @@ func testStretchCrossable(t *testing.T) {
 		return x
 	}
 	between := unknown("T1", "2026-05-05", at("2026-05-05", 11, 0))
+	early := unknown("T6", "2026-04-28", at("2026-05-04", 7, 10))
 	atFirst := unknown("T2", "2026-05-01", s1.FetchedAt)
 	atSecond := unknown("T5", "2026-05-08", s2.FetchedAt)
 	after := apiRow("T3", "2026-05-11", at("2026-05-11", 11, 0), 0, history.ValMove{Instrument: "VTI"})
+	late := unknown("T7", "2026-05-05", at("2026-05-11", 11, 0))
 	undated := apiRow("T4", "", time.Time{}, 100)
 	s := stretchOf(t, week, []history.ValRow{between}, nil, s1, s2)
 	want := Stretch{AccountID: 1, From: "S1", To: "S2", Candidates: []Candidate{{
@@ -176,18 +251,36 @@ func testStretchCrossable(t *testing.T) {
 	if !reflect.DeepEqual(s, want) {
 		t.Errorf("a row of unknown amount between:\n%+v\nwant\n%+v", s, want)
 	}
-	if s := stretchOf(t, week, []history.ValRow{atFirst, after}, nil, s1, s2); !s.Crossable || !s.Agrees {
-		t.Errorf("rows of unknown amount or quantity at the first's fetch and after the second's: %+v, want crossable and agrees", s)
+	if s := stretchOf(t, week, []history.ValRow{early}, nil, s1, s2); s.Crossable || s.Agrees ||
+		!slices.ContainsFunc(s.Candidates, func(c Candidate) bool { return c.Ref == "T6" && c.Why == "unknown_row" }) {
+		t.Errorf("a row of unknown amount dated before the first's market date and posted between: %+v, want neither crossable nor agrees", s)
+	}
+	if s := stretchOf(t, week, []history.ValRow{atFirst, after, late}, nil, s1, s2); !s.Crossable || !s.Agrees {
+		t.Errorf("rows of unknown amount or quantity at the first's fetch, after the second's, and dated between and posted after: %+v, "+
+			"want crossable and agrees", s)
 	}
 	if s := stretchOf(t, week, []history.ValRow{atSecond}, nil, s1, s2); s.Crossable || s.Agrees {
 		t.Errorf("a row of unknown amount at the second's fetch: %+v, want neither crossable nor agrees", s)
+	}
+	shares := apiRow("T8", "2026-05-05", at("2026-05-05", 11, 0), -10000, history.ValMove{Instrument: "VTI"})
+	a := accounts(t, inputOf([]history.ValRow{shares}, nil, s1, snapshotOf(t, "S2", 1, s2.FetchedAt, 90000)))[1]
+	ss := a.stretches(week)
+	want = Stretch{AccountID: 1, From: "S1", To: "S2", Candidates: []Candidate{{
+		Ref: "T8", Why: "unknown_row", Settle: "schwabtx edit T8 -count no, if it moved nothing; else none yet: open question U10",
+	}}}
+	if len(ss) != 1 || !reflect.DeepEqual(ss[0], want) {
+		t.Errorf("a row of unknown quantity between:\n%+v\nwant\n%+v", ss, want)
+	}
+	if sums, open := a.sums.at("2026-05-06"), anchorOf(t, a, "S2").open; !sums.equal(holdings{cash: -10000}) || !open.equal(holdings{cash: 100000}) {
+		t.Errorf("a row of unknown quantity between: the sums at 2026-05-06 are %+v and S2's opening holdings %+v, want its amount in both", sums, open)
 	}
 	gap := coveredBy(dayRun{"2026-05-01", "2026-05-04"}, dayRun{"2026-05-06", "2026-05-08"})
 	if s := stretchOf(t, gap, nil, nil, s1, s2); s.Crossable || !s.Agrees {
 		t.Errorf("05-05 not covered: %+v, want agrees and not crossable", s)
 	}
-	if s := stretchOf(t, week, []history.ValRow{undated}, nil, s1, s2); s.Crossable || s.Agrees {
-		t.Errorf("an undated row: %+v, want neither crossable nor agrees", s)
+	if s := stretchOf(t, week, []history.ValRow{undated}, nil, s1, s2); s.Crossable || s.Agrees ||
+		!slices.ContainsFunc(s.Candidates, func(c Candidate) bool { return c.Ref == "T4" && c.Why == "unknown_row" }) {
+		t.Errorf("an undated row: %+v, want neither crossable nor agrees, and it a candidate", s)
 	}
 	during := snapshotOf(t, "S2", 1, at("2026-05-11", 11, 0), 100000)
 	if s := stretchOf(t, week, nil, nil, s1, during); s.Crossable {
@@ -195,5 +288,112 @@ func testStretchCrossable(t *testing.T) {
 	}
 	if s := stretchOf(t, coveredBy(dayRun{"2026-05-01", "2026-05-11"}), nil, nil, s1, during); !s.Crossable {
 		t.Errorf("to a snapshot in the session of 2026-05-11, covered: %+v, want crossable", s)
+	}
+}
+
+// A row whose posting window holds an anchor's fetch, which the posting
+// rule may place on the wrong side of it, is a candidate of the stretch on
+// either side of that anchor, as R4's two cases show. Interest of 3.21
+// dated 2026-04-30 and posted 2026-05-01 was posted at about 21:00 on
+// 04-30, before S1, fetched at 00:05 on 05-01, which holds it, while the
+// rule places it after S1. Held out, the stretch before S1 is 3.21 over,
+// and the row explains it, while the stretch after agrees; counted, the
+// stretch before S1 is 3.21 over and the one after 3.21 short, and the
+// row, which S1 places by assumption, explains each, posted before S1. A
+// row of 05-01 was posted after S1, fetched at 16:05 that day, which does
+// not hold it, while the rule places it before S1. Held out, the stretch
+// after S1 is 3.21 over, and the row explains it; counted, the stretch
+// before S1 is 3.21 short and the one after 3.21 over, and the row
+// explains each, posted after S1.
+func testStretchNearAnchor(t *testing.T) {
+	// snapshot returns a snapshot of account 1 fetched at five past hour on d.
+	snapshot := func(ref string, d nytime.Date, hour int, cents int64) history.ValSnapshot {
+		return snapshotOf(t, ref, 1, nyAt(t, d, hour, 5), cents)
+	}
+	days := coveredBy(dayRun{"2026-04-29", "2026-05-04"})
+	// holdOut returns x held out; explainedBy, C1.1 as the one candidate,
+	// which explains its stretch; and stretch, a crossable stretch of
+	// account 1, which agrees when it leaves no cents unexplained.
+	holdOut := func(x history.ValRow) history.ValRow {
+		x.CountedWhy, x.Flags = "held_out", []string{"held_out"}
+		return x
+	}
+	explainedBy := func(why, settle string) []Candidate {
+		return []Candidate{{Ref: "C1.1", Why: why, Settle: settle, Explains: true}}
+	}
+	held := explainedBy("held_out", "schwabtx edit C1.1 -link none, if no API row is it")
+	assumed := explainedBy("posting_assumed", "none: the store does not know when C1.1 was posted")
+	stretch := func(from, to string, cents int64, candidates []Candidate) Stretch {
+		return Stretch{AccountID: 1, From: from, To: to, Crossable: true, Agrees: cents == 0, CashCents: cents, Candidates: candidates}
+	}
+	for _, c := range []struct {
+		what             string
+		x                history.ValRow
+		snapshots        []history.ValSnapshot
+		heldOut, counted []Stretch
+	}{
+		{
+			"a 00:05 snapshot after interest as of the evening before", fileRow("C1.1", "2026-04-30", "2026-05-01", 321),
+			[]history.ValSnapshot{
+				snapshot("S0", "2026-04-29", 16, 1_000_000),
+				snapshot("S1", "2026-05-01", 0, 1_000_321),
+				snapshot("S2", "2026-05-01", 16, 1_000_321),
+			},
+			[]Stretch{stretch("S0", "S1", 321, held), stretch("S1", "S2", 0, nil)},
+			[]Stretch{stretch("S0", "S1", 321, assumed), stretch("S1", "S2", -321, assumed)},
+		},
+		{
+			"a 16:05 snapshot and a row of that day", fileRow("C1.1", "2026-05-01", "2026-05-01", 321),
+			[]history.ValSnapshot{
+				snapshot("S0", "2026-04-29", 16, 1_000_000),
+				snapshot("S1", "2026-05-01", 16, 1_000_000),
+				snapshot("S2", "2026-05-04", 16, 1_000_321),
+			},
+			[]Stretch{stretch("S0", "S1", 0, nil), stretch("S1", "S2", 321, held)},
+			[]Stretch{stretch("S0", "S1", -321, assumed), stretch("S1", "S2", 321, assumed)},
+		},
+	} {
+		if got := accounts(t, inputOf(nil, []history.ValRow{holdOut(c.x)}, c.snapshots...))[1].stretches(days); !reflect.DeepEqual(got, c.heldOut) {
+			t.Errorf("%s, the row held out:\n%+v\nwant\n%+v", c.what, got, c.heldOut)
+		}
+		if got := accounts(t, inputOf([]history.ValRow{c.x}, nil, c.snapshots...))[1].stretches(days); !reflect.DeepEqual(got, c.counted) {
+			t.Errorf("%s, the row counted:\n%+v\nwant\n%+v", c.what, got, c.counted)
+		}
+	}
+}
+
+// Stretches lie between consecutive admitted anchors (D17): a refused
+// snapshot between two admitted ones ends no stretch, so that one stretch
+// joins its neighbours; of two snapshots of one instant that agree, the
+// first ends the stretch before them and starts the one after, and no
+// stretch lies between them.
+func testStretchRefusedAndTwins(t *testing.T) {
+	week := coveredBy(dayRun{"2026-05-01", "2026-05-08"})
+	// snapshot returns a snapshot of 1,000.00 and 10 VTI fetched at 20:30
+	// New York on d, and stretches the stretches of snapshots.
+	snapshot := func(ref string, d nytime.Date) history.ValSnapshot {
+		return snapshotOf(t, ref, 1, nyAt(t, d, 20, 30), 100000, held{"VTI", 10_000_000, 250})
+	}
+	stretches := func(snapshots ...history.ValSnapshot) []Stretch {
+		return accounts(t, inputOf(nil, nil, snapshots...))[1].stretches(week)
+	}
+	refused := snapshot("S2", "2026-05-05")
+	refused.LiquidationCents = nil
+	delete(refused.Figures, "liquidationValue")
+	want := []Stretch{{AccountID: 1, From: "S1", To: "S3", Crossable: true, Agrees: true}}
+	if got := stretches(snapshot("S1", "2026-05-01"), refused, snapshot("S3", "2026-05-08")); !reflect.DeepEqual(got, want) {
+		t.Errorf("S2 refused between S1 and S3:\n%+v\nwant\n%+v", got, want)
+	}
+	twin := func(ref string) history.ValSnapshot {
+		v := snapshot(ref, "2026-05-05")
+		v.Flags = []string{"snapshot_conflict"}
+		return v
+	}
+	want = []Stretch{
+		{AccountID: 1, From: "S1", To: "S2", Crossable: true, Agrees: true},
+		{AccountID: 1, From: "S2", To: "S4", Crossable: true, Agrees: true},
+	}
+	if got := stretches(snapshot("S1", "2026-05-01"), twin("S2"), twin("S3"), snapshot("S4", "2026-05-08")); !reflect.DeepEqual(got, want) {
+		t.Errorf("S2 and S3, of one instant, agreeing, between S1 and S4:\n%+v\nwant\n%+v", got, want)
 	}
 }

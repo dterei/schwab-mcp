@@ -193,8 +193,8 @@ type Anchor struct {
 	Notes []Reason
 }
 
-// A Split is a split of an instrument: from Ex on, one share is Ratio
-// shares of before.
+// A Split is a split of an instrument: from Ex on, each share of before is
+// Ratio shares.
 type Split struct {
 	// ID is the instrument's id.
 	ID string
@@ -247,8 +247,12 @@ type Candidate struct {
 	// questions it, pending, posting_assumed or unknown_row; Settle is
 	// the command that settles it, or why there is none.
 	Ref, Why, Settle string
-	// Explains says that its cash and quantities, or less them, are what
-	// the rows do not explain, alone or with one other candidate.
+	// Explains says that settling it as Settle says would leave nothing
+	// unexplained, alone or with one other candidate: counting an
+	// uncounted row, or posting between the anchors a row that the
+	// posting rule places outside them, takes its cash and quantities from
+	// what the rows do not explain; not counting a counted row, or posting
+	// outside the anchors a row placed between them, adds them to it.
 	Explains bool
 }
 

@@ -11,7 +11,9 @@ import (
 // it rounds from its float's exact value, so that 4,244.62, a little under
 // in binary, is 424,462 cents; 2.1788 AAPL at 227.51 is 495.698788, 495.70,
 // and on a 2-for-1 basis 991.397576, 991.40; half a cent rounds away from
-// 0 either way; and what is no number, or does not fit, is refused.
+// 0 either way; and what is no number, or does not fit, is refused. An
+// amount is written as dollars with two places, a negative one with a
+// minus sign before it alone.
 func TestCents(t *testing.T) {
 	for _, c := range []struct {
 		r    *big.Rat
@@ -53,5 +55,10 @@ func TestCents(t *testing.T) {
 	}
 	if _, ok := holdingCents(1, 1, Ratio{}); ok {
 		t.Error("holdingCents with the zero Ratio is ok")
+	}
+	for c, want := range map[int64]string{0: "0.00", 5: "0.05", 153217: "1532.17", -5: "-0.05", -105: "-1.05"} {
+		if got := formatCents(c); got != want {
+			t.Errorf("formatCents(%d) = %q, want %q", c, got, want)
+		}
 	}
 }

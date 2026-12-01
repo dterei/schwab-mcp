@@ -79,7 +79,9 @@ func sameMicros(a, b map[string]int64) bool { return holdings{micros: a}.equal(h
 // window or after it is certain. An anchor notes as posting_assumed the
 // rows whose window its fetch falls in, in R4's two cases: a 00:05
 // snapshot after interest "as of" the evening before, and a 16:05
-// snapshot with a row posted that day.
+// snapshot with a row posted that day. An API row with a time and no day
+// is posted at no time the store knows, and is kept out of the rows that
+// are summed.
 func TestPosting(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	interest := fileRow("C1.1", "2026-04-30", "2026-05-01", 321)
@@ -88,6 +90,7 @@ func TestPosting(t *testing.T) {
 	friday := fileRow("C1.4", "2026-05-01", "2026-05-04", 321)
 	timed := apiRow("T1", "2026-04-30", at("2026-04-30", 21, 2), 321)
 	untimed := apiRow("T2", "2026-04-30", time.Time{}, 100000)
+	dayless := apiRow("T3", "", at("2026-04-30", 11, 0), 100)
 	for _, c := range []struct {
 		what            string
 		x               history.ValRow
@@ -114,6 +117,7 @@ func TestPosting(t *testing.T) {
 		{"an API row of no time, and an evening fetch on its day", untimed, at("2026-04-30", 16, 5), true, true},
 		{"an API row of no time, and a morning fetch on its day", untimed, at("2026-04-30", 9, 0), false, true},
 		{"an API row of no time, and a 00:05 fetch after its day", untimed, at("2026-05-01", 0, 5), true, false},
+		{"an API row of a time and no day, and an evening fetch after it", dayless, at("2026-04-30", 16, 5), false, false},
 	} {
 		r, err := newRow(&c.x)
 		if err != nil {
@@ -122,6 +126,9 @@ func TestPosting(t *testing.T) {
 		if before, assumed := r.postedBy(c.fetched); before != c.before || assumed != c.assumed {
 			t.Errorf("%s: posted before %v, assumed %v; want %v, %v", c.what, before, assumed, c.before, c.assumed)
 		}
+	}
+	if a := accounts(t, inputOf([]history.ValRow{dayless}, nil))[1]; len(a.rows) > 0 || len(a.unknown) != 1 {
+		t.Errorf("an API row of a time and no day: in the rows %d times and among the unknown %d, want 0 and 1", len(a.rows), len(a.unknown))
 	}
 
 	for _, c := range []struct {

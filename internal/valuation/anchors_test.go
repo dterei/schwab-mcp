@@ -93,6 +93,19 @@ func demoSnapshots() []history.ValSnapshot {
 // short of its positions, or taken before the calendar, is refused. Two
 // snapshots of one instant that agree are both admitted, and two that do
 // not are both refused.
+//
+// Each rule holds in each of its parts: a snapshot flagged
+// no_account_number is refused (A1); so is one with a position of no short
+// quantity, of no market value, of no instrument, or with what the store
+// could not read (A3). Of two positions, market values 2 cents from
+// longMarketValue are admitted and 3 are refused (A4), as are a
+// liquidation value 2 and 3 cents from the fallback's sum; a money market
+// fund's position is admitted whether longMarketValue counts it or
+// moneyMarketFund holds it, and moneyMarketFund enters the fallback, whose
+// cash is then the liquidation value less the market values; a holding
+// figure of no number leaves the positions unchecked. Two snapshots of one
+// instant that hold the same, of which one is refused, are both refused
+// (A5).
 func TestAnchorAdmission(t *testing.T) {
 	demo := demoSnapshots()
 	as := accounts(t, inputOf(nil, nil, demo...))
@@ -206,5 +219,78 @@ func TestAnchorAdmission(t *testing.T) {
 			!slices.Equal(a.Refused[0].Refs, []string{"S10", "S11"}) {
 			t.Errorf("%s, of an instant whose snapshots differ: %+v, want refused conflict", ref, a.Anchor)
 		}
+	}
+	empty := twin("S10", 0)
+	empty.Positions, empty.Figures["longMarketValue"], empty.LiquidationCents = nil, new(int64(0)), new(int64(0))
+	empty.Figures["liquidationValue"] = empty.LiquidationCents
+	flagged := empty
+	flagged.Ref, flagged.Flags = "S11", []string{"snapshot_conflict", "no_account_number"}
+	oneRefused := accounts(t, inputOf(nil, nil, empty, flagged))[10]
+	for ref, want := range map[string][]string{"S10": {"conflict"}, "S11": {"no_account_number", "conflict"}} {
+		if a := anchorOf(t, oneRefused, ref); a.Admitted || !slices.Equal(codes(a.Refused), want) {
+			t.Errorf("%s, of an instant whose snapshots hold nothing, S11 refused: %+v, want refused %v", ref, a.Anchor, want)
+		}
+	}
+
+	// base returns a snapshot of 1,000.00 and two positions, 603.40 of META
+	// and 500.00 of VTI, and extra.
+	base := func(extra ...held) history.ValSnapshot {
+		return snapshotOf(t, "S12", 12, at, 100000, append([]held{{"META", 1_000_000, 603.40}, {"VTI", 2_000_000, 250}}, extra...)...)
+	}
+	fund := held{"SWVXX", 500_000_000, 1}
+	// fallback leaves out Schwab's holding figures, and adds cents to the
+	// liquidation value; first returns a change of a snapshot's first
+	// position, and figure one that sets Schwab's figure name to cents.
+	fallback := func(v *history.ValSnapshot, cents int64) {
+		for _, name := range holdingFigures {
+			delete(v.Figures, name)
+		}
+		v.LiquidationCents = new(*v.LiquidationCents + cents)
+		v.Figures["liquidationValue"] = v.LiquidationCents
+	}
+	first := func(change func(p *history.ValPosition)) func(v *history.ValSnapshot) {
+		return func(v *history.ValSnapshot) { change(&v.Positions[0]) }
+	}
+	figure := func(name string, cents *int64) func(v *history.ValSnapshot) {
+		return func(v *history.ValSnapshot) { v.Figures[name] = cents }
+	}
+	positionUnread, positionsIncomplete := []string{"position_unread"}, []string{"positions_incomplete"}
+	for _, c := range []struct {
+		what  string
+		v     history.ValSnapshot
+		edit  func(v *history.ValSnapshot)
+		codes []string
+	}{
+		{"flagged no_account_number", base(), func(v *history.ValSnapshot) { v.Flags = []string{"no_account_number"} }, []string{"no_account_number"}},
+		{"a position of no short quantity", base(), first(func(p *history.ValPosition) { p.ShortMicros = nil }), positionUnread},
+		{"a position of no market value", base(), first(func(p *history.ValPosition) { p.MarketValue = nil }), positionUnread},
+		{"a position of no instrument", base(), first(func(p *history.ValPosition) { p.Instrument = "" }), positionUnread},
+		{"a position the store could not read all of", base(), first(func(p *history.ValPosition) { p.Problems = true }), positionUnread},
+		{"longMarketValue 2 cents over", base(), figure("longMarketValue", new(int64(110342))), nil},
+		{"longMarketValue 3 cents over", base(), figure("longMarketValue", new(int64(110343))), positionsIncomplete},
+		{"a money market fund in longMarketValue", base(fund), figure("moneyMarketFund", new(int64(50000))), nil},
+		{"a money market fund in moneyMarketFund", base(fund), func(v *history.ValSnapshot) {
+			v.Figures["longMarketValue"], v.Figures["moneyMarketFund"] = new(int64(110340)), new(int64(50000))
+		}, nil},
+		{"the fallback, 2 cents over", base(), func(v *history.ValSnapshot) { fallback(v, 2) }, nil},
+		{"the fallback, 3 cents over", base(), func(v *history.ValSnapshot) { fallback(v, 3) }, positionsIncomplete},
+		{"bondValue of no number", base(), figure("bondValue", nil), []string{"positions_unchecked"}},
+	} {
+		c.edit(&c.v)
+		if a := admitted(c.v); a.Admitted != (c.codes == nil) || !slices.Equal(codes(a.Refused), c.codes) {
+			t.Errorf("%s: %+v, want refused %v", c.what, a.Anchor, c.codes)
+		}
+	}
+
+	nameless := base()
+	nameless.Positions[0].Instrument = ""
+	if a := admitted(nameless); len(a.Refused) != 1 || a.Refused[0].IDs != nil {
+		t.Errorf("a position of no instrument: %+v, want refused naming no instrument", a.Anchor)
+	}
+	withFund := base()
+	fallback(&withFund, 50000)
+	withFund.Figures["moneyMarketFund"] = new(int64(50000))
+	if a := admitted(withFund); !a.Admitted || a.CashCents != 150000 || a.CashFrom != cashFromLiquidation {
+		t.Errorf("the fallback, with a money market fund of 500.00 in the liquidation value: %+v, want admitted with cash 1500.00 from it", a.Anchor)
 	}
 }

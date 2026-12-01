@@ -68,23 +68,27 @@ type event struct {
 	// interest posted in the evening, the next session's.
 	day, dated nytime.Date
 	posted     time.Time
-	// moved is what it moved, and price its price a share, 0 for none.
+	// moved is what it moved, to the millionth, and price its price a
+	// share, 0 for none.
 	moved holdings
 	price float64
 	// api says that it is rendered as an API row, with posted as its time
 	// when timed; else as a History row, posted on dated, "as of" day when
-	// that is earlier.
+	// that is earlier, its quantities written to four places.
 	api, timed bool
 }
 
 // A trueSnapshot is a snapshot of an account: when it was taken, how far
-// its prices are from the closes, as an evening's are, and whether Schwab
-// sent a cashBalance.
+// its prices are from the closes, as an evening's are, whether Schwab sent
+// a cashBalance, and what Schwab's answer left out, for which the engine
+// refuses it: its liquidation value (no_liquidation_value) or a position,
+// with its figures intact (positions_incomplete); "" for nothing.
 type trueSnapshot struct {
 	ref           string
 	at            time.Time
 	drift         float64
 	noCashBalance bool
+	refuse        string
 }
 
 // dateOf returns the calendar date of t, a date at midnight in UTC.
@@ -104,12 +108,14 @@ func mustDays(t *testing.T, d nytime.Date, n int) nytime.Date {
 // 90 days from a day of 2001 to mid-2026, holidays and all, holding two or
 // three stocks whose closes walk at random. Each account holds cash and
 // some shares before its history; trades, deposits and withdrawals,
-// dividends, transfers of shares and interest move them, as API rows with
-// a time and without one, and as History rows, "as of" an earlier day when
-// posted later; snapshots are taken at 16:05 New York, at 00:05 the next
-// day, as a schedule in Pacific time takes them, and now and then in
-// session; and the store's coverage holds every day whole but, now and
-// then, a few.
+// dividends, transfers of shares and interest move them, in millionths of
+// a share, as API rows with a time and without one, and as History rows,
+// "as of" an earlier day when posted later, which write four places of a
+// quantity, so that none is drawn that they would write as 0; snapshots
+// are taken at 16:05 New York, at 00:05 the next day, as a schedule in
+// Pacific time takes them, and now and then in session, and now and then
+// Schwab's answer leaves out the liquidation value or a position; and the
+// store's coverage holds every day whole but, now and then, a few.
 func newTruth(t *testing.T, rnd *rand.Rand) *truth {
 	t.Helper()
 	start := time.Date(2001, time.January, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, rnd.IntN(9280))
@@ -188,14 +194,14 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 		return e
 	}
 	// source draws whether an event is an API row, and whether it has a
-	// time, and the grid of its quantities: History writes four places.
-	source := func() (api, timed bool, grid int64) {
+	// time.
+	source := func() (api, timed bool) {
 		api = rnd.IntN(10) < 6
-		if api {
-			return true, rnd.IntN(10) > 0, 1
-		}
-		return false, false, 100
+		return api, api && rnd.IntN(10) > 0
 	}
+	// written reports whether a quantity of q millionths is written as more
+	// than 0 by an API row, or a History row, which writes four places.
+	written := func(q int64, api bool) bool { return q != 0 && (api || abs(q) >= 50) }
 	ny := nytime.NewYork()
 	at := func(d nytime.Date, hour, minute int) time.Time {
 		day, _ := time.Parse(time.DateOnly, string(d))
@@ -205,7 +211,7 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 		s, ok := tr.sessions[d]
 		if !ok {
 			if rnd.IntN(20) == 0 {
-				api, timed, _ := source()
+				api, timed := source()
 				add("Deposit", d, at(d, 10+rnd.IntN(6), rnd.IntN(60)), holdings{cash: int64(100+rnd.IntN(4900)) * 100}, 0, api, timed)
 			}
 			continue
@@ -221,7 +227,7 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 		}
 		for range rnd.IntN(3) {
 			x := tr.ids[rnd.IntN(len(tr.ids))]
-			api, timed, grid := source()
+			api, timed := source()
 			q := int64(1+rnd.IntN(50)) * 1_000_000
 			if rnd.IntN(3) == 0 {
 				q += rnd.Int64N(1_000_000)
@@ -230,7 +236,7 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 			if sell {
 				q = holding.micros[x] * int64(1+rnd.IntN(100)) / 100
 			}
-			if q -= q % grid; q == 0 {
+			if !written(q, api) {
 				continue
 			}
 			price := math.Round(tr.closes[x][d]*(1+(rnd.Float64()-0.5)*0.01)*10_000) / 10_000
@@ -247,7 +253,7 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 			add(kind, d, during(), moved, price, api, timed)
 		}
 		if rnd.IntN(7) == 0 {
-			api, timed, _ := source()
+			api, timed := source()
 			cents := int64(100+rnd.IntN(4900)) * 100
 			kind := "Deposit"
 			if rnd.IntN(3) == 0 {
@@ -258,7 +264,7 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 		if owned := slices.DeleteFunc(slices.Clone(tr.ids), func(x string) bool { return holding.micros[x] <= 0 }); len(owned) > 0 && rnd.IntN(10) == 0 {
 			x := owned[rnd.IntN(len(owned))]
 			cents, _ := holdingCents(holding.micros[x], 0.05+rnd.Float64()*0.95, Ratio{1, 1})
-			api, timed, _ := source()
+			api, timed := source()
 			posted := at(d, 7, rnd.IntN(120))
 			if !api && rnd.IntN(2) == 0 {
 				// "As of" its day, posted in a later session's day.
@@ -268,12 +274,12 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 		}
 		if rnd.IntN(16) == 0 {
 			x := tr.ids[rnd.IntN(len(tr.ids))]
-			api, timed, grid := source()
+			api, timed := source()
 			q := int64(1+rnd.IntN(20)) * 1_000_000
 			if holding.micros[x] > 0 && rnd.IntN(2) == 0 {
 				q = -(holding.micros[x] / 2)
 			}
-			if q -= q % grid; q != 0 {
+			if written(q, api) {
 				var moved holdings
 				moved.addMicros(x, q)
 				add("Journal", d, during(), moved, 0, api, timed)
@@ -282,7 +288,7 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 		if rnd.IntN(16) == 0 {
 			// Interest, posted in the evening; History dates it on the next
 			// session, "as of" its day.
-			api, timed, _ := source()
+			api, timed := source()
 			e := add("Credit Interest", d, at(d, 21, rnd.IntN(30)), holdings{cash: int64(1 + rnd.IntN(2000))}, 0, api, timed)
 			e.dated = sessionAfter(t, d, 1).Date
 		}
@@ -297,7 +303,14 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 			shots = append(shots, s.Open.Add(30*time.Minute+time.Duration(rnd.Int64N(int64(s.Close.Sub(s.Open)-time.Hour)))))
 		}
 		for _, when := range shots {
-			a.snapshots = append(a.snapshots, &trueSnapshot{at: when, drift: (rnd.Float64() - 0.5) * 0.02, noCashBalance: rnd.IntN(10) == 0})
+			s := &trueSnapshot{at: when, drift: (rnd.Float64() - 0.5) * 0.02, noCashBalance: rnd.IntN(10) == 0}
+			switch rnd.IntN(40) {
+			case 0:
+				s.refuse = "no_liquidation_value"
+			case 1:
+				s.refuse = "positions_incomplete"
+			}
+			a.snapshots = append(a.snapshots, s)
 		}
 	}
 	if len(a.snapshots) < 2 {
@@ -363,7 +376,9 @@ func (tr *truth) render(t *testing.T) (*history.ValuationInput, map[int64]covere
 	return in, cov
 }
 
-// row returns e as a counted row of the account.
+// row returns e as a counted row of the account: of an API row, what it
+// moved; of a History row, its quantities written to four places, rounded
+// half away from zero.
 func (e *event) row(account int64) history.ValRow {
 	x := history.ValRow{
 		AccountID: account, Ref: e.ref, Kind: e.kind, Day: e.day, AmountCents: new(e.moved.cash),
@@ -378,7 +393,13 @@ func (e *event) row(account int64) history.ValRow {
 		x.PostedDay = e.dated
 	}
 	for _, id := range slices.Sorted(maps.Keys(e.moved.micros)) {
-		m := history.ValMove{Instrument: id, Micros: new(e.moved.micros[id])}
+		q := e.moved.micros[id]
+		if !e.api {
+			// The remainder of a hundred, added again, carries to the next
+			// hundred away from zero when it is half of one or more.
+			q = (q + q%100) / 100 * 100
+		}
+		m := history.ValMove{Instrument: id, Micros: new(q)}
 		if e.price > 0 {
 			m.Price = new(e.price)
 		}
@@ -390,7 +411,13 @@ func (e *event) row(account int64) history.ValRow {
 // snapshot returns s, of a, as the store reads a snapshot: its market date
 // and session from the calendar; a position of each instrument a held at
 // s's instant, its market value at the close of its session, moved by s's
-// drift, to the cent; its cash; and Schwab's figures of them.
+// drift, to the cent; its cash; and Schwab's figures of them, each rounded
+// to the cent once from the sum of the market values before they were
+// rounded, so that the positions' market values sum to the holding
+// figures, and the liquidation value less them to the cash, within a cent
+// a position. What s's answer leaves out is left out: the liquidation
+// value, or the position of the largest market value, when that is at
+// least 2 cents a position, so that Schwab's figures show it.
 func (tr *truth) snapshot(t *testing.T, a *trueAccount, s *trueSnapshot) history.ValSnapshot {
 	t.Helper()
 	h := a.heldAt(s.at)
@@ -404,35 +431,62 @@ func (tr *truth) snapshot(t *testing.T, a *trueAccount, s *trueSnapshot) history
 	if during, ok := nyse.During(s.at); ok {
 		v.InSessionDate, session = during.Date, during.Date
 	}
-	var long, short int64
+	// long and short are the positions' market values in cents, before
+	// they are rounded, and largest the position of the largest, in cents
+	// rounded.
+	var long, short float64
+	largest, largestCents := -1, int64(0)
 	for _, id := range tr.ids {
 		q := h.micros[id]
 		if q == 0 {
 			continue
 		}
-		mv := math.Round(float64(q)/1e6*tr.closes[id][session]*(1+s.drift)*100) / 100
-		cents := int64(math.Round(mv * 100))
-		p := history.ValPosition{Instrument: id, Symbol: id, AssetType: "EQUITY", MarketValue: new(mv)}
+		value := float64(q) / 1e6 * tr.closes[id][session] * (1 + s.drift) * 100
+		p := history.ValPosition{Instrument: id, Symbol: id, AssetType: "EQUITY", MarketValue: new(math.Round(value) / 100)}
 		if q > 0 {
 			p.LongMicros, p.ShortMicros = new(q), new(int64(0))
-			long += cents
+			long += value
 		} else {
 			p.LongMicros, p.ShortMicros = new(int64(0)), new(-q)
-			short += cents
+			short += value
+		}
+		if cents := abs(int64(math.Round(value))); cents > largestCents {
+			largest, largestCents = len(v.Positions), cents
 		}
 		v.Positions = append(v.Positions, p)
 	}
-	v.LiquidationCents = new(h.cash + long + short)
+	v.LiquidationCents = new(h.cash + int64(math.Round(long+short)))
 	v.Figures = map[string]*int64{
-		"liquidationValue": v.LiquidationCents, "longMarketValue": new(long), "shortMarketValue": new(short),
-		"mutualFundValue": new(int64(0)), "longOptionMarketValue": new(int64(0)), "shortOptionMarketValue": new(int64(0)),
-		"bondValue": new(int64(0)), "moneyMarketFund": new(int64(0)), "savings": new(int64(0)),
+		"liquidationValue": v.LiquidationCents, "longMarketValue": new(int64(math.Round(long))),
+		"shortMarketValue": new(int64(math.Round(short))), "mutualFundValue": new(int64(0)), "longOptionMarketValue": new(int64(0)),
+		"shortOptionMarketValue": new(int64(0)), "bondValue": new(int64(0)), "moneyMarketFund": new(int64(0)), "savings": new(int64(0)),
 	}
 	if !s.noCashBalance {
 		v.CashBalanceCents = new(h.cash)
 		v.Figures["cashBalance"] = v.CashBalanceCents
 	}
+	switch s.refuse {
+	case "no_liquidation_value":
+		v.LiquidationCents = nil
+		delete(v.Figures, "liquidationValue")
+	case "positions_incomplete":
+		if largest >= 0 && largestCents >= 2*int64(len(v.Positions)) {
+			v.Positions = slices.Delete(v.Positions, largest, largest+1)
+		}
+	}
 	return v
+}
+
+// refusal returns the code by which the engine refuses x, the anchor of s,
+// a snapshot of a, or "" when it admits it: what snapshot left out of the
+// store's view of s.
+func refusal(a *trueAccount, s *trueSnapshot, x *anchor) string {
+	switch {
+	case s.refuse == "no_liquidation_value",
+		s.refuse == "positions_incomplete" && len(x.snap.Positions) < len(a.heldAt(s.at).micros):
+		return s.refuse
+	}
+	return ""
 }
 
 // An outcome is what the engine makes of an input: its accounts, and each
@@ -511,22 +565,40 @@ func rowsOf(a *account) map[string]*row {
 
 // A perturbation is an error that the store can hold of a truth, made at
 // one counted row: the stretch whose anchors' fetches the row was posted
-// between must show it, and every other stretch must be as it was.
+// between must show it, when it can, and every other stretch must be as
+// it was.
 type perturbation struct {
 	name string
 	// fits reports whether it can be made at e's row.
 	fits func(e *event) bool
-	// make makes it in in, at in.Rows[i], drawing from rnd.
-	make func(rnd *rand.Rand, in *history.ValuationInput, i int)
-	// shows says what s, the stretch over the row of ref, lacks to show
-	// it; "" when it shows it.
-	shows func(s Stretch, ref string) string
+	// make makes it in in, at in.Rows[i], drawing from rnd, and returns
+	// what it adds to Δ of the row's stretch: what the row's counted moves
+	// that the store reads exactly no longer take from it.
+	make func(rnd *rand.Rand, in *history.ValuationInput, i int) holdings
+	// always says that the stretch shows it whatever it adds to Δ; else
+	// the stretch shows it only when Δ is then beyond its tolerance.
+	always bool
+	// shows says what s, the stretch over the row of ref, whose tolerance
+	// is tol, lacks to show it; "" when it shows it.
+	shows func(s Stretch, ref string, tol tolerance) string
 }
 
 // disagrees is what a stretch shows of an error in what its rows moved.
-func disagrees(s Stretch, _ string) string {
+func disagrees(s Stretch, _ string, _ tolerance) string {
 	if s.Agrees {
 		return "it agrees"
+	}
+	return ""
+}
+
+// unknownRow is what a stretch shows of a row of unknown amount or
+// quantity posted inside it.
+func unknownRow(s Stretch, ref string, _ tolerance) string {
+	if s.Crossable || s.Agrees {
+		return "it is crossable or agrees"
+	}
+	if !slices.ContainsFunc(s.Candidates, func(c Candidate) bool { return c.Ref == ref && c.Why == "unknown_row" }) {
+		return "the row is no candidate"
 	}
 	return ""
 }
@@ -534,71 +606,131 @@ func disagrees(s Stretch, _ string) string {
 // sign returns 1 or -1, as rnd draws.
 func sign(rnd *rand.Rand) int64 { return int64(1 - 2*rnd.IntN(2)) }
 
+// movedOf returns what x moves that the store reads exactly.
+func movedOf(x history.ValRow) holdings {
+	var h holdings
+	if x.AmountCents != nil {
+		h.cash = *x.AmountCents
+	}
+	for _, m := range x.Moves {
+		if m.Micros != nil {
+			h.addMicros(m.Instrument, *m.Micros)
+		}
+	}
+	return h
+}
+
+// negated returns -h.
+func negated(h holdings) holdings {
+	var out holdings
+	out.add(h, -1)
+	return out
+}
+
 // perturbations are the errors that the engine claims to detect.
 var perturbations = []perturbation{
 	{
-		name:  "a row dropped",
-		fits:  func(*event) bool { return true },
-		make:  func(_ *rand.Rand, in *history.ValuationInput, i int) { in.Rows = slices.Delete(in.Rows, i, i+1) },
+		name: "a row dropped",
+		fits: func(*event) bool { return true },
+		make: func(_ *rand.Rand, in *history.ValuationInput, i int) holdings {
+			added := movedOf(in.Rows[i])
+			in.Rows = slices.Delete(in.Rows, i, i+1)
+			return added
+		},
 		shows: disagrees,
 	},
 	{
 		name: "a row doubled",
 		fits: func(*event) bool { return true },
-		make: func(_ *rand.Rand, in *history.ValuationInput, i int) {
+		make: func(_ *rand.Rand, in *history.ValuationInput, i int) holdings {
 			x := in.Rows[i]
 			x.Ref += "x"
 			in.Rows = slices.Insert(in.Rows, i+1, x)
+			return negated(movedOf(x))
 		},
 		shows: disagrees,
 	},
 	{
 		name: "a wrong amount",
 		fits: func(*event) bool { return true },
-		make: func(rnd *rand.Rand, in *history.ValuationInput, i int) {
-			in.Rows[i].AmountCents = new(*in.Rows[i].AmountCents + sign(rnd)*(100+rnd.Int64N(100_000)))
+		make: func(rnd *rand.Rand, in *history.ValuationInput, i int) holdings {
+			wrong := sign(rnd) * (100 + rnd.Int64N(100_000))
+			in.Rows[i].AmountCents = new(*in.Rows[i].AmountCents + wrong)
+			return holdings{cash: -wrong}
 		},
 		shows: disagrees,
 	},
 	{
 		name: "a wrong quantity",
 		fits: func(e *event) bool { return len(e.moved.micros) > 0 },
-		make: func(rnd *rand.Rand, in *history.ValuationInput, i int) {
+		make: func(rnd *rand.Rand, in *history.ValuationInput, i int) holdings {
 			moves := slices.Clone(in.Rows[i].Moves)
-			moves[0].Micros = new(*moves[0].Micros + sign(rnd)*(10_000+rnd.Int64N(5_000_000)))
+			wrong := sign(rnd) * (10_000 + rnd.Int64N(5_000_000))
+			moves[0].Micros = new(*moves[0].Micros + wrong)
 			in.Rows[i].Moves = moves
+			var added holdings
+			added.addMicros(moves[0].Instrument, -wrong)
+			return added
 		},
 		shows: disagrees,
 	},
 	{
 		name: "an unknown amount",
 		fits: func(*event) bool { return true },
-		make: func(_ *rand.Rand, in *history.ValuationInput, i int) { in.Rows[i].AmountCents = nil },
-		shows: func(s Stretch, ref string) string {
-			if s.Crossable || s.Agrees {
-				return "it is crossable or agrees"
-			}
-			if !slices.ContainsFunc(s.Candidates, func(c Candidate) bool { return c.Ref == ref && c.Why == "unknown_row" }) {
-				return "the row is no candidate"
-			}
-			return ""
+		make: func(_ *rand.Rand, in *history.ValuationInput, i int) holdings {
+			added := holdings{cash: *in.Rows[i].AmountCents}
+			in.Rows[i].AmountCents = nil
+			return added
 		},
+		always: true,
+		shows:  unknownRow,
 	},
 	{
+		name: "an unknown quantity",
+		fits: func(e *event) bool { return len(e.moved.micros) > 0 },
+		make: func(_ *rand.Rand, in *history.ValuationInput, i int) holdings {
+			moves := slices.Clone(in.Rows[i].Moves)
+			var added holdings
+			added.addMicros(moves[0].Instrument, *moves[0].Micros)
+			moves[0].Micros = nil
+			in.Rows[i].Moves = moves
+			return added
+		},
+		always: true,
+		shows:  unknownRow,
+	},
+	{
+		// Beside the row held out, its mirror, of the opposite sign, is held
+		// out too: counting it would take Δ further from 0.
 		name: "a row held out",
 		fits: func(e *event) bool { return !e.api },
-		make: func(_ *rand.Rand, in *history.ValuationInput, i int) {
+		make: func(_ *rand.Rand, in *history.ValuationInput, i int) holdings {
 			x := in.Rows[i]
 			x.CountedWhy, x.Flags = "held_out", []string{"held_out"}
 			in.Rows = slices.Delete(in.Rows, i, i+1)
-			in.Uncounted = append(in.Uncounted, x)
+			mirror := x
+			mirror.Ref += "-"
+			mirror.AmountCents = new(-*x.AmountCents)
+			mirror.Moves = slices.Clone(x.Moves)
+			for k, m := range mirror.Moves {
+				mirror.Moves[k].Micros = new(-*m.Micros)
+			}
+			in.Uncounted = append(in.Uncounted, x, mirror)
+			return movedOf(x)
 		},
-		shows: func(s Stretch, ref string) string {
+		shows: func(s Stretch, ref string, tol tolerance) string {
 			if s.Agrees {
 				return "it agrees"
 			}
 			if !slices.ContainsFunc(s.Candidates, func(c Candidate) bool { return c.Ref == ref && c.Why == "held_out" && c.Explains }) {
 				return "the row is no candidate that explains it"
+			}
+			// With no other candidate, and Δ beyond the cash tolerance by the
+			// row's cash, neither the mirror alone nor the two together can
+			// explain Δ.
+			if len(s.Candidates) == 2 && abs(s.CashCents) > tol.cash &&
+				slices.ContainsFunc(s.Candidates, func(c Candidate) bool { return c.Ref == ref+"-" && c.Explains }) {
+				return "its mirror, of the opposite sign, explains it"
 			}
 			return ""
 		},
@@ -609,27 +741,38 @@ var perturbations = []perturbation{
 // claims of a truth rendered as the store would read it is the truth's.
 //
 // On the history as it is, every snapshot is admitted, for the session it
-// holds, with what the account held when it was taken, and each anchor's
-// opening holdings are what the account held before its history: but for
-// rows that the anchor places by assumption, posted inside their window
-// on the other side of its fetch than they were, which it notes as
-// posting_assumed, by exactly what they moved. Those are rows posted in
-// the evening (R4's interest "as of" the day before a 00:05 snapshot, or
-// posted after a 16:05 one), or anchors taken in session: one taken at or
-// after 16:00 New York, or before 09:30, misplaces no row posted in the
-// session of its posted date. Every stretch over covered days is
-// crossable, and one over a day not covered is not; what its rows do not
-// explain is what its anchors' misplaced rows put them off by, so 0 and
-// agreeing when neither misplaces one, and when it does not agree, the
-// rows misplaced are its candidates.
+// holds, with what the account held when it was taken, its cash exact
+// when Schwab sent a cashBalance and within a cent a position of it when
+// not, but for one whose answer left out its liquidation value, or a
+// position that Schwab's figures show, which is refused for it. Each
+// anchor's opening holdings are what the account held before its history,
+// their cash off by as much as the anchor's, and each instrument within 50
+// millionths for each History row of it that the anchor places before its
+// fetch: but for rows that the anchor places by assumption, posted inside
+// their window on the other side of its fetch than they were, which it
+// notes as posting_assumed, by exactly what they moved. Those are rows
+// posted in the evening (R4's interest "as of" the day before a 00:05
+// snapshot, or posted after a 16:05 one), or anchors taken in session: one
+// taken at or after 16:00 New York, or before 09:30, misplaces no row
+// posted in the session of its posted date. The stretches join the
+// admitted anchors, a refused snapshot's neighbours among them. Every
+// stretch over covered days is crossable, and one over a day not covered
+// is not; what its rows do not explain is what its anchors' misplaced rows
+// put them off by, within its tolerance, so that it agrees when neither
+// misplaces one; when it does not agree, the rows misplaced are its
+// candidates, and when one or two of them put it off, each explains it.
 //
 // Each perturbation, made at a row posted between the anchors of a
-// crossable stretch that agrees with nothing unexplained, and placed by
-// neither by assumption, shows in that stretch, and leaves every other as
-// it was: a row dropped, doubled, of a wrong amount or of a wrong quantity
-// makes it disagree; a row of unknown amount makes it uncrossable, with
-// the row a candidate; a History row held out makes it disagree, the row
-// a candidate that explains it.
+// crossable stretch that agrees, and placed by neither by assumption,
+// moves that stretch's Δ by what it adds to it, shows in that stretch,
+// and leaves every other as it was: a row dropped, doubled, of a wrong
+// amount or of a wrong quantity makes it disagree; a row of unknown amount
+// or of unknown quantity makes it uncrossable, with the row a candidate; a
+// History row held out makes it disagree, the row a candidate that
+// explains it, and its mirror, held out beside it, none that does. A
+// perturbation that leaves Δ within the stretch's tolerance cannot show,
+// so it is not counted as made: a dividend of a few cents, or a sale of a
+// few millionths.
 //
 // What no stretch can see is not checked: a row missing before the first
 // anchor or after the last, which looks like holdings before the history,
@@ -637,7 +780,7 @@ var perturbations = []perturbation{
 // missing row's day is in no stretch.
 func TestSoundness(t *testing.T) {
 	made := make([]atomic.Int64, len(perturbations))
-	var clean, misplaced atomic.Int64
+	var misplaced, clean, rounded, joined atomic.Int64
 	t.Run("seeds", func(t *testing.T) {
 		for seed := range uint64(*seeds) {
 			t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
@@ -646,9 +789,11 @@ func TestSoundness(t *testing.T) {
 				tr := newTruth(t, rnd)
 				in, cov := tr.render(t)
 				o := outcomeOf(t, in, cov)
-				m, c := checkAnchors(t, tr, o), checkStretches(t, tr, o)
-				misplaced.Add(int64(m))
+				misplaced.Add(int64(checkAnchors(t, tr, o)))
+				c, r, j := checkStretches(t, tr, o)
 				clean.Add(int64(c))
+				rounded.Add(int64(r))
+				joined.Add(int64(j))
 				for i, p := range perturbations {
 					made[i].Add(int64(perturb(t, rnd, tr, o, p)))
 				}
@@ -658,9 +803,19 @@ func TestSoundness(t *testing.T) {
 			})
 		}
 	})
-	t.Logf("%d stretches with nothing unexplained, %d anchors that misplace a row", clean.Load(), misplaced.Load())
-	if clean.Load() == 0 || misplaced.Load() == 0 {
-		t.Errorf("the seeds drew %d stretches with nothing unexplained and %d anchors that misplace a row: draw more", clean.Load(), misplaced.Load())
+	for _, c := range []struct {
+		n    int64
+		what string
+	}{
+		{misplaced.Load(), "anchors that misplace a row"},
+		{clean.Load(), "stretches with nothing misplaced"},
+		{rounded.Load(), "stretches that agree with something unexplained"},
+		{joined.Load(), "stretches across a refused snapshot"},
+	} {
+		t.Logf("%d %s", c.n, c.what)
+		if c.n == 0 {
+			t.Errorf("the seeds drew no %s: draw more", c.what)
+		}
 	}
 	for i, p := range perturbations {
 		if made[i].Load() == 0 {
@@ -679,7 +834,8 @@ func (tr *truth) describe() string {
 				e.api, e.timed, e.moved)
 		}
 		for _, s := range a.snapshots {
-			fmt.Fprintf(&b, "\n  %s at %s", s.ref, s.at.In(nytime.NewYork()).Format(time.DateTime))
+			fmt.Fprintf(&b, "\n  %s at %s no cashBalance %v refused %q", s.ref, s.at.In(nytime.NewYork()).Format(time.DateTime),
+				s.noCashBalance, s.refuse)
 		}
 		fmt.Fprintf(&b, "\n  covered %v", a.covered)
 	}
@@ -699,8 +855,23 @@ func checkAnchors(t *testing.T, tr *truth, o *outcome) int {
 		}
 		for _, s := range ta.snapshots {
 			x := anchorOf(t, a, s.ref)
-			if want, day := ta.heldAt(s.at), standsFor(t, s.at); !x.Admitted || !x.held.equal(want) || x.MarketDate != day {
-				t.Errorf("%s: %+v, holding %+v; want admitted for %s, holding %+v", s.ref, x.Anchor, x.held, day, want)
+			if code := refusal(ta, s, x); code != "" {
+				if x.Admitted || !slices.Equal(codes(x.Refused), []string{code}) {
+					t.Errorf("%s: %+v; want refused %s", s.ref, x.Anchor, code)
+				}
+				continue
+			}
+			// Its cash is its cashBalance, exact, or, when Schwab sent none,
+			// its liquidation value less its positions' market values, within
+			// a cent a position of the truth's.
+			held, day := ta.heldAt(s.at), standsFor(t, s.at)
+			from, slack := cashFromBalance, int64(0)
+			if s.noCashBalance {
+				from, slack = cashFromLiquidation, int64(x.positions)
+			}
+			if !x.Admitted || !sameMicros(x.held.micros, held.micros) || x.CashFrom != from || abs(x.held.cash-held.cash) > slack ||
+				x.MarketDate != day {
+				t.Errorf("%s: %+v, holding %+v; want admitted for %s, holding %+v, its cash from %s", s.ref, x.Anchor, x.held, day, held, from)
 				continue
 			}
 			wrong, off := ta.misplaced(rows, s.at)
@@ -718,11 +889,26 @@ func checkAnchors(t *testing.T, tr *truth, o *outcome) int {
 					t.Errorf("%s, fetched at %v, outside a session, misplaces %s, posted at %v in the session of its posted date", s.ref, s.at, e.ref, e.posted)
 				}
 			}
+			// The opening holdings are what the account held before its
+			// history, off by the misplaced rows and by the anchor's cash, and
+			// within what History's four places round off the rows that the
+			// anchor places before its fetch.
 			want := ta.opening.clone()
 			want.add(off, 1)
-			if !x.open.equal(want) {
-				t.Errorf("%s's opening holdings are %+v, want %+v: the account's before its history, %+v, off by its misplaced rows' %+v",
-					s.ref, x.open, want, ta.opening, off)
+			want.cash += x.held.cash - held.cash
+			places := tolerance{micros: map[string]int64{}}
+			for _, e := range ta.events {
+				if before, _ := rows[e.ref].postedBy(s.at); before && !e.api {
+					for id := range e.moved.micros {
+						places.micros[id] += historyTolerance
+					}
+				}
+			}
+			diff := x.open.clone()
+			diff.add(want, -1)
+			if !places.within(diff) {
+				t.Errorf("%s's opening holdings are %+v, want %+v within %v: the account's before its history, %+v, off by its misplaced rows' %+v",
+					s.ref, x.open, want, places.micros, ta.opening, off)
 			}
 		}
 	}
@@ -730,20 +916,31 @@ func checkAnchors(t *testing.T, tr *truth, o *outcome) int {
 }
 
 // checkStretches checks o's stretches against tr, and returns how many
-// have nothing unexplained.
-func checkStretches(t *testing.T, tr *truth, o *outcome) int {
+// have nothing misplaced, how many of those leave something unexplained,
+// and how many join two admitted anchors across a refused snapshot.
+func checkStretches(t *testing.T, tr *truth, o *outcome) (clean, rounded, joined int) {
 	t.Helper()
-	n := 0
 	for _, ta := range tr.accounts {
 		a := o.accounts[ta.id]
 		rows := rowsOf(a)
+		// admitted are the indexes of the snapshots that the engine admits.
+		var admitted []int
+		for i, s := range ta.snapshots {
+			if refusal(ta, s, anchorOf(t, a, s.ref)) == "" {
+				admitted = append(admitted, i)
+			}
+		}
 		ss := o.stretches[ta.id]
-		if len(ss) != len(ta.snapshots)-1 {
-			t.Errorf("account %d has %d stretches between %d snapshots", ta.id, len(ss), len(ta.snapshots))
+		if len(ss) != max(len(admitted)-1, 0) {
+			t.Errorf("account %d has %d stretches between %d admitted snapshots", ta.id, len(ss), len(admitted))
 			continue
 		}
 		for i, s := range ss {
-			x, y := anchorOf(t, a, ta.snapshots[i].ref), anchorOf(t, a, ta.snapshots[i+1].ref)
+			from, to := admitted[i], admitted[i+1]
+			if to > from+1 {
+				joined++
+			}
+			x, y := anchorOf(t, a, ta.snapshots[from].ref), anchorOf(t, a, ta.snapshots[to].ref)
 			wrongX, offX := ta.misplaced(rows, x.FetchedAt)
 			wrongY, offY := ta.misplaced(rows, y.FetchedAt)
 			want := offY.clone()
@@ -754,33 +951,57 @@ func checkStretches(t *testing.T, tr *truth, o *outcome) int {
 			if crossable := coversAll(t, ta.covered, x.MarketDate, y.MarketDate); s.Crossable != crossable {
 				t.Errorf("%s to %s: crossable %v, want %v", s.From, s.To, s.Crossable, crossable)
 			}
-			if s.CashCents != want.cash || !sameMicros(s.Micros, want.micros) {
-				t.Errorf("%s to %s leaves %d cents and %v unexplained, want %+v", s.From, s.To, s.CashCents, s.Micros, want)
+			// What the rows do not explain is what the misplaced rows put
+			// the anchors off by, within the stretch's tolerance: the
+			// rounding of market values and History's four places.
+			tol := toleranceOf(x, y, a.postedIn(x.FetchedAt, y.FetchedAt))
+			rest := holdings{cash: s.CashCents, micros: maps.Clone(s.Micros)}
+			rest.add(want, -1)
+			if !tol.within(rest) {
+				t.Errorf("%s to %s leaves %d cents and %v unexplained, want %+v within %+v", s.From, s.To, s.CashCents, s.Micros, want, tol)
 			}
 			if want.equal(holdings{}) {
-				n++
+				clean++
 				if !s.Agrees {
-					t.Errorf("%s to %s leaves nothing unexplained, and does not agree: %+v", s.From, s.To, s)
+					t.Errorf("%s to %s has nothing misplaced, and does not agree: %+v", s.From, s.To, s)
+				} else if s.CashCents != 0 || len(s.Micros) > 0 {
+					rounded++
 				}
 			}
 			if s.Agrees {
 				continue
 			}
+			// Δ less what the misplaced rows put the anchors off by is within
+			// the tolerance, so that when one or two rows put it off, each
+			// explains it: a row that moved something, misplaced by one
+			// anchor; one that both misplace, on the same side, leaves Δ as
+			// it is.
+			var off []string
 			for _, e := range slices.Concat(wrongX, wrongY) {
-				if !slices.ContainsFunc(s.Candidates, func(c Candidate) bool { return c.Ref == e.ref && c.Why == "posting_assumed" }) {
-					t.Errorf("%s to %s does not agree, and %s, which an anchor misplaces, is no candidate: %+v", s.From, s.To, e.ref, s.Candidates)
+				if !e.moved.equal(holdings{}) && slices.Contains(wrongX, e) != slices.Contains(wrongY, e) {
+					off = append(off, e.ref)
+				}
+			}
+			for _, e := range slices.Concat(wrongX, wrongY) {
+				explains := len(off) <= 2 && slices.Contains(off, e.ref)
+				if !slices.ContainsFunc(s.Candidates, func(c Candidate) bool {
+					return c.Ref == e.ref && c.Why == "posting_assumed" && (c.Explains || !explains)
+				}) {
+					t.Errorf("%s to %s does not agree, and %s, which an anchor misplaces, of the %d that put it off, is no candidate that explains it: %+v",
+						s.From, s.To, e.ref, len(off), s.Candidates)
 				}
 			}
 		}
 	}
-	return n
+	return clean, rounded, joined
 }
 
 // perturb makes p at up to three rows of tr that fit it, each posted
 // between the anchors of a crossable stretch of o, the outcome of tr as it
-// is, that agrees with nothing unexplained, and placed by neither anchor
-// by assumption; checks that each shows in its stretch and leaves every
-// other as it was; and returns how many it made.
+// is, that agrees, and placed by neither anchor by assumption; checks that
+// each moves its stretch's Δ by what it adds to it, shows in its stretch
+// when it can, and leaves every other as it was; and returns how many it
+// made that can show.
 func perturb(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, p perturbation) int {
 	t.Helper()
 	type target struct {
@@ -796,7 +1017,7 @@ func perturb(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, p perturbation
 			events[e.ref] = e
 		}
 		for _, s := range o.stretches[ta.id] {
-			if !s.Crossable || !s.Agrees || s.CashCents != 0 || len(s.Micros) > 0 {
+			if !s.Crossable || !s.Agrees {
 				continue
 			}
 			x, y := anchorOf(t, a, s.From), anchorOf(t, a, s.To)
@@ -809,16 +1030,30 @@ func perturb(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, p perturbation
 	}
 	rnd.Shuffle(len(targets), func(i, j int) { targets[i], targets[j] = targets[j], targets[i] })
 	targets = targets[:min(3, len(targets))]
+	made := 0
 	for _, at := range targets {
 		in, cov := tr.render(t)
 		i := slices.IndexFunc(in.Rows, func(x history.ValRow) bool { return x.Ref == at.ref })
-		p.make(rnd, in, i)
+		added := p.make(rnd, in, i)
 		after := outcomeOf(t, in, cov)
 		for id, ss := range o.stretches {
 			for k, s := range ss {
 				got := after.stretches[id][k]
 				if id == at.account && s.From == at.s.From {
-					if why := p.shows(got, at.ref); why != "" {
+					want := holdings{cash: s.CashCents, micros: maps.Clone(s.Micros)}
+					want.add(added, 1)
+					if got.CashCents != want.cash || !sameMicros(got.Micros, want.micros) {
+						t.Errorf("%s at %s, between %s and %s, leaves %d cents and %v unexplained, want %+v",
+							p.name, at.ref, s.From, s.To, got.CashCents, got.Micros, want)
+					}
+					a := after.accounts[id]
+					x, y := anchorOf(t, a, s.From), anchorOf(t, a, s.To)
+					tol := toleranceOf(x, y, a.postedIn(x.FetchedAt, y.FetchedAt))
+					if !p.always && tol.within(want) {
+						continue
+					}
+					made++
+					if why := p.shows(got, at.ref, tol); why != "" {
 						t.Errorf("%s at %s, between %s and %s: %s: %+v", p.name, at.ref, s.From, s.To, why, got)
 					}
 					continue
@@ -831,5 +1066,5 @@ func perturb(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, p perturbation
 			}
 		}
 	}
-	return len(targets)
+	return made
 }

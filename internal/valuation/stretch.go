@@ -88,6 +88,38 @@ func (t tolerance) within(h holdings) bool {
 	return true
 }
 
+// widen adds to t 50 millionths of each instrument that r moves, when r is
+// a History row.
+func (t *tolerance) widen(r *row) {
+	if r.Source != "file" {
+		return
+	}
+	if t.micros == nil {
+		t.micros = map[string]int64{}
+	}
+	for id := range r.moved.micros {
+		t.micros[id] += historyTolerance
+	}
+}
+
+// toleranceOf returns the tolerance of the stretch from x to y, whose
+// counted rows posted between the anchors' fetches are posted (D17): a
+// cent a position of each anchor whose cash is its liquidation value less
+// its positions' market values, and 50 millionths of an instrument for
+// each History row of it among posted.
+func toleranceOf(x, y *anchor, posted []*row) tolerance {
+	tol := tolerance{micros: map[string]int64{}}
+	for _, z := range []*anchor{x, y} {
+		if z.CashFrom == cashFromLiquidation {
+			tol.cash += int64(z.positions)
+		}
+	}
+	for _, r := range posted {
+		tol.widen(r)
+	}
+	return tol
+}
+
 // stretches returns the stretches between a's consecutive admitted
 // anchors, in order (D17), the days that cov covers being those a rebuild
 // may cross. Two anchors of one instant hold the same (A5), so no stretch
@@ -131,20 +163,8 @@ func (a *account) stretch(x, y *anchor, cov covered) Stretch {
 			unknown = append(unknown, r)
 		}
 	}
-	tol := tolerance{micros: map[string]int64{}}
-	for _, z := range []*anchor{x, y} {
-		if z.CashFrom == cashFromLiquidation {
-			tol.cash += int64(z.positions)
-		}
-	}
 	posted := a.postedIn(x.FetchedAt, y.FetchedAt)
-	for _, r := range posted {
-		if r.Source == "file" {
-			for id := range r.moved.micros {
-				tol.micros[id] += historyTolerance
-			}
-		}
-	}
+	tol := toleranceOf(x, y, posted)
 	s.Crossable = len(unknown) == 0 && cov.every(x.MarketDate, y.MarketDate)
 	s.Agrees = len(unknown) == 0 && tol.within(delta)
 	if !s.Agrees {
@@ -186,24 +206,35 @@ var settles = map[string]string{
 // candidates returns the rows that may explain Δ, delta, of the stretch
 // from x to y, whose counted rows posted between the anchors' fetches are
 // posted, of which unknown are those of unknown amount or quantity, and
-// whose tolerance is tol; each with Explains when its cash and quantities,
-// or less them, alone or with another candidate's, are Δ within the
-// tolerance and 50 millionths for each History row among them.
+// whose tolerance is tol; each with Explains when Δ, less what it moved
+// taken the way that settling it would take it, alone or with another
+// candidate's, is within the tolerance and 50 millionths for each History
+// row among them.
 //
 // They are the rows of unknown amount or quantity, which keep the stretch
-// from being crossed; the uncounted rows posted between the fetches, which
-// may count; the counted rows posted between them that a flag, or
-// PENDING, questions, which may not; and the rows that either anchor
-// places by assumption, which may be posted on its other side. A row is
-// listed once, by the first of these that it is.
+// from being crossed; the uncounted rows posted between the fetches, or
+// whose posting window holds either fetch, which may count; the counted
+// rows posted between them that a flag, or PENDING, questions, which may
+// not; and the rows that either anchor places by assumption, which may be
+// posted on its other side. A row is listed once, by the first of these
+// that it is.
+//
+// Each can move Δ one way only. Counting an uncounted row takes what it
+// moved out of Δ, as does posting between the fetches a row that the rule
+// places outside them; not counting a doubtful row puts it back into Δ, as
+// does posting outside them a row that the rule places between them.
 func (a *account) candidates(x, y *anchor, posted, unknown []*row, delta holdings, tol tolerance) []Candidate {
 	type candidate struct {
 		Candidate
 		r *row
+		// sign is 1 when settling the row would count it among the rows
+		// posted between the fetches, which takes what it moved out of Δ,
+		// and -1 when it would take it out of them.
+		sign int64
 	}
 	var cs []candidate
 	listed := map[string]bool{}
-	add := func(r *row, why string) {
+	add := func(r *row, why string, sign int64) {
 		if listed[r.Ref] {
 			return
 		}
@@ -212,28 +243,36 @@ func (a *account) candidates(x, y *anchor, posted, unknown []*row, delta holding
 		if !ok {
 			settle = "schwabtx status -review, then schwabtx edit %s"
 		}
-		cs = append(cs, candidate{Candidate{Ref: r.Ref, Why: why, Settle: fmt.Sprintf(settle, r.Ref)}, r})
+		cs = append(cs, candidate{Candidate{Ref: r.Ref, Why: why, Settle: fmt.Sprintf(settle, r.Ref)}, r, sign})
 	}
+	// between reports whether the rule places r between the fetches.
+	between := func(r *row) bool { return r.at.After(x.FetchedAt) && !r.at.After(y.FetchedAt) }
 	for _, r := range unknown {
-		add(r, "unknown_row")
+		add(r, "unknown_row", 1)
 	}
 	for _, r := range a.uncounted {
-		if !r.undated && r.at.After(x.FetchedAt) && !r.at.After(y.FetchedAt) {
-			add(r, r.CountedWhy)
+		_, atX := r.postedBy(x.FetchedAt)
+		_, atY := r.postedBy(y.FetchedAt)
+		if !r.undated && between(r) || atX || atY {
+			add(r, r.CountedWhy, 1)
 		}
 	}
 	for _, r := range posted {
 		for _, f := range doubts {
 			if slices.Contains(r.Flags, f) {
-				add(r, f)
+				add(r, f, -1)
 			}
 		}
 		if r.Status == "PENDING" {
-			add(r, "pending")
+			add(r, "pending", -1)
 		}
 	}
 	for _, r := range slices.Concat(x.assumed, y.assumed) {
-		add(r, "posting_assumed")
+		if between(r) {
+			add(r, "posting_assumed", -1)
+		} else {
+			add(r, "posting_assumed", 1)
+		}
 	}
 	if len(unknown) == 0 {
 		// explains reports whether rest, what is left of Δ, is within the
@@ -241,11 +280,7 @@ func (a *account) candidates(x, y *anchor, posted, unknown []*row, delta holding
 		explains := func(rest holdings, rs ...*row) bool {
 			t := tolerance{cash: tol.cash, micros: maps.Clone(tol.micros)}
 			for _, r := range rs {
-				if r.Source == "file" {
-					for id := range r.moved.micros {
-						t.micros[id] += historyTolerance
-					}
-				}
+				t.widen(r)
 			}
 			return t.within(rest)
 		}
@@ -256,27 +291,23 @@ func (a *account) candidates(x, y *anchor, posted, unknown []*row, delta holding
 			if !known(cs[i]) {
 				continue
 			}
-			for _, si := range []int64{1, -1} {
-				rest := delta.clone()
-				rest.add(cs[i].r.moved, -si)
-				if explains(rest, cs[i].r) {
-					cs[i].Explains = true
+			rest := delta.clone()
+			rest.add(cs[i].r.moved, -cs[i].sign)
+			if explains(rest, cs[i].r) {
+				cs[i].Explains = true
+			}
+			for j := i + 1; j < len(cs); j++ {
+				if !known(cs[j]) {
+					continue
 				}
-				for j := i + 1; j < len(cs); j++ {
-					if !known(cs[j]) {
-						continue
-					}
-					for _, sj := range []int64{1, -1} {
-						// The cash first, which rules out most pairs.
-						if abs(rest.cash-sj*cs[j].r.moved.cash) > tol.cash {
-							continue
-						}
-						both := rest.clone()
-						both.add(cs[j].r.moved, -sj)
-						if explains(both, cs[i].r, cs[j].r) {
-							cs[i].Explains, cs[j].Explains = true, true
-						}
-					}
+				// The cash first, which rules out most pairs.
+				if abs(rest.cash-cs[j].sign*cs[j].r.moved.cash) > tol.cash {
+					continue
+				}
+				both := rest.clone()
+				both.add(cs[j].r.moved, -cs[j].sign)
+				if explains(both, cs[i].r, cs[j].r) {
+					cs[i].Explains, cs[j].Explains = true, true
 				}
 			}
 		}
