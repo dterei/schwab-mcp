@@ -84,7 +84,10 @@ const everyDay nytime.Date = "9999-12-31"
 // each instrument that a day of accounts, the engine's accounts of in,
 // holds as its place gives it, or that the anchor that stands for the day
 // held, which Schwab's figure beside the day prices; places holding each
-// account's places of the days days, in order.
+// account's places of the days days, in order. It works out as well the
+// basis of each instrument that the anchor of a day's path holds or a
+// counted row of the account moves, whose cuts may leave in doubt what a
+// day that holds none of it held (account.emptyIn).
 //
 //   - A stock or an ETF with a ticker takes closes: of a session, the close
 //     of the candle that its basis read served, its latest answered read
@@ -138,8 +141,8 @@ const everyDay nytime.Date = "9999-12-31"
 // whose id two securities may share, which the store's decisions or their
 // CUSIPs say, is never priced (id_conflict).
 func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*account, places [][]place) *prices {
-	pr := &prices{ids: map[string]*instrumentPrices{}}
 	f := factsOf(in, accounts)
+	pr := &prices{ids: map[string]*instrumentPrices{}, lacking: map[int64][]string{}, rows: f.byID}
 	var sessions []nytime.Date
 	for _, c := range days {
 		if c.session != "" && (len(sessions) == 0 || sessions[len(sessions)-1] != c.session) {
@@ -156,12 +159,22 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 		}
 		// A row whose quantity may be restated leaves what a day that it
 		// enters holds of its instrument unknown, though no day holds it
-		// (account.restatedIn).
+		// (account.restatedIn); and so may a split whose credit the store
+		// may lack, of an instrument that the path's anchor holds or a row
+		// of the account moves (account.emptyIn).
+		var taken []string
 		for _, d := range a.restated {
-			for _, id := range d.r.exact {
-				if pr.ids[id] == nil {
-					pr.ids[id] = f.instrument(id, sessions)
-				}
+			taken = append(taken, d.r.exact...)
+		}
+		for _, p := range places[i] {
+			if p.from != nil {
+				taken = slices.AppendSeq(taken, maps.Keys(p.from.held.micros))
+			}
+		}
+		taken = slices.AppendSeq(taken, maps.Keys(f.byID[a.ID]))
+		for _, id := range taken {
+			if pr.ids[id] == nil {
+				pr.ids[id] = f.instrument(id, sessions)
 			}
 		}
 	}
@@ -217,6 +230,11 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 					pr.splits = map[int64][]Split{}
 				}
 				pr.splits[account] = append(pr.splits[account], b.splits...)
+			}
+		}
+		for _, a := range accounts {
+			if slices.ContainsFunc(pr.ids[id].cutsOf(a.ID), func(k cut) bool { return k.lacked != nil }) {
+				pr.lacking[a.ID] = append(pr.lacking[a.ID], id)
 			}
 		}
 	}

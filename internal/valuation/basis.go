@@ -203,11 +203,15 @@ type accountBasis struct {
 // since, "" for none, to the day before until, "" for no end; those whose
 // holdings come from an anchor fetched before an instant, fetched, the zero
 // time for none; or, of a row, those whose holdings it enters by their
-// path (row.enters), and no other.
+// path (row.enters), and no other. lacked is, of a cut of a split that the
+// account may hold without its credit, the credit that the store may lack,
+// nil for none, which leaves what a day whose path holds none of the
+// instrument held in doubt too (heldNone).
 type cut struct {
 	before, since, until nytime.Date
 	fetched              time.Time
 	row                  *row
+	lacked               *lackedCredit
 	reason               Reason
 }
 
@@ -218,6 +222,60 @@ func (k cut) holds(d nytime.Date, from *anchor) bool {
 		return from != nil && k.row.enters(from, d)
 	}
 	return d < k.before || k.since != "" && d >= k.since && (k.until == "" || d < k.until) || from != nil && from.FetchedAt.Before(k.fetched)
+}
+
+// A lackedCredit is an account's credit of a split that the store may
+// lack: whether it may add shares, and whether it may take them away, and
+// the days that it may be booked on, from first, "" for no bound, to last,
+// five sessions either side of the days that the split's first day on the
+// new basis lies within, since a credit's window holds that day.
+type lackedCredit struct {
+	adds, takes bool
+	first, last nytime.Date
+}
+
+// mayLack returns the credit that the store may lack of a split of the
+// ratio ratio, {0, 0} when it is not known, whose first day on the new
+// basis lies from first to a day whose fifth session after it is fifth
+// (lastCredit): one that adds shares, of a ratio above 1, or takes them
+// away, of one below; of a ratio not known, as the row that tells the
+// split, which moved moved millionths of a share, did, and either when
+// that is 0.
+func mayLack(ratio Ratio, moved int64, first, fifth nytime.Date) *lackedCredit {
+	c := &lackedCredit{adds: true, takes: true, last: fifth}
+	c.first, _ = session(first, -splitSessions)
+	switch {
+	case ratio.Den > 0 && ratio.Num > ratio.Den, ratio.Num == 0 && moved > 0:
+		c.takes = false
+	case ratio.Num > 0 && ratio.Num < ratio.Den, ratio.Num == 0 && moved < 0:
+		c.adds = false
+	}
+	return c
+}
+
+// heldNone reports whether k leaves in doubt that the account held none of
+// the instrument at the end of the day d, though the path from the anchor
+// from holds none (account.emptyIn). The credit that k says the store may
+// lack leaves the path short of the shares that it adds on a day from the
+// first that it may be booked on, when from may have been fetched before
+// it was posted: before the end of the session after the day, or after the
+// last day that it may be booked on, whichever is earlier, by when History
+// has posted a credit booked "as of" either (postedBy). It leaves the path
+// short of the shares that it takes away on a day before the last that it
+// may be booked on, when from's market date is after the day, so that from
+// may hold it. A path that holds more than the account did holds none only
+// when the account held none too.
+func (k cut) heldNone(d nytime.Date, from *anchor) bool {
+	c := k.lacked
+	if c == nil {
+		return false
+	}
+	if c.adds && d >= c.first {
+		if _, end, ok := postedBy(min(d, c.last)); !ok || from.FetchedAt.Before(end) {
+			return true
+		}
+	}
+	return c.takes && d < c.last && from.MarketDate > d
 }
 
 // at returns B of the day d (D21), and whether it is known: the ratios of
@@ -394,11 +452,12 @@ func (f *facts) sessionOf(d nytime.Date) (nytime.Date, bool) {
 //     any factor within 1e-5 of a ratio of p and q up to 50 for a split);
 //     else it leaves the instrument's days before the fifth session after
 //     the last day that it may take effect on unpriced in every account,
-//     and those whose holdings come from an anchor fetched before that
-//     session had ended, which may hold the old quantity of a split that no
-//     row credits, as split_without_row does (adjustment_unknown). Any
-//     other change of every close before a day by one factor, as a
-//     dividend's adjustment would be, leaves the days before it unpriced
+//     and those whose holdings come from an anchor fetched before the end
+//     of the session after that, on which History posts a row booked "as
+//     of" it, which may hold the old quantity of a split that no row
+//     credits, as split_without_row does (adjustment_unknown). Any other
+//     change of every close before a day by one factor, as a dividend's
+//     adjustment would be, leaves the days before it unpriced
 //     (adjustment_unknown).
 //   - A credit's ratio is a split of the closes that it joins: one whose
 //     window its window meets, whose ratio takes what the account held
@@ -448,10 +507,11 @@ func (f *facts) sessionOf(d nytime.Date) (nytime.Date, bool) {
 //     of the instrument before the fifth session after the last day that
 //     the split may take effect on, the last day that the account's credit
 //     of it may be booked on, and those whose holdings come from an anchor
-//     fetched before that session had ended, which may hold the old basis,
-//     are unpriced (split_without_row): a path back from a later anchor
-//     holds the new basis on the days before the credit, when the account
-//     held the old one. That is strict: an account that sold the instrument
+//     fetched before the end of the session after that, on which History
+//     posts a credit booked "as of" it, which may hold the old basis, are
+//     unpriced (split_without_row): a path back from a later anchor holds
+//     the new basis on the days before the credit, when the account held
+//     the old one. That is strict: an account that sold the instrument
 //     before the split needs no credit, and its quantities are then on the
 //     old basis, which B of its credits would not convert. Any other share
 //     event credits no split: one into a holding of 0, as of shares
@@ -706,35 +766,52 @@ func (f *facts) revisions(ip *instrumentPrices, id string) []*revision {
 // id whose ratio is strictly between 0.8 and 1.25 and that no credit joins
 // (adjustment_unknown): its days before the fifth session after the last
 // day that it may take effect on, as late as a row that credits it may be
-// booked, and those whose holdings come from an anchor fetched before that
-// session had ended, which may hold the old quantity of a split that no row
-// credits, as withoutRows leaves a split's.
+// booked, and those whose holdings come from an anchor fetched before the
+// end of the session after that, on which History posts such a row, which
+// may hold the old quantity of a split that no row credits, as withoutRows
+// leaves a split's.
 func (v *revision) untrusted(id string) cut {
 	k := cut{before: v.last}
-	after := "the fifth session after then"
-	if end, fifth, ok := fifthEnd(v.last); ok {
-		k.before, k.fetched, after = fifth, end, fmt.Sprintf("%s, the fifth session after then", fifth)
+	booked, posted := "the fifth session after then", "the session after it"
+	if fifth, next, end, ok := lastCredit(v.last); ok {
+		k.before, k.fetched, k.lacked = fifth, end, mayLack(v.ratio, 0, v.first, fifth)
+		booked, posted = fmt.Sprintf("%s, the fifth session after then", fifth), fmt.Sprintf("%s, the session after it", next)
 	}
 	k.reason = Reason{
 		Code: "adjustment_unknown", IDs: []string{id}, Refs: []string{v.Older, v.Newer},
 		Text: fmt.Sprintf("%s, a ratio strictly between 0.8 and 1.25, which the series takes for a split only with a row that credits it, and none does: "+
 			"its closes are not used before %s, by when it took effect, nor are the days before %s, as late as a row that credits it may be booked, "+
-			"or whose holdings come from an anchor fetched before its end, which may hold the old quantity of a split that no row credits",
-			v.describe(id), v.last, after),
+			"or whose holdings come from an anchor fetched before the end of %s, on which History posts such a row, which may hold the old quantity "+
+			"of a split that no row credits", v.describe(id), v.last, booked, posted),
 	}
 	return k
 }
 
-// fifthEnd returns the end of the fifth session after the day d, midnight
-// in New York after it, and that session, and whether the calendar holds
-// it.
-func fifthEnd(d nytime.Date) (time.Time, nytime.Date, bool) {
-	fifth, ok := session(d, splitSessions)
-	if !ok {
-		return time.Time{}, "", false
+// lastCredit returns, of a split whose first day on the new basis is the
+// day d at the latest, the last day that a row crediting it may be booked
+// on, fifth, the fifth session after d, since a credit's window holds that
+// day within five sessions either side of it; and the day that History
+// posts such a row on, next, and its end, before which an anchor may lack
+// the row (postedBy). ok reports whether the calendar holds them.
+func lastCredit(d nytime.Date) (fifth, next nytime.Date, end time.Time, ok bool) {
+	if fifth, ok = session(d, splitSessions); !ok {
+		return "", "", time.Time{}, false
 	}
-	end, err := clock(fifth, 24)
-	return end, fifth, err == nil
+	next, end, ok = postedBy(fifth)
+	return fifth, next, end, ok
+}
+
+// postedBy returns the day that History posts a row booked "as of" the day
+// d on, next, the session after d, as it posts a credit; and the end of
+// next, midnight in New York after it, which ends the row's posting window
+// (R4), so that an anchor fetched before then may lack the row. ok reports
+// whether the calendar holds them.
+func postedBy(d nytime.Date) (next nytime.Date, end time.Time, ok bool) {
+	if next, ok = session(d, 1); !ok {
+		return "", time.Time{}, false
+	}
+	end, err := clock(next, 24)
+	return next, end, err == nil
 }
 
 // changedBefore returns the days that the first day on the new basis of
@@ -1329,11 +1406,13 @@ func (f *facts) decide(ip *instrumentPrices, id string, accounts []*account) {
 // an account that no such split holds, or a share event that the checks of
 // its account's prices settle on the basis after it, as split says it. The
 // first day on its new basis lies from first to last, and what says what
-// shows it.
+// shows it; moved is what the row that shows it moved of the instrument, 0
+// of a split of the closes.
 type knownSplit struct {
 	first, last nytime.Date
 	what        string
 	split       Split
+	moved       int64
 }
 
 // withoutRows leaves unpriced, in each of accounts that holds the
@@ -1343,32 +1422,34 @@ type knownSplit struct {
 // last day that the split may take effect on, the last day that the
 // account's credit of it may be booked on, since a credit's window holds
 // the first day on the new basis within five sessions either side of it,
-// and every day whose holdings come from an anchor fetched before that
-// session had ended, which may hold the old basis. A day before then may
-// hold the old basis though its holdings come from a later anchor, whose
-// path back holds the new one: what it is worth is then right, but not what
-// it held. The splits are those of revisions that are splits, and the
-// credits of every account and its share events that are a split's credits
-// (D21, asSplit), events, that none of them holds, each once: a credit
-// within the window of a split already known is that split. An account
-// holds a credit of a split when it holds a credit of id, or a share event
-// of it that is a split's credit, whose window meets the split's; any other
-// share event of it credits none, as one into a holding of 0 converts none
-// of the shares that the account held before it. An account that no counted
-// row and no admitted anchor of id names holds it on no day, so that the
-// split is not one of what it held (AccountSeries.Splits). And a share
-// event of events that nothing settles, which may be a distribution to
-// every holder whose closes before it Schwab adjusted, leaves unpriced, in
-// each other account that holds id and holds no such credit of it within
-// its window, the days of it before the end of its window (share_event):
-// what the account held then may be on the basis before it, and the closes
-// on the basis after it.
+// and every day whose holdings come from an anchor fetched before the end
+// of the session after that, on which History posts a credit booked "as
+// of" it, so that the anchor may lack the credit and hold the old basis
+// (lastCredit). A day before then may hold the old basis though its
+// holdings come from a later anchor, whose path back holds the new one:
+// what it is worth is then right, but not what it held. The splits are
+// those of revisions that are splits, and the credits of every account and
+// its share events that are a split's credits (D21, asSplit), events, that
+// none of them holds, each once: a credit within the window of a split
+// already known is that split. An account holds a credit of a split when
+// it holds a credit of id, or a share event of it that is a split's
+// credit, whose window meets the split's; any other share event of it
+// credits none, as one into a holding of 0 converts none of the shares
+// that the account held before it. An account that no counted row and no
+// admitted anchor of id names holds it on no day, so that the split is not
+// one of what it held (AccountSeries.Splits). And a share event of events
+// that nothing settles, which may be a distribution to every holder whose
+// closes before it Schwab adjusted, leaves unpriced, in each other account
+// that holds id and holds no such credit of it within its window, the days
+// of it before the end of its window (share_event): what the account held
+// then may be on the basis before it, and the closes on the basis after
+// it.
 func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account, revisions []*revision, credits, events []*credit) {
 	var known []knownSplit
 	for _, v := range revisions {
 		if v.trusted {
 			s := Split{ID: id, Ex: v.ex(), Ratio: v.ratio, From: "revision", Refs: []string{v.Older, v.Newer}, Applied: !v.doubted}
-			known = append(known, knownSplit{v.first, v.last, v.describe(id), s})
+			known = append(known, knownSplit{v.first, v.last, v.describe(id), s, 0})
 		}
 	}
 	settled := slices.DeleteFunc(slices.Clone(events), func(c *credit) bool { return !c.asSplit() })
@@ -1386,7 +1467,7 @@ func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account
 			what = fmt.Sprintf("%s, a %s of %s on %s in A%d, credited a %s split", c.r.Ref, c.r.Kind, id, c.r.Day, c.r.AccountID, splitWords(c.ratio))
 		}
 		s := Split{ID: id, Ratio: c.ratio, From: "credit", Refs: []string{c.r.Ref}, Applied: c.held == readHolds}
-		known = append(known, knownSplit{c.from, c.to, what, s})
+		known = append(known, knownSplit{c.from, c.to, what, s, c.r.moved.micros[id]})
 	}
 	unsettled := slices.DeleteFunc(slices.Clone(events), func(c *credit) bool { return c.empty || c.held != readUnknown || c.from == "" || c.to == "" })
 	for _, a := range accounts {
@@ -1406,15 +1487,16 @@ func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account
 			if credited(k.first, k.last) {
 				continue
 			}
-			end, fifth, ok := fifthEnd(k.last)
+			fifth, next, end, ok := lastCredit(k.last)
 			if !ok {
 				continue
 			}
-			b.cuts = append(b.cuts, cut{before: fifth, fetched: end, reason: Reason{
+			b.cuts = append(b.cuts, cut{before: fifth, fetched: end, lacked: mayLack(k.split.Ratio, k.moved, k.first, fifth), reason: Reason{
 				Code: "split_without_row", IDs: []string{id}, Refs: k.split.Refs,
 				Text: fmt.Sprintf("%s, and the account holds no row that credits its shares of %s on it, which may be booked as late as %s, the fifth "+
-					"session after %s: what it held before %s, and what an anchor of the account fetched before the end of it held, may be on the old "+
-					"basis, so that those days of %s are not priced", k.what, id, fifth, k.last, fifth, id),
+					"session after %s, and posted on %s, the session after it: what it held before %s, and what an anchor of the account fetched "+
+					"before the end of %s held, may be on the old basis, so that those days of %s are not priced", k.what, id, fifth, k.last, next,
+					fifth, next, id),
 			}})
 			b.splits = append(b.splits, k.split)
 		}

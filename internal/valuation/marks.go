@@ -48,6 +48,13 @@ type prices struct {
 	// splits are the splits that each account's days rest on, by account
 	// id (AccountSeries.Splits).
 	splits map[int64][]Split
+	// lacking are, by account id, the instruments, in order, of which a cut
+	// says that the store may lack the account's credit of a split
+	// (cut.lacked); and rows the account's counted rows that have a day,
+	// by account id and then by instrument id (facts.byID), which tell
+	// whether a path takes any of one (account.emptyIn).
+	lacking map[int64][]string
+	rows    map[int64]map[string][]*row
 }
 
 // instrumentPrices are the observations of an instrument.
@@ -163,11 +170,11 @@ func (p *prices) observe(account int64, id string, c calendarDay, from *anchor) 
 //     Its value is its cash and each holding's value, rounded once.
 //   - Any other day is missing, with every reason that leaves a holding
 //     unpriced, or what it holds of an instrument of none unknown
-//     (restatedIn), and unpriced when its cash and the values of its priced
-//     holdings, summed exactly, do not fit in cents; its cash and its
-//     holdings as the path gives them, and the part of its value that is
-//     known, when that fits: its cash and each holding priced, shown but
-//     never a value.
+//     (restatedIn, emptyIn), and unpriced when its cash and the values of
+//     its priced holdings, summed exactly, do not fit in cents; its cash
+//     and its holdings as the path gives them, and the part of its value
+//     that is known, when that fits: its cash and each holding priced,
+//     shown but never a value.
 //
 // A day that is an anchor's own, whose last session is the market date of
 // an anchor fetched outside a session, has that anchor's figure beside it,
@@ -232,6 +239,7 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 		}
 	}
 	reasons = append(reasons, a.restatedIn(p, pr)...)
+	reasons = append(reasons, a.emptyIn(p, pr)...)
 	value, fits := sumCents(known)
 	if !fits {
 		reasons = append(reasons, Reason{Code: "unpriced", Text: "the value of the day, its cash and the values of its holdings, does not fit"})
@@ -287,6 +295,50 @@ func (a *account) restatedIn(p place, pr *prices) []Reason {
 		}
 	}
 	return out
+}
+
+// emptyIn returns the reasons of the cuts that leave in doubt that a held
+// none of an instrument on the day p, though its path holds none of it
+// (cut.heldNone), when the path takes some of it: its anchor held some, or
+// a counted row of it enters the path (row.enters). A path forward from an
+// anchor that lacks the account's credit of a split, which the store lacks
+// too, holds the old quantity, which a sale of as many of the new shares
+// takes to 0 while the account still held the rest. A path that takes none
+// of the instrument holds none, as the account did, since a split credits
+// none to a holding of 0. Of an instrument that the day holds, the prices
+// step leaves the holding unpriced for the same reasons (observe).
+func (a *account) emptyIn(p place, pr *prices) []Reason {
+	var out []Reason
+	for _, id := range pr.lacking[a.ID] {
+		if p.held.micros[id] != 0 {
+			continue
+		}
+		var reasons []Reason
+		for _, k := range pr.ids[id].cutsOf(a.ID) {
+			if k.heldNone(p.day, p.from) && !slices.ContainsFunc(reasons, func(r Reason) bool { return sameReason(r, k.reason) }) {
+				reasons = append(reasons, k.reason)
+			}
+		}
+		if len(reasons) == 0 ||
+			p.from.held.micros[id] == 0 && !slices.ContainsFunc(pr.rows[a.ID][id], func(r *row) bool { return r.enters(p.from, p.day) }) {
+			continue
+		}
+		for _, r := range reasons {
+			if !slices.ContainsFunc(out, func(x Reason) bool { return sameReason(x, r) }) {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
+// cutsOf returns the cuts of ip in the account of the id account: those of
+// every account, and the account's own.
+func (ip *instrumentPrices) cutsOf(account int64) []cut {
+	if b := ip.basis[account]; b != nil {
+		return slices.Concat(ip.cuts, b.cuts)
+	}
+	return ip.cuts
 }
 
 // schwabOf returns Schwab's figure of the day p, the anchor p.own's own

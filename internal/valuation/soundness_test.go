@@ -66,7 +66,10 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	D19 confirmation   unconfirmed                              unconfirmed
 //	D20 calendar       before_calendar of days                  none: truths start in 2001 (TestCalendarDays)
 //	D21 basis          B of a split                             drawn: splits credited before, on and after the ex-date
-//	D22 splits         split_without_row                        dropCredit
+//	D22 splits         split_without_row                        dropCredit, and of a store whose last snapshot of the
+//	                                                            account may lack the credit
+//	                   split_without_row of a day that holds    dropCredit, of a path that takes the stock to none
+//	                   none of the stock (emptyIn)              (TestSplitWithoutRow, TestHeldNone)
 //	                   split_not_in_prices                      beforeOnly, undoSplit
 //	                   split_ratio_unknown                      drawn: credits of less than a share; dropInside, heldOut
 //	                   adjustment_unknown, a ratio between      adjusted, of 6 for 5 that no row credits; with a credit,
@@ -93,7 +96,7 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                   unpriced, of no close off its anchors    drawn: options, bonds, securities of a CUSIP alone
 //	                   future, never priced                     none: no future drawn (TestFutures)
 //	D26 checks         price_check_failed, basis_mismatch       reusedTicker, restatedRow
-//	                   adjustment_unknown                       adjusted
+//	                   adjustment_unknown                       adjusted, and of a day that holds none (emptyIn)
 //	D27, R3, R7 doubts waiting_row, held out or uncertain       heldOut, phantoms
 //	                   linked_api_uncounted                     heldOut, phantoms
 //	                   tda_trade                                phantoms
@@ -206,8 +209,8 @@ type markedInstrument struct {
 // on, each share of before is ratio shares, more than one, and the close
 // is on the new basis. Each account that holds the stock then has its
 // shares credited by a History row booked on the day that credits gives
-// it: the session before ex, as on the payable day; ex; or the second
-// session after it, late; posted, as History writes it, "as of" that day
+// it: any session from the fifth before ex, as on a payable day, to the
+// fifth after it, late; posted, as History writes it, "as of" that day
 // on the next session's day, at the instant that posted gives as a part
 // of the time from 16:00 on its day to the next session's open; no other
 // row of the stock is booked between the row and ex. Schwab applies the
@@ -378,16 +381,17 @@ func newTruth(t *testing.T, rnd *rand.Rand) *truth {
 // applied at: three times in four, a split of one of tr's stocks, of 2, 3,
 // 3/2 or 4 for 1, whose ex-date is one of sessions, those from 14 days
 // before tr's first day to 14 after its last, from the fourth of tr's days
-// to the fourth before its last, each account's credit booked on the
-// session before it, on it or the second after it, and posted from 16:00
-// that day to the next session's open; applied to the closes before it at
-// its open half the time, and else at an instant up to the close of the
-// fifth session after the earliest credit; a read of its prices answered at
-// 20:00 on a session from the third before it, before the split was
-// applied, which the store holds half the time; and, half the time, one of
-// tr's other stocks a fund. A reverse split is not drawn: History writes it
-// as two rows of two securities (D24), whose basis the series leaves to a
-// later version of its rules (TestBasisUnhandled).
+// to the fourth before its last, each account's credit booked on any of
+// tr's sessions from the fifth before it to the fifth after it, the window
+// that the engine allows a credit, and posted from 16:00 that day to the
+// next session's open; applied to the closes before it at its open half
+// the time, and else at an instant up to the close of the fifth session
+// after the earliest credit; a read of its prices answered at 20:00 on a
+// session from the third before it, before the split was applied, which the
+// store holds half the time; and, half the time, one of tr's other stocks a
+// fund. A reverse split is not drawn: History writes it as two rows of two
+// securities (D24), whose basis the series leaves to a later version of its
+// rules (TestBasisUnhandled).
 func (tr *truth) drawSplit(t *testing.T, sessions []nyse.Session, extra, when *rand.Rand) {
 	t.Helper()
 	var inside []nyse.Session
@@ -403,9 +407,10 @@ func (tr *truth) drawSplit(t *testing.T, sessions []nyse.Session, extra, when *r
 			id: tr.ids[extra.IntN(len(tr.ids))], ex: inside[k].Date, applied: inside[k].Open, ratio: ratios[extra.IntN(len(ratios))],
 			credits: map[int64]nytime.Date{}, posted: map[int64]float64{},
 		}
-		first := inside[k+2].Date
+		lo, hi := max(k-splitSessions, 0), min(k+splitSessions, len(inside)-1)
+		first := inside[hi].Date
 		for id := range int64(3) {
-			sp.credits[id+1] = inside[k+[]int{-1, 0, 2}[extra.IntN(3)]].Date
+			sp.credits[id+1] = inside[lo+extra.IntN(hi-lo+1)].Date
 			sp.posted[id+1] = when.Float64()
 			first = min(first, sp.credits[id+1])
 		}
@@ -661,6 +666,16 @@ func (tr *truth) account(t *testing.T, rnd *rand.Rand, id int64, n *int) *trueAc
 			// At 20:30: half the time on a day of interest posted in the
 			// evening, which comes after it, else now and then.
 			shots = append(shots, at(d, 20, 30))
+		}
+		if a.credit == d && more.IntN(2) == 0 {
+			// Before the open of the session after the account's credit,
+			// which may be posted after it, half the time: at 00:05, or now
+			// and then at 09:00 on that session's day.
+			when := at(mustDays(t, d, 1), 0, 5)
+			if more.IntN(4) == 0 {
+				when = at(sessionAfter(t, d, 1).Date, 9, 0)
+			}
+			shots = append(shots, when)
 		}
 		for _, when := range shots {
 			shoot(more, when)
@@ -1855,12 +1870,13 @@ var perturbations = []perturbation{
 // stock priced by an earlier session's close missing, adjustment_unknown;
 // and one whose factor is a split of 6 for 5, which no row credits, so too,
 // and the days that hold it before the fifth session after it, or whose
-// anchor was fetched before the end of that session. A History trade
-// flagged restated_quantity whose own price checks changes no day, nor does
-// a purchase of the money market fund at 1.00 so flagged, which its unit
-// checks; one whose quantity is restated as by a later split, twice at half
-// the price, leaves no day wrong, the days that it changes missing for it,
-// for a stretch over it, for the check of its price or for a path below 0.
+// anchor was fetched before the end of the session after that. A History
+// trade flagged restated_quantity whose own price checks changes no day,
+// nor does a purchase of the money market fund at 1.00 so flagged, which
+// its unit checks; one whose quantity is restated as by a later split,
+// twice at half the price, leaves no day wrong, the days that it changes
+// missing for it, for a stretch over it, for the check of its price or for
+// a path below 0.
 //
 // And the days show what the doubts of a row leave unknown (D27, D29), and
 // what the checks of a path's holdings find (D28), and no day is wrong. A
@@ -1980,18 +1996,16 @@ func TestSoundness(t *testing.T) {
 				tr := newTruth(t, rnd)
 				// A seed that fails logs its truth once all of its checks
 				// have ended, those that beside runs apart among them, even
-				// when one of them stopped it.
-				defer func() {
-					if t.Failed() {
-						t.Logf("the truth: %d accounts from %s to %s, %s", len(tr.accounts), tr.from, tr.to, tr.describe())
-					}
-				}()
+				// when one of them stopped it; and one whose checks panic
+				// logs it as the panic ends the test binary (logTruth).
+				defer logTruth(t, tr, true)
 				o := outcomeOf(t, tr, tr.render(t))
 				// What draws nothing from rnd is checked beside what does, in
 				// a subtest of its own, so that a seed's checks take the CPUs
 				// that the seeds that end first leave idle, and rnd draws for
 				// each perturbation what it drew before.
 				beside(t, func(t *testing.T) {
+					defer logTruth(t, tr, false)
 					if again, err := Compute(o.input, o.options); err != nil || !reflect.DeepEqual(again, o.series) {
 						t.Errorf("the same input, valued again, gives another series (%v)", err)
 					}
@@ -2167,13 +2181,35 @@ func TestSoundness(t *testing.T) {
 // that it waits for apart even when rest stops t, as t.Fatal does, which
 // ends t's function, running only its deferred calls: testing requires
 // every call of t.Run to return before the function of the t it was called
-// on does, and a subtest that starts or fails after that panics the test
-// binary, which then reports the panic and no failure.
+// on does. A subtest that fails after that panics the test binary, which
+// without -v reports the panic and not the failure; one that passes after
+// that is not reported; and one still running when the binary exits is
+// never reported at all.
 func beside(t *testing.T, apart func(t *testing.T), rest func()) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	wg.Go(func() { t.Run("apart", apart) })
 	rest()
+}
+
+// logTruth, deferred by a function that checks tr on t, logs tr on t when
+// the function panics, and, when failures says so, when t has failed; and
+// then panics again with what it recovered, inside the frames that
+// panicked, so that testing reports the panic and its stack as it would
+// have. testing marks t failed by a panic only after the deferred calls of
+// t's function have run, so that t.Failed misses it there; and a panic of
+// the checks that beside runs apart ends the test binary on their own
+// goroutine, before the deferred calls of the seed's function run. So the
+// checks apart defer logTruth too, for their panics alone: a failure of
+// theirs fails the seed, which logs tr once they have ended.
+func logTruth(t testing.TB, tr *truth, failures bool) {
+	r := recover()
+	if r != nil || failures && t.Failed() {
+		t.Logf("the truth: %d accounts from %s to %s, %s", len(tr.accounts), tr.from, tr.to, tr.describe())
+	}
+	if r != nil {
+		panic(r)
+	}
 }
 
 // A seed that one of its own checks stops, as t.Fatal stops it, does not
@@ -2201,6 +2237,64 @@ func TestBeside(t *testing.T) {
 		})
 	})
 }
+
+// A seed logs its truth when a check of it panics, which testing reports as
+// a failure only after the seed's deferred calls have run, as it does when
+// the seed has failed, and then panics again with what it recovered; the
+// checks that beside runs apart log it when they panic, and not when they
+// fail, since the seed that their failure fails logs it then. A seed that
+// passes logs nothing.
+func TestLogTruth(t *testing.T) {
+	tr := &truth{from: "2026-06-01", to: "2026-06-30"}
+	for _, c := range []struct {
+		what                             string
+		failures, failed, panics, logged bool
+	}{
+		{what: "a seed whose check panics", failures: true, panics: true, logged: true},
+		{what: "a seed that has failed", failures: true, failed: true, logged: true},
+		{what: "a seed that passes", failures: true},
+		{what: "checks apart that panic", panics: true, logged: true},
+		{what: "checks apart that have failed", failed: true},
+	} {
+		l := &logs{TB: t, failed: c.failed}
+		var r any
+		func() {
+			defer func() { r = recover() }()
+			defer logTruth(l, tr, c.failures)
+			if c.panics {
+				panic("a check panicked")
+			}
+		}()
+		var panicked any
+		if c.panics {
+			panicked = "a check panicked"
+		}
+		if r != panicked {
+			t.Errorf("%s: panics with %v, want %v", c.what, r, panicked)
+		}
+		var logged []string
+		if c.logged {
+			logged = []string{"the truth: 0 accounts from 2026-06-01 to 2026-06-30, "}
+		}
+		if !slices.Equal(l.lines, logged) {
+			t.Errorf("%s: logs %q, want %q", c.what, l.lines, logged)
+		}
+	}
+}
+
+// logs is a testing.TB that keeps what is logged on it, and that has failed
+// when failed says so.
+type logs struct {
+	testing.TB
+	failed bool
+	lines  []string
+}
+
+func (l *logs) Logf(format string, args ...any) {
+	l.lines = append(l.lines, fmt.Sprintf(format, args...))
+}
+
+func (l *logs) Failed() bool { return l.failed }
 
 // describe writes tr's accounts' events and snapshots, for a failure.
 func (tr *truth) describe() string {
@@ -3318,8 +3412,12 @@ func (tr *truth) withReads(t *testing.T, before bool) *history.ValuationInput {
 // stretch no longer settles; and every day of the other accounts is as it
 // was, but for days that become missing split_without_row, of an account
 // that holds no credit of the split, since the credit narrowed the days
-// that the split may take effect on. It returns how many days become
-// missing.
+// that the split may take effect on. And it checks the days of the store
+// without the credit whose last snapshot of the account is the first
+// fetched after the credit's day had ended, as of a history that ends
+// there, against the truth: the path forward from it, which may lack the
+// credit, then meets no later anchor whose stretch from it the credit's
+// absence makes disagree. It returns how many days become missing.
 func dropCredit(t *testing.T, tr *truth) int {
 	t.Helper()
 	if tr.split == nil {
@@ -3360,6 +3458,15 @@ func dropCredit(t *testing.T, tr *truth) int {
 					}
 				}
 			}
+		}
+		end, err := clock(ta.credit, 24)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if k := slices.IndexFunc(ta.snapshots, func(s *trueSnapshot) bool { return !s.at.Before(end) }); k >= 0 {
+			last := ta.snapshots[k]
+			in.Snapshots = slices.DeleteFunc(in.Snapshots, func(s history.ValSnapshot) bool { return s.AccountID == ta.id && s.FetchedAt.After(last.at) })
+			checkTruth(t, tr, outcomeOf(t, tr, in), fmt.Sprintf("%s, and the account's snapshots after %s", what, last.ref))
 		}
 	}
 	return n
@@ -3438,8 +3545,11 @@ func beforeOnly(t *testing.T, tr *truth, o *outcome) (missing, lacked int) {
 // split_not_in_prices of it, since whether the basis read holds the split
 // is not known; each other day that becomes missing is so for a reason of
 // the stock, split_without_row, basis_mismatch or price_check_failed; and a
-// day that holds no stock of it is as it was. It returns how many days are
-// missing split_not_in_prices.
+// day that holds no stock of it is as it was, but that one whose path takes
+// some of it may become missing, or valued, as the cuts of the split that
+// the reads now show, a split of the inverse ratio, leave in doubt that it
+// held none (emptied). It returns how many days are missing
+// split_not_in_prices.
 func undoSplit(t *testing.T, tr *truth, o *outcome) int {
 	t.Helper()
 	if tr.split == nil {
@@ -3465,7 +3575,7 @@ func undoSplit(t *testing.T, tr *truth, o *outcome) int {
 			d := now.Days[k]
 			switch {
 			case heldOn(d, sp.id) == nil:
-				if d.Mark != was.Mark || !sameCents(d.Cents, was.Cents) {
+				if (d.Mark != was.Mark || !sameCents(d.Cents, was.Cents)) && !emptied(t, after, as.AccountID, d, sp.id) && !emptied(t, o, as.AccountID, was, sp.id) {
 					t.Errorf("%s: account %d's %s, which holds none of it, is %s %v, was %s %v", what, as.AccountID, d.Day, d.Mark, d.Cents, was.Mark, was.Cents)
 				}
 			case ta.credit != "":
@@ -3597,7 +3707,9 @@ func fundOff(t *testing.T, tr *truth, o *outcome) int {
 // "" for none. It checks the days: no day is wrong; each day that becomes
 // missing is not_whole, naming them, and, of such a file, the edit that
 // says the file complete, or posting_assumed of an anchor that a stretch
-// over them no longer settles; and no day among them but the last, whose
+// over them no longer settles, or, of a day whose path now takes some of a
+// stock that it holds none of, split_without_row or adjustment_unknown of
+// it alone (emptied); and no day among them but the last, whose
 // end a path back from a later anchor may reach (D16), that no anchor
 // stands for is rebuilt. It draws up to three such runs, in turn, until one
 // cuts off a day, and returns how many days that one cuts off.
@@ -3654,7 +3766,7 @@ func cutRun(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, ta *trueAccount
 			if !slices.ContainsFunc(d.Reasons, func(r Reason) bool {
 				return r.Code == "not_whole" && strings.Contains(r.Text, "no carrier covers "+g.String()+",") &&
 					(file == "" || strings.Contains(r.Text, file) && strings.Contains(r.Text, "schwabtx edit F… -completeness complete"))
-			}) && !assumedIn(after.accounts[ta.id], d) && !byDesign(after.input, d) {
+			}) && !assumedIn(after.accounts[ta.id], d) && !byDesign(after.input, d) && !slices.ContainsFunc(tr.ids, func(id string) bool { return emptied(t, after, ta.id, d, id) }) {
 				t.Errorf("%s: %s becomes missing, %v, without not_whole naming them", what, d.Day, d.Reasons)
 			}
 		}
@@ -3976,6 +4088,29 @@ func onlyReasons(d Day, code, id string) bool {
 	})
 }
 
+// emptied reports whether d, a day of the account of the id account in o,
+// is missing split_without_row or adjustment_unknown of the stock id alone
+// though it holds none of it, since its path takes some of it: its anchor
+// held some, or a counted row of it enters the path (account.emptyIn). A
+// path from an anchor that lacks a credit of a split, which the store lacks
+// too, may hold none of the stock while the account held some, so that a
+// perturbation that moves a day onto such a path, or that changes the cuts
+// of the stock, may make it missing so, and one that moves it off, or that
+// takes away its cuts, may leave it valued, which checkTruth holds.
+func emptied(t *testing.T, o *outcome, account int64, d Day, id string) bool {
+	t.Helper()
+	if d.Mark != Missing || d.Anchor == "" || heldOn(d, id) != nil || len(d.Reasons) == 0 || slices.ContainsFunc(d.Reasons, func(r Reason) bool {
+		return r.Code != "split_without_row" && r.Code != "adjustment_unknown" || !slices.Equal(r.IDs, []string{id})
+	}) {
+		return false
+	}
+	a := o.accounts[account]
+	x := anchorOf(t, a, d.Anchor)
+	return x.held.micros[id] != 0 || slices.ContainsFunc(a.rows, func(r *row) bool {
+		return r.enters(x, d.Day) && slices.ContainsFunc(r.Moves, func(m history.ValMove) bool { return m.Instrument == id })
+	})
+}
+
 // window reports whether the last session of the day d is within five
 // sessions either side of the credit of the truth's split in the account of
 // the id, when the stock id is the split's, where no mark of a halt prices
@@ -4119,7 +4254,10 @@ func zeroMark(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 // not verified (fundOff). It checks the days: no day is wrong; each day
 // that held the stock priced is missing, no_price_read naming it alone, a
 // day that an anchor holding it stands for too; and every other day is as
-// it was. It returns how many days become missing.
+// it was, but that one missing split_without_row or adjustment_unknown of
+// the stock, which it holds none of while its path takes some (emptied),
+// may be valued, since the series works out no basis of a stock without
+// closes. It returns how many days become missing.
 func unread(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	all, _ := pricePicks(t, o)
@@ -4152,7 +4290,7 @@ func unread(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 					if !onlyReasons(d, "no_price_read", id) {
 						t.Errorf("%s: account %d's %s is %s %v; want missing no_price_read of %s", what, as.AccountID, d.Day, d.Mark, d.Reasons, id)
 					}
-				} else if d.Mark != was.Mark || !sameCents(d.Cents, was.Cents) {
+				} else if (d.Mark != was.Mark || !sameCents(d.Cents, was.Cents)) && !emptied(t, o, as.AccountID, was, id) {
 					t.Errorf("%s: account %d's %s is %s %v, was %s %v", what, as.AccountID, d.Day, d.Mark, d.Cents, was.Mark, was.Cents)
 				}
 			}
@@ -5111,7 +5249,10 @@ func mustSession(t *testing.T, d nytime.Date, n int) nytime.Date {
 // makes of tr, holds priced, drawn by rnd, a conflict of two securities
 // that share its id (D12). It checks the days: no day is wrong; each day
 // that held it priced is missing, id_conflict of it alone; and every other
-// day is as it was. It returns how many days become missing.
+// day is as it was, but that one missing split_without_row or
+// adjustment_unknown of the stock, which it holds none of while its path
+// takes some (emptied), may be valued, since the series works out no basis
+// of a stock that it never prices. It returns how many days become missing.
 func idConflict(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	all, _ := pricePicks(t, o)
@@ -5136,7 +5277,7 @@ func idConflict(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 				if !onlyReasons(d, "id_conflict", id) {
 					t.Errorf("%s: account %d's %s is %s %v; want missing id_conflict of %s", what, as.AccountID, d.Day, d.Mark, d.Reasons, id)
 				}
-			} else if d.Mark != was.Mark || !sameCents(d.Cents, was.Cents) {
+			} else if (d.Mark != was.Mark || !sameCents(d.Cents, was.Cents)) && !emptied(t, o, as.AccountID, was, id) {
 				t.Errorf("%s: account %d's %s is %s %v, was %s %v", what, as.AccountID, d.Day, d.Mark, d.Cents, was.Mark, was.Cents)
 			}
 		}
@@ -5393,11 +5534,11 @@ func unconfirmed(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 // priced by the close of a session before that one is missing,
 // adjustment_unknown of it alone; and every other day is as it was, but,
 // of the split, for days that hold the stock before the fifth session
-// after it, or whose anchor was fetched before the end of that session,
-// which may hold the old quantity, missing adjustment_unknown of it alone
-// too. It returns how many
-// days become missing for the dividend's factor, and how many for the
-// split's.
+// after it, or whose anchor was fetched before the end of the session
+// after that, which may hold the old quantity, and days that hold none of
+// it whose path takes some (emptied), missing adjustment_unknown of it
+// alone too. It returns how many days become missing for the dividend's
+// factor, and how many for the split's.
 func adjusted(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) (dividend, split int) {
 	t.Helper()
 	all, _ := pricePicks(t, o)
@@ -5444,7 +5585,7 @@ func adjusted(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) (dividend, sp
 				if d.Mark == was.Mark && sameCents(d.Cents, was.Cents) {
 					continue
 				}
-				if !small || was.Mark == Missing || heldOn(was, id) == nil || !onlyReasons(d, "adjustment_unknown", id) {
+				if !small || was.Mark == Missing || heldOn(was, id) == nil && !emptied(t, after, as.AccountID, d, id) || !onlyReasons(d, "adjustment_unknown", id) {
 					t.Errorf("%s: account %d's %s is %s %v %v, was %s %v", what, as.AccountID, d.Day, d.Mark, d.Cents, d.Reasons, was.Mark, was.Cents)
 				}
 				n[small]++
