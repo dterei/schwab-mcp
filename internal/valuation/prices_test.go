@@ -581,12 +581,17 @@ func TestBondByMark(t *testing.T) {
 
 // A future, or an option on one, is never priced (D25), not even on a day
 // that an anchor holding it stands for: what it is worth to the account is
-// its open profit or loss (future).
+// its open profit or loss (future). Nor does your decision that it was
+// worth nothing price it: /ESM26, decided worthless from 2026-05-06, is a
+// future on that day still, and not worth 0.
 func TestFutures(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	instruments := map[string]history.ValInstrument{
-		"/ESM26":       {ID: "/ESM26", Kind: "future", Symbol: "/ESM26"},
+		"/ESM26": {
+			ID: "/ESM26", Kind: "future", Symbol: "/ESM26", Keys: []string{"s:FUTURE:/ESM26"},
+			Worthless: []history.ValWorthless{{Key: "s:FUTURE:/ESM26", Day: "2026-05-06"}},
+		},
 		"./ESM26P5000": {ID: "./ESM26P5000", Kind: "future_option", Symbol: "./ESM26P5000"},
 	}
 	in := pricedInput(nil, instruments, nil,
@@ -752,13 +757,19 @@ func TestJoinedByID(t *testing.T) {
 // hold two CUSIPs, may be two securities (D12): every day that holds the id
 // is missing (id_conflict), an anchor's day too, whatever prices it, and
 // the days that hold it are one issue of the instrument; a day that does
-// not hold it is priced.
+// not hold it is priced. Your decision that one of its keys' securities was
+// worth nothing, from 2026-05-05, does not price it either, since the other
+// may have been worth something: that day is id_conflict still, and not
+// worth 0.
 func TestIDConflict(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	conflict := "your decision says that K:c:922908769 and K:s:FILE:VTI@2022-11-01 are two securities"
 	instruments := map[string]history.ValInstrument{
-		"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI", Keys: []string{"c:922908769", "s:FILE:VTI@2022-11-01"}, Conflict: conflict},
+		"VTI": {
+			ID: "VTI", Kind: "stock", Symbol: "VTI", Keys: []string{"c:922908769", "s:FILE:VTI@2022-11-01"}, Conflict: conflict,
+			Worthless: []history.ValWorthless{{Key: "c:922908769", Day: "2026-05-05"}},
+		},
 		"AAA": {ID: "AAA", Kind: "stock", Symbol: "AAA"},
 	}
 	prices := map[string]*history.ValPrices{
@@ -916,5 +927,75 @@ func TestWorthless(t *testing.T) {
 		"which withdraws your decision"
 	if want := []string{"A1 [S4 T1] 3 " + fix, "A2 [S4 T1] 3 " + fix}; !slices.Equal(issues, want) {
 		t.Errorf("the issues of worthless_contradicted are\n%q, want\n%q", issues, want)
+	}
+}
+
+// Your decision that a security was worth nothing from a day takes the
+// place, from then, of whatever leaves the basis of its closes in doubt, as
+// it does of its closes and marks, since what the account held of it is
+// worth 0 whatever its basis; the days before it are as they were. Each
+// case here is one of TestSplitWithoutRow or TestRestatedToNone, with VTI
+// decided worthless from a day inside the days that it leaves missing:
+//   - a split of VTI's closes of 2 for 1 with no credit row leaves the days
+//     of an anchor of 100 VTI fetched on 2026-06-12 missing,
+//     split_without_row; from 2026-06-15, the decision's day, they are
+//     rebuilt, noted worthless and worth 0;
+//   - a sale of 100 of the new shares on 2026-06-01, the first day that the
+//     missing credit may be booked on, takes the path forward from an
+//     anchor of 100 old shares to none, while the account may still have
+//     held 100, which leaves the days from it missing, split_without_row;
+//     from 2026-06-02 they are rebuilt and worth the sale's cash;
+//   - a sale of 20 at 100.00, of closes of 200.00, whose quantity may be
+//     restated, takes the path to none, which leaves the days from it
+//     missing, quantity_basis_unknown; from 2026-06-04 they are rebuilt and
+//     worth the sale's cash.
+func TestWorthlessOverBasis(t *testing.T) {
+	t.Parallel()
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	byCloses := revised(splitRead(t, "P1", at("2026-06-06", 7, 0)), splitRead(t, "P2", at("2026-06-10", 7, 0)))
+	restated := fileRow("C1.1", "2026-06-03", "2026-06-03", 200_000, history.ValMove{Instrument: "VTI", Micros: new(int64(-20_000_000)), Price: new(100.0)})
+	restated.Kind, restated.Category, restated.Flags = "Sell", "sell", []string{"restated_quantity"}
+	for _, c := range []struct {
+		what      string
+		rows      []history.ValRow
+		prices    *history.ValPrices
+		snapshot  history.ValSnapshot
+		worthless nytime.Date
+		from, to  nytime.Date
+		want      map[string]string
+		cents     int64
+	}{
+		{
+			what: "an anchor that may lack a credit", prices: revised(splitRead(t, "P1", at("2026-06-06", 7, 0)), splitRead(t, "P2", at("2026-06-13", 7, 0))),
+			snapshot: snapshotOf(t, "S2", 1, at("2026-06-12", 16, 5), 0, held{"VTI", 100_000_000, 104}), worthless: "2026-06-15", from: "2026-06-12", to: "2026-06-23",
+			want: map[string]string{"2026-06-12..2026-06-14": "missing at S2 split_without_row", "2026-06-15..2026-06-23": "rebuilt forward S2 one_sided worthless"},
+		},
+		{
+			what: "a sale of 100 shares on the first day that a credit may be booked on", prices: byCloses,
+			rows:     []history.ValRow{apiRow("T8", "2026-06-01", at("2026-06-01", 10, 0), 992_500, vtiMove(-100_000_000))},
+			snapshot: snapshotOf(t, "S1", 1, at("2026-05-28", 16, 5), 0, held{"VTI", 100_000_000, 197}), worthless: "2026-06-02", from: "2026-05-28", to: "2026-06-05",
+			want: map[string]string{
+				"2026-05-28": "missing at S1 split_without_row basis_mismatch", "2026-05-29..2026-05-31": "missing forward S1 split_without_row basis_mismatch",
+				"2026-06-01": "missing forward S1 split_without_row", "2026-06-02..2026-06-05": "rebuilt forward S1 one_sided",
+			},
+			cents: 992_500,
+		},
+		{
+			what: "a sale of every share whose quantity may be restated", prices: flatRead(t, 200), rows: []history.ValRow{restated},
+			snapshot: snapshotOf(t, "S0", 1, at("2026-05-20", 16, 5), 0, held{"VTI", 20_000_000, 200}), worthless: "2026-06-04", from: "2026-06-01", to: "2026-06-05",
+			want: map[string]string{
+				"2026-06-01..2026-06-02": "missing forward S0 basis_mismatch", "2026-06-03": "missing forward S0 quantity_basis_unknown",
+				"2026-06-04..2026-06-05": "rebuilt forward S0 one_sided",
+			},
+			cents: 200_000,
+		},
+	} {
+		in := basisInput(c.rows, nil, map[string]*history.ValPrices{"VTI": c.prices}, c.snapshot)
+		v := in.Instruments["VTI"]
+		v.Keys, v.Worthless = []string{"c:922908769"}, []history.ValWorthless{{Key: "c:922908769", Day: c.worthless}}
+		in.Instruments["VTI"] = v
+		s := valued(t, in, c.from, c.to, at("2026-06-24", 12, 0), nil)
+		sameDays(t, c.what, s, c.want)
+		sameValues(t, c.what, s, map[string]string{string(c.worthless) + ".." + string(c.to): formatCents(c.cents)})
 	}
 }

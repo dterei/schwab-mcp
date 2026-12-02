@@ -668,9 +668,10 @@ func TestClassifyOverride(t *testing.T) {
 // No output of the store's commands holds a full account number, unless
 // -show-accounts or -raw asks for one: the import's report, status, its
 // review and its details, edit, of an account's kind, start and end and of
-// a key's worthless day too, which edit says back with what it means, the
-// exports, Portfolio Performance's and Ghostfolio's too, and the store's
-// own commands. An export with -show-accounts to a file is readable only
+// a key's worthless day too, which edit says back with what it means, an
+// error that says back text after K: of no key's form, the exports,
+// Portfolio Performance's and Ghostfolio's too, and the store's own
+// commands. An export with -show-accounts to a file is readable only
 // by you, and says that it holds full numbers.
 func TestStoreCommandsMaskNumbers(t *testing.T) {
 	offline(t)
@@ -719,6 +720,11 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 			t.Errorf("edit %s -worthless %s printed %q, want %q", key, c.value, out, c.said)
 		}
 		outputs = append(outputs, "edit\n"+out)
+	}
+	// Text after K: that has no key's form is no ref, and is said back
+	// masked.
+	if _, _, err := runTx(t, "edit", "K:"+number, "-worthless", "2026-09-02"); err == nil || err.Error() != "no instrument key K:...398 in the store" {
+		t.Errorf("edit K:...398 -worthless 2026-09-02: %v", err)
 	}
 	f := refIn(t, strings.Join(outputs, "\n"), `F[0-9a-f]{8,}`)
 	run("status", f)

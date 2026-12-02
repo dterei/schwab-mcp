@@ -191,15 +191,23 @@ func find(w *wtx, ref, account string) (Target, error) {
 	return Target{}, fmt.Errorf("%s fits several %ss, %s; give more of it", shown, what, joinAnd(names))
 }
 
+// idKey is an instrument key of an id, in any case: i: and Schwab's
+// instrument ID, c: and a CUSIP, or x: and a History export's ItemIssueId.
+var idKey = regexp.MustCompile(`(?i)^(i:[0-9]+|c:[0-9a-z]{9}|x:[0-9a-z]+)$`)
+
 // shownKey returns an instrument key typed as a ref, as a message shows
-// it: a key of a symbol (s:…) with its symbol masked as free text is, and
-// the date of a file's export after an @ kept; any other key as it is,
-// since its id or CUSIP is no account number.
+// it: a key of an id as it is, since an id or a CUSIP is no account
+// number; a key of a symbol (s:…) with its symbol masked as free text is,
+// and the date of a file's export after an @ kept; and any other text,
+// which has no key's form, masked as free text.
 func shownKey(key string) string {
+	if idKey.MatchString(key) {
+		return key
+	}
 	rest, ok := strings.CutPrefix(key, "s:")
 	if !ok {
 		if rest, ok = strings.CutPrefix(key, "S:"); !ok {
-			return key
+			return mask.Text(key)
 		}
 	}
 	text, day := rest, ""

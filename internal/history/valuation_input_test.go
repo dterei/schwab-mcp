@@ -456,14 +456,17 @@ func TestValuationInput(t *testing.T) {
 // from a day is the instrument's, on any key of any of its securities,
 // such as c:037833100, AAPL's CUSIP, which is not among its keys: AAPL is
 // worthless from the days of both its securities, the earlier first, and
-// 00507V109, whose decision is withdrawn, from none. The input of ...135
-// alone, and that of ...783 alone, holds each instrument as the whole
-// input does, AAPL with its conflict and its days, though each account
-// holds one of AAPL's two securities. A
-// fund that a snapshot holds with a CUSIP and no symbol, and that a History
-// row buys by that CUSIP, is one instrument of that id. A position whose
-// quantity is off the grid has none, and no problems; one sent a string
-// for its quantity has none, and problems.
+// 00507V109, whose decision is withdrawn, from none. A later decision on a
+// key replaces an earlier one, whichever day is the earlier, as the fix of
+// worthless_contradicted needs: c:037833100's 2026-11-09 replaces its
+// 2026-11-05, and s:FILE:AAPL@2022-11-01's 2026-11-06 its 2026-11-08. The
+// input of ...135 alone, and that of ...783 alone, holds each instrument as
+// the whole input does, AAPL with its conflict and its days, though each
+// account holds one of AAPL's two securities. A fund that a snapshot holds
+// with a CUSIP and no symbol, and that a History row buys by that CUSIP, is
+// one instrument of that id. A position whose quantity is off the grid has
+// none, and no problems; one sent a string for its quantity has none, and
+// problems.
 func TestValuationInputJoinsByID(t *testing.T) {
 	t.Parallel()
 	s := portableDemo(t)
@@ -534,7 +537,12 @@ func TestValuationInputJoinsByID(t *testing.T) {
 
 	decide(t, s, Decision{Kind: "security", Subject: "k:i:1973757747", Value: "differ k:s:FILE:AAPL@2022-11-01"})
 	for _, d := range []struct{ key, day string }{
-		{"c:037833100", "2026-11-09"}, {"s:FILE:AAPL@2022-11-01", "2026-11-06"}, {"c:00507V109", "2026-11-06"}, {"c:00507V109", "auto"},
+		{"c:037833100", "2026-11-05"},
+		{"c:037833100", "2026-11-09"},
+		{"s:FILE:AAPL@2022-11-01", "2026-11-08"},
+		{"s:FILE:AAPL@2022-11-01", "2026-11-06"},
+		{"c:00507V109", "2026-11-06"},
+		{"c:00507V109", "auto"},
 	} {
 		decide(t, s, Decision{Kind: "security", Subject: "worthless:k:" + d.key, Value: d.day})
 	}

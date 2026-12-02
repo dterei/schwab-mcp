@@ -476,10 +476,12 @@ your decision.
 -auto                withdraw your -same and -differ decisions on a key
 -worthless DATE      the day from which a key's security was worth nothing, as a
                      delisted one that Schwab values at 0: every day from it is
-                     priced at 0, in every account
+                     priced at 0, in every account, unless a mark or a trade's
+                     price from that day is not 0
 -kind TEXT           an account's kind (taxable, ira, roth, ...)
 -start DATE          the day an account started: it held nothing before it
--end DATE            the day an account emptied: every day from it is worth 0
+-end DATE            the day an account emptied: every day from it is worth 0,
+                     when it held nothing at the end of that day
 -action LABEL        a History action, such as "Bank Interest", for -policy
 -policy count|hold   whether the action's held-out file rows count
 ```

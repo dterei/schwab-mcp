@@ -2401,7 +2401,7 @@ func TestSoundness(t *testing.T) {
 		{uncoveredDays.Load(), "days from an account's end, by your decision, that no carrier covers, resting on the day before, exact and 0"},
 		{contradictedDays.Load(), "days missing start_contradicted for a start after an account's first event"},
 		{firstDays.Load(), "days before an account's start, by your decision, missing for its first row dropped"},
-		{worthlessDays.Load(), "exact or rebuilt days holding a security delisted at 0, by your decision"},
+		{worthlessDays.Load(), "rebuilt days that no anchor stands for holding a security delisted, at 0 by your decision"},
 		{earlyDays.Load(), "days missing worthless_contradicted for a decision before a mark of the security delisted that is not 0"},
 		{later.Load(), "days held to the truth whose anchor holds a row booked after its market date"},
 		{cut.Load(), "days cut off by days left out of the coverage"},
@@ -3759,9 +3759,12 @@ func checkSeries(t *testing.T, o *outcome, what string) (summed, named, issues, 
 // design, as the rules of D18 to D28 leave them (liveness): the days that
 // hold an instrument that takes no close, an option, a bond or a security
 // known by its CUSIP alone, which no anchor stands for, unpriced
-// (unanchored); the days of the money market fund, when no
-// admitted anchor holds it, fund_unverified; and the days that one row of
-// a pair enters by an anchor's path and the other does not, a sweep and
+// (unanchored), but not those that hold the security delisted from the day
+// that your decision says it was worth nothing, which the decision prices
+// whether an anchor stands for them or not (revision F3), so that they are
+// held to the truth as any other; the days of the money market fund, when
+// no admitted anchor holds it, fund_unverified; and the days that one row
+// of a pair enters by an anchor's path and the other does not, a sweep and
 // its opposite booked on two days (sweep_split) or an exercise and the
 // purchase of its shares sessions later (assignment_unaligned). It returns
 // what it finds.
@@ -3871,7 +3874,7 @@ func checkDays(t *testing.T, tr *truth, o *outcome) liveness {
 					if k := tr.kindOf(h.ID); k != "" {
 						live.kinds[k]++
 					}
-					if h.ID == tr.delisted && h.Price != nil && h.Price.Source == priceUnit {
+					if h.ID == tr.delisted && h.Price != nil && h.Price.Source == priceUnit && day.Path != pathAt {
 						live.worthless++
 					}
 				}
@@ -3948,18 +3951,19 @@ type liveness struct {
 	held, later, empty, started, ended, emptied int
 	// kinds count the instruments besides plain stocks that the exact and
 	// rebuilt days hold, by kind (kindOf), a day once for each; and
-	// worthless the exact and rebuilt days that hold the security delisted
-	// at 0, by your decision.
+	// worthless the rebuilt days that no anchor stands for that hold the
+	// security delisted, at 0 by your decision, which alone prices it there.
 	kinds     map[string]int
 	worthless int
 	// unanchored are the days missing for an instrument that takes no close
-	// on a day that no anchor stands for; and paired those missing for one
-	// row of a pair that enters the day by an anchor's path and the other
-	// that does not, by code, sweep_split and assignment_unaligned, which
-	// the history as it is draws only as the rows book it, so that the days
-	// are missing by design and none would be wrong without the rule: these
-	// counts alone, each of which must not be 0, show that the rules still
-	// leave them missing.
+	// on a day that no anchor stands for, before any day from which your
+	// decision says that it was worth nothing; and paired those missing for
+	// one row of a pair that enters the day by an anchor's path and the
+	// other that does not, by code, sweep_split and assignment_unaligned,
+	// which the history as it is draws only as the rows book it, so that the
+	// days are missing by design and none would be wrong without the rule:
+	// these counts alone, each of which must not be 0, show that the rules
+	// still leave them missing.
 	unanchored int
 	paired     map[string]int
 }
@@ -3984,10 +3988,16 @@ func (tr *truth) kindOf(id string) string {
 // unanchored reports whether r, a reason of the day d, of an input in, is
 // what an instrument that takes no close, an option, a bond or a security
 // known by its CUSIP alone, leaves of a day that no anchor stands for: it
-// is unpriced, since only an anchor's mark prices it (D25).
+// is unpriced, since only an anchor's mark prices it (D25). But from the
+// day that your decision says that it was worth nothing, the decision
+// prices it, or a contradiction leaves it worthless_contradicted (revision
+// F3), so that no day from then is unpriced for it by design.
 func unanchored(in *history.ValuationInput, d Day, r Reason) bool {
-	return d.Path != "" && d.Path != pathAt && r.Code == "unpriced" && len(r.IDs) == 1 &&
-		slices.Contains([]string{"option", "bond", "cusip"}, in.Instruments[r.IDs[0]].Kind)
+	if d.Path == "" || d.Path == pathAt || r.Code != "unpriced" || len(r.IDs) != 1 {
+		return false
+	}
+	v := in.Instruments[r.IDs[0]]
+	return slices.Contains([]string{"option", "bond", "cusip"}, v.Kind) && (len(v.Worthless) == 0 || d.Day < v.Worthless[0].Day)
 }
 
 // follows reports whether d, a day of the account of the id of o, is one
