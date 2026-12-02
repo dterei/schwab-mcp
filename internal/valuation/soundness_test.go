@@ -2591,6 +2591,34 @@ func (a *trueAccount) historyRows(at time.Time, d nytime.Date, id string) int64 
 	return n
 }
 
+// placedRows counts a's events rendered as History rows that move the
+// instrument id and enter what a held at the end of d by the path of an
+// anchor fetched at at, by when the posting rule takes each as posted, at
+// 16:00 New York on its posted date (D13, as R4 revises it): a row whose
+// posting window holds at, which the rule places by assumption, is on the
+// path on the side of at that the rule places it, whatever the truth's,
+// and any other is on the truth's side, since the truth posts each inside
+// its window. A path holds what such a row moved, as the store reads it,
+// on the side that the rule places it, so that a holding that it rebuilds
+// may be what History's four places of these rows hide.
+func (a *trueAccount) placedRows(t *testing.T, at time.Time, d nytime.Date, id string) int64 {
+	var n int64
+	for _, e := range a.events {
+		if e.api || e.moved.micros[id] == 0 {
+			continue
+		}
+		posted, err := clock(e.dated, 16)
+		if err != nil {
+			t.Helper()
+			t.Fatal(err)
+		}
+		if before := !posted.After(at); before && e.day > d || !before && e.day <= d {
+			n++
+		}
+	}
+	return n
+}
+
 // weak reports whether api_file alone covers the day d of a.
 func (a *trueAccount) weak(d nytime.Date) bool {
 	weak := false
@@ -2788,15 +2816,16 @@ func checkTruthBut(t *testing.T, tr *truth, o *outcome, what string, skip func(i
 				got.addMicros(h.ID, h.Micros)
 			}
 			// A holding taken as 0 is within 50 millionths of 0 for each
-			// History row of it on the path, as its note says, and is held to
-			// the truth as the path rebuilt it, and so is its value.
+			// History row of it on the path, as the posting rule places each
+			// (placedRows), as its note says, and is held to the truth as the
+			// path rebuilt it, and so is its value.
 			cents := *day.Cents
 			for _, r := range day.Notes {
 				if r.Code != "dust" {
 					continue
 				}
 				id := r.IDs[0]
-				m, onPath := x.open.micros[id]+a.sums.at(day.Day).micros[id], ta.historyRows(x.FetchedAt, day.Day, id)
+				m, onPath := x.open.micros[id]+a.sums.at(day.Day).micros[id], ta.placedRows(t, x.FetchedAt, day.Day, id)
 				note := fmt.Sprintf("a holding of %s %s, within 50 millionths of 0 for each of the %d History rows of it on the path from %s, is taken as 0",
 					formatMicros(m), id, onPath, x.Snapshot)
 				if abs(m) > historyTolerance*onPath || r.Text != note {

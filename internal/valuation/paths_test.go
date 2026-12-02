@@ -635,7 +635,13 @@ func TestCalendarDays(t *testing.T) {
 // millionths left by one History sale is, 51 is not, and is priced; and 80
 // left by a History sale is not, though an API sale is on the path too and
 // a History buy before the anchor is off it: only History rows on the path
-// count.
+// count. A History row counts on the side of the anchor's fetch that the
+// posting rule places it, whatever side Schwab posted it on: 36 millionths
+// that an anchor fetched at 13:15 holds, inside the posting window of a
+// History journal of 0.0000 posted that day, which the rule places after
+// the fetch, are dust on the path forward to the journal's day, which a
+// stretch that agrees either way settles, though Schwab may have posted the
+// journal before the fetch, so that the account held them.
 func TestBeforeHistory(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	rows := []history.ValRow{
@@ -769,5 +775,21 @@ func TestBeforeHistory(t *testing.T) {
 				t.Errorf("%s: 2026-05-05 is %+v, want rebuilt at %d cents, holding %d millionths of VTI", c.what, day, cents, c.left)
 			}
 		}
+	}
+
+	journal := fileRow("C1.1", "2026-05-05", "2026-05-05", 0, vtiMove(0))
+	journal.Kind, journal.Category = "Journal", "journal"
+	s1 = snapshotOf(t, "S1", 1, at("2026-05-05", 13, 15), 0, held{"VTI", 36, 250})
+	s2 := snapshotOf(t, "S2", 1, at("2026-05-06", 16, 5), 0, held{"VTI", 36, 250})
+	s = valued(t, covering(inputOf([]history.ValRow{journal}, nil, s1, s2), "api", dayRun{"2026-04-27", "2026-05-10"}), "2026-05-04", "2026-05-06", at("2026-05-09", 12, 0), vti)
+	sameDays(t, "an anchor inside a History row's posting window", s, map[string]string{
+		"2026-05-04": "rebuilt back S1 one_sided", "2026-05-05": "rebuilt forward S1 dust", "2026-05-06": "exact at S2",
+	})
+	want = Reason{
+		Code: "dust", IDs: []string{"VTI"},
+		Text: "a holding of 0.000036 VTI, within 50 millionths of 0 for each of the 1 History rows of it on the path from S1, is taken as 0",
+	}
+	if day := dayOf(t, s, "2026-05-05"); day.Cents == nil || *day.Cents != 0 || len(day.Holdings) != 0 || !sameReason(reasonOf(t, s, "2026-05-05", "dust"), want) {
+		t.Errorf("an anchor inside a History row's posting window: 2026-05-05 is %+v, want rebuilt at 0 with no holding, noted %+v", day, want)
 	}
 }
