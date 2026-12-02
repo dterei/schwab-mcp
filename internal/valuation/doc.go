@@ -191,8 +191,9 @@
 // bases, or neither by a day's move, so that such an event is never settled,
 // and a split of such a ratio that the store holds no row of passes every
 // check. A History Spin-off row names only the new security (R6): every
-// holding that takes closes and that the account held across its day may be
-// its parent, whose closes Schwab may adjust for it by a factor that the
+// holding that takes closes and that the account held across its day, or
+// may have held when rows in doubt leave what it held so, may be its
+// parent, whose closes Schwab may adjust for it by a factor that the
 // store cannot measure (S6), so that its days before it are unpriced
 // (spin_off_parent); and the new shares' days within five sessions either
 // side of it, where the parent's drop and their arrival may fall on

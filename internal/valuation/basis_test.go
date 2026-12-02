@@ -2001,7 +2001,11 @@ func TestShareEvents(t *testing.T) {
 // new shares' days whose last session is within five sessions either side
 // of it are not priced (spin_off_window), since the parent's drop and the
 // new shares' arrival may fall on different days. New shares held before
-// the spin-off, as bought when issued, are no parent of it.
+// the spin-off, as bought when issued, are no parent of it. A holding that
+// the rows from the latest anchor before the spin-off give none of is a
+// parent all the same when they rest on a row of it in doubt: of 20 MMM,
+// the 10 left after a morning's sale that the anchor, fetched at noon,
+// holds and takes as posted after it, so that the rows sell them twice.
 func TestSpinOffs(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	spin := fileRow("C1.1", "2026-06-05", "2026-06-05", 0, history.ValMove{Instrument: "SOLV", Micros: new(int64(2_500_000))})
@@ -2048,6 +2052,24 @@ func TestSpinOffs(t *testing.T) {
 				t.Errorf("%s: %s's %s is\n%+v, want\n%+v", c.what, d, want.Code, r, want)
 			}
 		}
+	}
+
+	// S2, fetched at noon on 2026-06-03, holds the 10 MMM left of 20 after a
+	// sale of 10 that morning, which the posting rule takes as posted at
+	// 16:00, after it.
+	sale := fileRow("C1.2", "2026-06-03", "2026-06-03", 100_000, history.ValMove{Instrument: "MMM", Micros: new(int64(-10_000_000))})
+	sale.Kind, sale.Category = "Sell", "sell"
+	in := basisInput([]history.ValRow{spin, sale}, nil, map[string]*history.ValPrices{"MMM": flatRead(t, 100), "SOLV": flatRead(t, 20)},
+		snapshotOf(t, "S0", 1, at("2026-05-18", 16, 5), 0, held{"MMM", 20_000_000, 100}),
+		snapshotOf(t, "S1", 1, at("2026-05-20", 16, 5), 0, held{"MMM", 20_000_000, 100}),
+		snapshotOf(t, "S2", 1, at("2026-06-03", 12, 0), 100_000, held{"MMM", 10_000_000, 100}))
+	s := valued(t, in, "2026-05-18", "2026-06-05", at("2026-06-24", 12, 0), nil)
+	sameDays(t, "a parent that the rows from an anchor fetched inside a sale's posting window sell twice", s, map[string]string{
+		"2026-05-18": "missing at S0 spin_off_parent", "2026-05-19": "missing forward S0 spin_off_parent",
+		"2026-05-20..2026-06-02": "missing disagrees", "2026-06-03..2026-06-05": "missing posting_assumed",
+	})
+	if r := reasonOf(t, s, "2026-05-18", "spin_off_parent"); !sameReason(r, parent) {
+		t.Errorf("a parent that the rows from an anchor fetched inside a sale's posting window sell twice: the reason is\n%+v, want\n%+v", r, parent)
 	}
 }
 

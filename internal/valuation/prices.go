@@ -416,9 +416,12 @@ func factsOf(in *history.ValuationInput, accounts []*account) *facts {
 // account a (R6): of each instrument that it moves, the new shares; and of
 // each other instrument that a held at the end of the day before r's, by
 // the rows from its latest anchor of a market date on or before that day,
-// or else its first, a parent that it may be. r names only the new
-// security, and which of the account's holdings it was spun off is not
-// known, nor whether Schwab adjusts the parent's closes for it (S6).
+// or else its first, a parent that it may be; and so of each that those
+// rows give none of but rest on a row in doubt of (heldInDoubt), as a sale
+// of the anchor's day that the anchor holds and takes as posted after it,
+// which the rows then count twice. r names only the new security, and
+// which of the account's holdings it was spun off is not known, nor
+// whether Schwab adjusts the parent's closes for it (S6).
 func (f *facts) parents(a *account, r *history.ValRow) {
 	for _, m := range r.Moves {
 		if m.Instrument != "" {
@@ -436,7 +439,24 @@ func (f *facts) parents(a *account, r *history.ValRow) {
 		}
 	}
 	held, _ := a.heldAt(x, before)
-	for _, id := range slices.Sorted(maps.Keys(held.micros)) {
+	ids := slices.Collect(maps.Keys(held.micros))
+	doubted := func(id string) {
+		if _, ok := f.in.Instruments[id]; ok && !slices.Contains(ids, id) && len(a.heldInDoubt(x, before, id)) > 0 {
+			ids = append(ids, id)
+		}
+	}
+	for _, d := range slices.Concat(x.doubts, a.doubts) {
+		for _, id := range slices.Concat(slices.Collect(maps.Keys(d.r.moved.micros)), slices.Collect(maps.Keys(d.alt.micros)), d.r.idsUnknown) {
+			doubted(id)
+		}
+	}
+	for _, u := range a.unknown {
+		for _, id := range u.idsUnknown {
+			doubted(id)
+		}
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
 		if id == r.Instrument || slices.ContainsFunc(r.Moves, func(m history.ValMove) bool { return m.Instrument == id }) {
 			continue
 		}
