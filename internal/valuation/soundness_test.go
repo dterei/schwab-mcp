@@ -2952,11 +2952,11 @@ func firstDropped(t *testing.T, tr *truth, o *outcome) int {
 // its history stops once it has emptied (D30, as revision F2 has it). No
 // path then gives the day itself, which is missing, so that the end may
 // rest only on the day before, its eve, which the truth says held nothing
-// and from which nothing is booked. Every day from the end is as follows
-// says, and one that is exact rests on the eve and is covered, its flows
-// known, beyond every carrier. It is valued until the day after the end,
-// so that the series holds the end's day, whatever day tr drew. It returns
-// how many days from such an end are exact.
+// and after which nothing is booked, as it checks first. Every day from
+// the end is as follows says, and one that is exact rests on the eve and
+// is covered, its flows known, beyond every carrier. It is valued until
+// the day after the end, so that the series holds the end's day, whatever
+// day tr drew. It returns how many days from such an end are exact.
 func endUncovered(t *testing.T, tr *truth, o *outcome) int {
 	t.Helper()
 	n := 0
@@ -2968,13 +2968,19 @@ func endUncovered(t *testing.T, tr *truth, o *outcome) int {
 		if !ta.endOf(mustDays(t, end, -1)).equal(holdings{}) {
 			end = mustDays(t, end, 1)
 		}
+		what := fmt.Sprintf("account %d ended on %s, the day after it emptied, which no carrier covers", ta.id, end)
+		eve := mustDays(t, end, -1)
+		if !ta.endOf(eve).equal(holdings{}) || slices.ContainsFunc(ta.events, func(e *event) bool { return e.day > eve }) {
+			t.Errorf("%s: the truth holds %+v at the end of %s, the day before, or books something after it; want it to hold nothing and book nothing after it",
+				what, ta.endOf(eve), eve)
+			continue
+		}
 		in := tr.render(t)
 		in.Accounts[ta.id-1].End = end
 		in.Coverage = uncover(t, in.Coverage, ta.id, dayRun{end, "9999-12-31"})
 		valued := *tr
 		valued.now = later(tr.now, nyAt(t, mustDays(t, end, 1), 12, 0))
 		after := outcomeOf(t, &valued, in)
-		what := fmt.Sprintf("account %d ended on %s, the day after it emptied, which no carrier covers", ta.id, end)
 		a := after.accounts[ta.id]
 		if len(a.ends) != 2 || a.ends[1].Mark != Missing {
 			t.Errorf("%s: the day before and the day itself are %s; want the day itself missing", what, endsText(a))
