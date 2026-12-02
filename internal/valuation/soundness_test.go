@@ -3545,10 +3545,10 @@ func beforeOnly(t *testing.T, tr *truth, o *outcome) (missing, lacked int) {
 // split_not_in_prices of it, since whether the basis read holds the split
 // is not known; each other day that becomes missing is so for a reason of
 // the stock, split_without_row, basis_mismatch or price_check_failed; and a
-// day that holds no stock of it is as it was, but that one whose path takes
-// some of it may become missing, or valued, as the cuts of the split that
-// the reads now show, a split of the inverse ratio, leave in doubt that it
-// held none (emptied). It returns how many days are missing
+// day that holds no stock of it is as it was, but that one whose path may
+// have held some of it when a credit of a split was booked may become
+// missing, or valued, as the cuts of the split that the reads now show, a
+// split of the inverse ratio, leave in doubt that it held none (emptied). It returns how many days are missing
 // split_not_in_prices.
 func undoSplit(t *testing.T, tr *truth, o *outcome) int {
 	t.Helper()
@@ -3707,9 +3707,9 @@ func fundOff(t *testing.T, tr *truth, o *outcome) int {
 // "" for none. It checks the days: no day is wrong; each day that becomes
 // missing is not_whole, naming them, and, of such a file, the edit that
 // says the file complete, or posting_assumed of an anchor that a stretch
-// over them no longer settles, or, of a day whose path now takes some of a
-// stock that it holds none of, split_without_row or adjustment_unknown of
-// it alone (emptied); and no day among them but the last, whose
+// over them no longer settles, or, of a day whose path now may have held
+// some of a stock that it holds none of when a credit of a split of it was
+// booked, split_without_row or adjustment_unknown of it alone (emptied); and no day among them but the last, whose
 // end a path back from a later anchor may reach (D16), that no anchor
 // stands for is rebuilt. It draws up to three such runs, in turn, until one
 // cuts off a day, and returns how many days that one cuts off.
@@ -4090,13 +4090,18 @@ func onlyReasons(d Day, code, id string) bool {
 
 // emptied reports whether d, a day of the account of the id account in o,
 // is missing split_without_row or adjustment_unknown of the stock id alone
-// though it holds none of it, since its path takes some of it: its anchor
-// held some, or a counted row of it enters the path (account.emptyIn). A
-// path from an anchor that lacks a credit of a split, which the store lacks
-// too, may hold none of the stock while the account held some, so that a
-// perturbation that moves a day onto such a path, or that changes the cuts
-// of the stock, may make it missing so, and one that moves it off, or that
-// takes away its cuts, may leave it valued, which checkTruth holds.
+// though it holds none of it, since its path may have held some of it when
+// a credit of a split that the store lacks was booked (account.emptyIn): a
+// counted row of it is booked on or before d, on a day whose next session
+// had not ended when d's anchor was fetched, so that the anchor may lack a
+// credit that adds shares booked as of the row's day or before it; or one
+// is booked after d and on or before the anchor's market date, so that the
+// anchor may hold one that takes shares away booked as of the row's day or
+// after d. A path from an anchor that lacks a credit of a split, which the
+// store lacks too, may hold none of the stock while the account held some,
+// so that a perturbation that moves a day onto such a path, or that changes
+// the cuts of the stock, may make it missing so, and one that moves it off,
+// or that takes away its cuts, may leave it valued, which checkTruth holds.
 func emptied(t *testing.T, o *outcome, account int64, d Day, id string) bool {
 	t.Helper()
 	if d.Mark != Missing || d.Anchor == "" || heldOn(d, id) != nil || len(d.Reasons) == 0 || slices.ContainsFunc(d.Reasons, func(r Reason) bool {
@@ -4106,8 +4111,16 @@ func emptied(t *testing.T, o *outcome, account int64, d Day, id string) bool {
 	}
 	a := o.accounts[account]
 	x := anchorOf(t, a, d.Anchor)
-	return x.held.micros[id] != 0 || slices.ContainsFunc(a.rows, func(r *row) bool {
-		return r.enters(x, d.Day) && slices.ContainsFunc(r.Moves, func(m history.ValMove) bool { return m.Instrument == id })
+	return slices.ContainsFunc(a.rows, func(r *row) bool {
+		if r.Day == "" || !slices.ContainsFunc(r.Moves, func(m history.ValMove) bool { return m.Instrument == id }) {
+			return false
+		}
+		if r.Day > d.Day {
+			return r.Day <= x.MarketDate
+		}
+		next, ok := session(r.Day, 1)
+		end, err := clock(next, 24)
+		return !ok || err != nil || x.FetchedAt.Before(end)
 	})
 }
 
@@ -4255,9 +4268,9 @@ func zeroMark(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 // that held the stock priced is missing, no_price_read naming it alone, a
 // day that an anchor holding it stands for too; and every other day is as
 // it was, but that one missing split_without_row or adjustment_unknown of
-// the stock, which it holds none of while its path takes some (emptied),
-// may be valued, since the series works out no basis of a stock without
-// closes. It returns how many days become missing.
+// the stock, which it holds none of while its path may have held some when
+// a credit of a split was booked (emptied), may be valued, since the series
+// works out no basis of a stock without closes. It returns how many days become missing.
 func unread(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	all, _ := pricePicks(t, o)
@@ -5251,8 +5264,9 @@ func mustSession(t *testing.T, d nytime.Date, n int) nytime.Date {
 // that held it priced is missing, id_conflict of it alone; and every other
 // day is as it was, but that one missing split_without_row or
 // adjustment_unknown of the stock, which it holds none of while its path
-// takes some (emptied), may be valued, since the series works out no basis
-// of a stock that it never prices. It returns how many days become missing.
+// may have held some when a credit of a split was booked (emptied), may be
+// valued, since the series works out no basis of a stock that it never
+// prices. It returns how many days become missing.
 func idConflict(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	all, _ := pricePicks(t, o)
@@ -5536,8 +5550,8 @@ func unconfirmed(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 // of the split, for days that hold the stock before the fifth session
 // after it, or whose anchor was fetched before the end of the session
 // after that, which may hold the old quantity, and days that hold none of
-// it whose path takes some (emptied), missing adjustment_unknown of it
-// alone too. It returns how many days become missing for the dividend's
+// it whose path may have held some when a credit of the split was booked
+// (emptied), missing adjustment_unknown of it alone too. It returns how many days become missing for the dividend's
 // factor, and how many for the split's.
 func adjusted(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) (dividend, split int) {
 	t.Helper()

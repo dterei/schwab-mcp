@@ -52,7 +52,8 @@ type prices struct {
 	// says that the store may lack the account's credit of a split
 	// (cut.lacked); and rows the account's counted rows that have a day,
 	// by account id and then by instrument id (facts.byID), which tell
-	// whether a path takes any of one (account.emptyIn).
+	// whether a path that holds none of one on a day held some on a day
+	// that a credit may be booked on (account.emptyIn).
 	lacking map[int64][]string
 	rows    map[int64]map[string][]*row
 }
@@ -299,12 +300,12 @@ func (a *account) restatedIn(p place, pr *prices) []Reason {
 
 // emptyIn returns the reasons of the cuts that leave in doubt that a held
 // none of an instrument on the day p, though its path holds none of it
-// (cut.heldNone), when the path takes some of it: its anchor held some, or
-// a counted row of it enters the path (row.enters). A path forward from an
-// anchor that lacks the account's credit of a split, which the store lacks
-// too, holds the old quantity, which a sale of as many of the new shares
-// takes to 0 while the account still held the rest. A path that takes none
-// of the instrument holds none, as the account did, since a split credits
+// (cut.heldNone), by the account's counted rows of it. A path forward from
+// an anchor that lacks the account's credit of a split, which the store
+// lacks too, holds the old quantity, which a sale of as many of the new
+// shares takes to 0 while the account still held the rest. A path that
+// holds none of the instrument on every day from one that the credit may be
+// booked on to p's holds none, as the account did, since a split credits
 // none to a holding of 0. Of an instrument that the day holds, the prices
 // step leaves the holding unpriced for the same reasons (observe).
 func (a *account) emptyIn(p place, pr *prices) []Reason {
@@ -313,19 +314,9 @@ func (a *account) emptyIn(p place, pr *prices) []Reason {
 		if p.held.micros[id] != 0 {
 			continue
 		}
-		var reasons []Reason
 		for _, k := range pr.ids[id].cutsOf(a.ID) {
-			if k.heldNone(p.day, p.from) && !slices.ContainsFunc(reasons, func(r Reason) bool { return sameReason(r, k.reason) }) {
-				reasons = append(reasons, k.reason)
-			}
-		}
-		if len(reasons) == 0 ||
-			p.from.held.micros[id] == 0 && !slices.ContainsFunc(pr.rows[a.ID][id], func(r *row) bool { return r.enters(p.from, p.day) }) {
-			continue
-		}
-		for _, r := range reasons {
-			if !slices.ContainsFunc(out, func(x Reason) bool { return sameReason(x, r) }) {
-				out = append(out, r)
+			if k.heldNone(p.day, p.from, pr.rows[a.ID][id]) && !slices.ContainsFunc(out, func(r Reason) bool { return sameReason(r, k.reason) }) {
+				out = append(out, k.reason)
 			}
 		}
 	}

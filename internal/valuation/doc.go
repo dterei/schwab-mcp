@@ -148,13 +148,20 @@
 // adjustment_unknown split too, and a path forward from an anchor that
 // lacks it holds the old quantity, which a sale of the new shares may take
 // to 0 while the account still held the rest; so a day whose path holds
-// none of the instrument but takes some, by its anchor or by a row of it
-// that enters the path, is unpriced as well: of a split that adds shares,
-// a day from the first that the credit may be booked on whose anchor was
-// fetched before History posted a credit booked as of the day, or as of
-// the last day that it may be booked on, whichever is earlier; of one that
-// takes shares away, a day before that last day whose anchor is of a later
-// market date; and of a ratio not known, either.
+// none of the instrument, but held some on a day that the credit may be
+// booked on, is unpriced as well. The path's holding on another day
+// differs from the day's by the rows of the instrument booked between
+// them, so that a day is unpriced so: of a split that adds shares, when a
+// row of it is booked from the first day that the credit may be booked on
+// to the day, as a sale of the new shares, and the day's anchor was fetched
+// before History posted a credit booked as of the row's day, or as of the
+// last day that it may be booked on, whichever is earlier; of one that
+// takes shares away, when a row of it is booked after the day and on or
+// before that last day and the anchor's market date, as a purchase before
+// the credit; and of a ratio not known, either. A path that holds none of
+// the instrument on every day that the credit may be booked on before the
+// day holds none on the day as the account did, since a split credits none
+// to a holding of none.
 //
 // A share event (D23), a History Stock Div Dist row or an API row of a kind
 // that the probes have not settled, RECEIVE_AND_DELIVER, MEMORANDUM,

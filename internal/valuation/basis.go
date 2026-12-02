@@ -255,27 +255,40 @@ func mayLack(ratio Ratio, moved int64, first, fifth nytime.Date) *lackedCredit {
 
 // heldNone reports whether k leaves in doubt that the account held none of
 // the instrument at the end of the day d, though the path from the anchor
-// from holds none (account.emptyIn). The credit that k says the store may
-// lack leaves the path short of the shares that it adds on a day from the
-// first that it may be booked on, when from may have been fetched before
-// it was posted: before the end of the session after the day, or after the
+// from holds none (account.emptyIn), rows being the account's counted rows
+// of the instrument that have a day. A credit that the store lacks moves
+// what the account held from the day that it is booked on by a multiple of
+// what it held just before it, and the path holds none of that move: what
+// the path holds of the instrument on a day differs from what it holds on d
+// by the rows booked between them, so that a path that holds none on d
+// holds none on every day back to the credit, as the account then did, when
+// no row of the instrument is booked from the credit's day to d, and the
+// credit, of none, moves none. The credit that k says the store may lack
+// leaves the path short of the shares that it adds on a day from the first
+// that it may be booked on to d, when from may have been fetched before it
+// was posted: before the end of the session after the day, or after the
 // last day that it may be booked on, whichever is earlier, by when History
-// has posted a credit booked "as of" either (postedBy). It leaves the path
-// short of the shares that it takes away on a day before the last that it
-// may be booked on, when from's market date is after the day, so that from
-// may hold it. A path that holds more than the account did holds none only
-// when the account held none too.
-func (k cut) heldNone(d nytime.Date, from *anchor) bool {
+// has posted a credit booked "as of" either (postedBy); so that a row booked
+// from the first day to d, of which from may lack a credit booked on its
+// day or the last day, whichever is earlier, leaves it in doubt. It leaves
+// the path short of the shares that it takes away on a day after d and to
+// the last that it may be booked on, when from's market date is on or after
+// that day, so that from may hold it; so that a row booked after d and on or
+// before both leaves it in doubt. A path that holds more than the account
+// did holds none only when the account held none too.
+func (k cut) heldNone(d nytime.Date, from *anchor, rows []*row) bool {
 	c := k.lacked
 	if c == nil {
 		return false
 	}
-	if c.adds && d >= c.first {
-		if _, end, ok := postedBy(min(d, c.last)); !ok || from.FetchedAt.Before(end) {
-			return true
+	return slices.ContainsFunc(rows, func(r *row) bool {
+		if c.adds && r.Day >= c.first && r.Day <= d {
+			if _, end, ok := postedBy(min(r.Day, c.last)); !ok || from.FetchedAt.Before(end) {
+				return true
+			}
 		}
-	}
-	return c.takes && d < c.last && from.MarketDate > d
+		return c.takes && r.Day > d && r.Day <= c.last && r.Day <= from.MarketDate
+	})
 }
 
 // at returns B of the day d (D21), and whether it is known: the ratios of

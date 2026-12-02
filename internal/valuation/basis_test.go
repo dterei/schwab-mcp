@@ -968,7 +968,12 @@ func TestCreditRatio(t *testing.T) {
 // so may have held 100 shares. When the account bought those 200 shares on
 // 2026-06-22, the path holds none before then, and its days are priced:
 // the anchor was fetched after History had posted the credit, however late
-// it was booked, so that it holds every share that the credit gave. An
+// it was booked, so that it holds every share that the credit gave. So are
+// the days before a first purchase of 100 shares on 2026-06-10, inside the
+// split's window, back from an anchor fetched at 16:05 that day, which may
+// lack a credit booked as of any of them: the path holds none from the
+// first day that the credit may be booked on to the purchase, so that the
+// account, which held none, was credited none (cut.heldNone). An
 // account that journaled its 100 old shares out before the split, its
 // anchor of nothing fetched after the fifth session, has its days that held
 // some unpriced; and so it has when 50 shares come to it inside the split's
@@ -1023,6 +1028,7 @@ func TestSplitWithoutRow(t *testing.T) {
 	sale := apiRow("T3", "2026-06-15", at("2026-06-15", 10, 0), 1_045_000, vtiMove(-100_000_000))
 	early100 := apiRow("T4", "2026-05-20", at("2026-05-20", 10, 0), 1_920_000, vtiMove(-100_000_000))
 	bought := apiRow("T5", "2026-06-22", at("2026-06-22", 10, 0), -2_130_000, vtiMove(200_000_000))
+	firstBuy := apiRow("T6", "2026-06-10", at("2026-06-10", 10, 0), -1_040_000, vtiMove(100_000_000))
 	for _, c := range []struct {
 		what      string
 		rows      []history.ValRow
@@ -1066,6 +1072,12 @@ func TestSplitWithoutRow(t *testing.T) {
 			prices:    revised(splitRead(t, "P1", saturday), splitRead(t, "P2", wednesday), splitRead(t, "P3", at("2026-06-24", 7, 0))),
 			snapshots: []history.ValSnapshot{snapshotOf(t, "S2", 1, at("2026-06-23", 16, 5), 0, held{"VTI", 200_000_000, 107})}, from: "2026-06-08", to: "2026-06-23",
 			want: map[string]string{"2026-06-08..2026-06-22": "rebuilt back S2 one_sided", "2026-06-23": "exact at S2"},
+		},
+		{
+			what: "a first purchase in the split's window, back from an anchor fetched before the end of the session after it", rows: []history.ValRow{firstBuy},
+			prices: byCloses, snapshots: []history.ValSnapshot{snapshotOf(t, "S2", 1, at("2026-06-10", 16, 5), 0, held{"VTI", 100_000_000, 104})},
+			from: "2026-05-28", to: "2026-06-10",
+			want: map[string]string{"2026-05-28..2026-06-09": "rebuilt back S2 one_sided", "2026-06-10": "missing at S2 split_without_row"},
 		},
 		{
 			what: "old shares journaled out before the split", rows: []history.ValRow{journal}, prices: byCloses,
@@ -1218,15 +1230,21 @@ func TestSplitWithoutRow(t *testing.T) {
 // A credit of a split that the store may lack, of a split whose first day
 // on the new basis lies from 2026-06-08 to 2026-06-12, may be booked from
 // 2026-06-01 to 2026-06-17, five sessions either side, and leaves in doubt
-// that a day whose path holds none of the stock held none (cut.heldNone):
-// of a split that adds shares, a day from 2026-06-01 on whose path's anchor
-// was fetched before the end of the session after the day, or after
-// 2026-06-17, whichever is earlier, by when History has posted a credit
-// booked as of either, so that the anchor may lack the credit; of a split
-// that takes shares away, a day before 2026-06-17 whose path's anchor has a
-// later market date, so that the anchor may hold the credit; of a split
-// whose ratio is not known, as the row that tells it moved shares, or
-// either when it moved none; and of a cut that names no such credit, none.
+// that a day whose path holds none of the stock held none (cut.heldNone),
+// by the day of a counted row of the stock, which the path holds none of
+// without the credit that the row's moving it may follow: of a split that
+// adds shares, a row from 2026-06-01 to the day, as a sale of the new
+// shares, of whose day, or 2026-06-17, whichever is earlier, the path's
+// anchor was fetched before the end of the session after it, by when
+// History has posted a credit booked as of either, so that the anchor may
+// lack the credit; of a split that takes shares away, a row after the day
+// and on or before 2026-06-17 and the market date of the path's anchor, as
+// a purchase before the credit, so that the anchor may hold the credit; of
+// a split whose ratio is not known, as the row that tells it moved shares,
+// or either when it moved none; and of a cut that names no such credit, or
+// of a path with no such row, none: a path that holds none from the first
+// day that the credit may be booked on, and on every day after it to the
+// day, holds none of a credit of none.
 func TestHeldNone(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) *anchor {
 		x := &anchor{Anchor: Anchor{FetchedAt: nyAt(t, d, hour, minute)}}
@@ -1248,32 +1266,54 @@ func TestHeldNone(t *testing.T) {
 		split *split
 		day   nytime.Date
 		from  *anchor
+		row   nytime.Date
 		want  bool
 	}{
-		{"adding, a day before the first that the credit may be booked on", adds, "2026-05-29", at("2026-05-18", 16, 5), false},
-		{"adding, a day after it, of an anchor before it", adds, "2026-06-15", at("2026-06-12", 16, 5), true},
-		{"adding, of an anchor fetched before the end of the session after the day", adds, "2026-06-15", at("2026-06-16", 23, 55), true},
-		{"adding, of an anchor fetched after the end of the session after the day", adds, "2026-06-15", at("2026-06-17", 0, 5), false},
-		{"adding, a day after the last, of an anchor fetched before the end of the session after it", adds, "2026-06-23", at("2026-06-18", 20, 0), true},
-		{"adding, a day after the last, of an anchor fetched after the end of the session after it", adds, "2026-06-23", at("2026-06-19", 0, 5), false},
-		{"taking away, a day before the last, of an anchor of a later market date", takes, "2026-06-15", at("2026-06-23", 16, 5), true},
-		{"taking away, a day before the last, of an anchor of an earlier market date", takes, "2026-06-15", at("2026-06-12", 16, 5), false},
-		{"taking away, the last day", takes, "2026-06-17", at("2026-06-23", 16, 5), false},
-		{"of a ratio not known, of an anchor before the day", unknown, "2026-06-15", at("2026-06-12", 16, 5), true},
-		{"of a ratio not known, of an anchor after the day", unknown, "2026-06-15", at("2026-06-23", 16, 5), true},
-		{"of a ratio not known, a day after the last, of an anchor after it", unknown, "2026-06-23", at("2026-06-23", 16, 5), false},
-		{"of a ratio not known, told by a row that added shares, of an anchor before the day", added, "2026-06-15", at("2026-06-12", 16, 5), true},
-		{"of a ratio not known, told by a row that added shares, of an anchor after the day", added, "2026-06-15", at("2026-06-23", 16, 5), false},
-		{"of a ratio not known, told by a row that took shares, of an anchor before the day", taken, "2026-06-15", at("2026-06-12", 16, 5), false},
-		{"of a ratio not known, told by a row that took shares, of an anchor after the day", taken, "2026-06-15", at("2026-06-23", 16, 5), true},
-		{"of no such credit", nil, "2026-06-15", at("2026-06-12", 16, 5), false},
+		{"adding, a day before the first that the credit may be booked on", adds, "2026-05-29", at("2026-05-18", 16, 5), "2026-05-29", false},
+		{"adding, a day after it, of an anchor before it", adds, "2026-06-15", at("2026-06-12", 16, 5), "2026-06-15", true},
+		{"adding, a day after it, of an anchor before it, and a row before the first day", adds, "2026-06-15", at("2026-06-12", 16, 5), "2026-05-29", false},
+		{"adding, a day after it, of an anchor before it, and a row after the day", adds, "2026-06-15", at("2026-06-12", 16, 5), "2026-06-16", false},
+		{"adding, a day after it, of an anchor before it, and no row", adds, "2026-06-15", at("2026-06-12", 16, 5), "", false},
+		{"adding, of an anchor fetched before the end of the session after the day", adds, "2026-06-15", at("2026-06-16", 23, 55), "2026-06-15", true},
+		{
+			"adding, of an anchor fetched before the end of the session after the day, and a row of a day whose credit it holds", adds, "2026-06-15",
+			at("2026-06-16", 23, 55), "2026-06-11", false,
+		},
+		{"adding, of an anchor fetched after the end of the session after the day", adds, "2026-06-15", at("2026-06-17", 0, 5), "2026-06-15", false},
+		{"adding, a day after the last, of an anchor fetched before the end of the session after it", adds, "2026-06-23", at("2026-06-18", 20, 0), "2026-06-23", true},
+		{"adding, a day after the last, of an anchor fetched after the end of the session after it", adds, "2026-06-23", at("2026-06-19", 0, 5), "2026-06-23", false},
+		{"taking away, a day before the last, of an anchor of a later market date", takes, "2026-06-15", at("2026-06-23", 16, 5), "2026-06-16", true},
+		{
+			"taking away, a day before the last, of an anchor of a later market date, and a row on the day", takes, "2026-06-15", at("2026-06-23", 16, 5),
+			"2026-06-15", false,
+		},
+		{
+			"taking away, a day before the last, of an anchor of a later market date, and a row after the last", takes, "2026-06-15", at("2026-06-23", 16, 5),
+			"2026-06-18", false,
+		},
+		{"taking away, a day before the last, of an anchor of an earlier market date", takes, "2026-06-15", at("2026-06-12", 16, 5), "2026-06-16", false},
+		{"taking away, a day before the last, of an anchor of a market date before the row's", takes, "2026-06-15", at("2026-06-16", 0, 5), "2026-06-16", false},
+		{"taking away, the last day", takes, "2026-06-17", at("2026-06-23", 16, 5), "2026-06-18", false},
+		{"of a ratio not known, of an anchor before the day", unknown, "2026-06-15", at("2026-06-12", 16, 5), "2026-06-15", true},
+		{"of a ratio not known, of an anchor after the day", unknown, "2026-06-15", at("2026-06-23", 16, 5), "2026-06-16", true},
+		{"of a ratio not known, a day after the last, of an anchor after it", unknown, "2026-06-23", at("2026-06-23", 16, 5), "2026-06-22", false},
+		{"of a ratio not known, told by a row that added shares, of an anchor before the day", added, "2026-06-15", at("2026-06-12", 16, 5), "2026-06-15", true},
+		{"of a ratio not known, told by a row that added shares, of an anchor after the day", added, "2026-06-15", at("2026-06-23", 16, 5), "2026-06-16", false},
+		{"of a ratio not known, told by a row that took shares, of an anchor before the day", taken, "2026-06-15", at("2026-06-12", 16, 5), "2026-06-15", false},
+		{"of a ratio not known, told by a row that took shares, of an anchor after the day", taken, "2026-06-15", at("2026-06-23", 16, 5), "2026-06-16", true},
+		{"of no such credit", nil, "2026-06-15", at("2026-06-12", 16, 5), "2026-06-15", false},
 	} {
 		var k cut
 		if c.split != nil {
 			k.lacked = mayLack(c.split.ratio, c.split.moved, "2026-06-08", "2026-06-17")
 		}
-		if got := k.heldNone(c.day, c.from); got != c.want {
-			t.Errorf("%s: %s from %s fetched at %s: held none in doubt %v, want %v", c.what, c.day, c.from.MarketDate, c.from.FetchedAt, got, c.want)
+		var rows []*row
+		if c.row != "" {
+			rows = append(rows, &row{ValRow: &history.ValRow{Day: c.row}})
+		}
+		if got := k.heldNone(c.day, c.from, rows); got != c.want {
+			t.Errorf("%s: %s from %s fetched at %s, a row on %q: held none in doubt %v, want %v", c.what, c.day, c.from.MarketDate, c.from.FetchedAt, c.row,
+				got, c.want)
 		}
 	}
 }
