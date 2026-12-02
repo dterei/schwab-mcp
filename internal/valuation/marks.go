@@ -50,12 +50,20 @@ type prices struct {
 	splits map[int64][]Split
 	// lacking are, by account id, the instruments, in order, of which a cut
 	// says that the store may lack the account's credit of a split
-	// (cut.lacked); and rows the account's counted rows that have a day,
-	// by account id and then by instrument id (facts.byID), which tell
-	// whether a path that holds none of one on a day held some on a day
-	// that a credit may be booked on (account.emptyIn).
-	lacking map[int64][]string
+	// (cut.lacked), with those cuts; and rows the account's counted rows
+	// that have a day, by account id and then by instrument id
+	// (facts.byID), which tell whether a path that holds none of one on a
+	// day held some on a day that a credit may be booked on
+	// (account.emptyIn).
+	lacking map[int64][]lackedCuts
 	rows    map[int64]map[string][]*row
+}
+
+// lackedCuts are the cuts of the instrument id in an account that say that
+// the store may lack the account's credit of a split (cut.lacked).
+type lackedCuts struct {
+	id   string
+	cuts []cut
 }
 
 // instrumentPrices are the observations of an instrument.
@@ -304,18 +312,19 @@ func (a *account) restatedIn(p place, pr *prices) []Reason {
 // an anchor that lacks the account's credit of a split, which the store
 // lacks too, holds the old quantity, which a sale of as many of the new
 // shares takes to 0 while the account still held the rest. A path that
-// holds none of the instrument on every day from one that the credit may be
-// booked on to p's holds none, as the account did, since a split credits
-// none to a holding of 0. Of an instrument that the day holds, the prices
+// holds none of the instrument on p's day holds none as the account did
+// when no row of it is booked between the credit and the day, since it
+// then holds what the account held, or that times the split's ratio, which
+// is 0 only when that is. Of an instrument that the day holds, the prices
 // step leaves the holding unpriced for the same reasons (observe).
 func (a *account) emptyIn(p place, pr *prices) []Reason {
 	var out []Reason
-	for _, id := range pr.lacking[a.ID] {
-		if p.held.micros[id] != 0 {
+	for _, l := range pr.lacking[a.ID] {
+		if p.held.micros[l.id] != 0 {
 			continue
 		}
-		for _, k := range pr.ids[id].cutsOf(a.ID) {
-			if k.heldNone(p.day, p.from, pr.rows[a.ID][id]) && !slices.ContainsFunc(out, func(r Reason) bool { return sameReason(r, k.reason) }) {
+		for _, k := range l.cuts {
+			if k.heldNone(p.day, p.from, pr.rows[a.ID][l.id]) && !slices.ContainsFunc(out, func(r Reason) bool { return sameReason(r, k.reason) }) {
 				out = append(out, k.reason)
 			}
 		}
@@ -330,6 +339,18 @@ func (ip *instrumentPrices) cutsOf(account int64) []cut {
 		return slices.Concat(ip.cuts, b.cuts)
 	}
 	return ip.cuts
+}
+
+// addCut adds k to the cuts of ip in the account of the id account, giving
+// ip a basis of it when it has none.
+func (ip *instrumentPrices) addCut(account int64, k cut) {
+	if ip.basis == nil {
+		ip.basis = map[int64]*accountBasis{}
+	}
+	if ip.basis[account] == nil {
+		ip.basis[account] = &accountBasis{}
+	}
+	ip.basis[account].cuts = append(ip.basis[account].cuts, k)
 }
 
 // schwabOf returns Schwab's figure of the day p, the anchor p.own's own

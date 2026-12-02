@@ -71,14 +71,25 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                   split_without_row of another account's   undated (TestSplitWithoutRow)
 //	                   credit of no day
 //	                   split_without_row of a day that holds    dropCredit, of a path that takes the stock to none
-//	                   none of the stock (emptyIn)              (TestSplitWithoutRow, TestHeldNone)
+//	                   none of the stock (emptyIn)              (TestSplitWithoutRow, TestHeldNone); and of a stock
+//	                                                            that takes no close, as another account's credit tells
+//	                                                            of a split: dropCredit with the read taken away too;
+//	                                                            unread and idConflict, of a day that holds none, which
+//	                                                            may become so missing, the credit's days unnarrowed by
+//	                                                            closes, and stays so but of a split that the closes
+//	                                                            alone told of (closesAlone) (TestSplitWithoutRow)
 //	                   split_not_in_prices                      beforeOnly, undoSplit
 //	                   split_ratio_unknown                      drawn: credits of less than a share, and of rows from
 //	                                                            anchors that place a row of the stock by assumption;
 //	                                                            dropInside, heldOut, flagged, of rows in doubt that the
-//	                                                            rows from every anchor rest on (TestCreditRatio)
+//	                                                            rows from every anchor rest on; restatedRow, of a row
+//	                                                            of the split's stock before its credit whose quantity
+//	                                                            may be restated, which leaves the days that the ratio
+//	                                                            or whether the read holds the split decides missing,
+//	                                                            as it is too (TestCreditRatio)
 //	                   split_ratio_unknown of a credit whose    none: the truth books no row of the split's stock from
-//	                   day books other rows of the stock        its credit to its ex-date (TestCreditRatio)
+//	                   day books other rows of the stock        its credit to its ex-date; nor a split of the closes
+//	                                                            that they fit in one order alone (TestCreditRatio)
 //	                   adjustment_unknown, a ratio between      adjusted, of 6 for 5 that no row credits; with a credit,
 //	                   0.8 and 1.25 that no row credits         none (TestBasis)
 //	D23 share events   share_event of the account's days        shareEvent, whose closes the truth never adjusts, so that
@@ -87,8 +98,9 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                                                            (TestShareEvents)
 //	                   a share event into a holding of 0, R1    none (TestShareEvents)
 //	D23, R6 spin-offs  spin_off_parent, spin_off_window         spunOff, whose parent's closes the truth never adjusts
-//	D23 restated       quantity_basis_unknown                   restatedRow, of a stock; restatedFund, of the money market
-//	                                                            fund, whose unit settles it
+//	D23 restated       quantity_basis_unknown                   restatedRow, of a stock, and of the split's stock before
+//	                                                            its credit, as the split restates it too; restatedFund,
+//	                                                            of the money market fund, whose unit settles it
 //	D24 identity       negative_holding, disagrees, unpriced    renamed
 //	D25 observations   no_candle, a halt's mark                 dropCandle
 //	                   a candle of a session not closed when    beforeOnly, liveness (TestCloses)
@@ -1847,23 +1859,27 @@ var perturbations = []perturbation{
 // never priced by another session's close; with the anchor's market value
 // of the stock made 0 as well, its days are missing, zero_mark. A stock
 // whose read is taken away, or refused, leaves each day that holds it
-// missing, no_price_read, an anchor's days too. A candle stamped at
-// midnight in New York, as Schwab stamps an evening's, notes the days that
-// its close prices close_provisional, and changes no mark or value. No
-// other day changes.
+// missing, no_price_read, an anchor's days too, and a day that holds none
+// of it, whose path a credit of a split that the store lacks may have
+// taken to none, missing split_without_row while a row credits a split of
+// it. A candle stamped at midnight in New York, as Schwab stamps an
+// evening's, notes the days that its close prices close_provisional, and
+// changes no mark or value. No other day changes.
 //
 // And the days show what leaves the basis of a price in doubt (D21-D26),
 // and no day is wrong. A split's credit row dropped, the split known from
 // its closes, leaves the account's days that it changes missing,
 // split_without_row, basis_mismatch, price_check_failed or disagrees, and
-// another account's only missing split_without_row. A read of the split's
-// stock answered before Schwab applied the split, alone, leaves the days
-// that it changes missing split_not_in_prices, or no_price_read, but for
-// the days before a credit's window when a check before it shows the read
-// to lack the split, which it prices at B 1, the days from the window on
-// staying missing since the read may serve the closes from the ex-date on
-// as they happened; one that asked for no day before the credit's window
-// is split_not_in_prices. A basis read that undoes the split, serving the
+// another account's only missing split_without_row; with the read of the
+// split's stock taken away too, the other accounts' credits tell of it,
+// and no day is wrong. A read of the split's stock answered before Schwab
+// applied the split, alone, leaves the days that it changes missing
+// split_not_in_prices, or no_price_read, but for the days before a
+// credit's window when a check before it shows the read to lack the split,
+// which it prices at B 1, the days from the window on staying missing
+// since the read may serve the closes from the ex-date on as they
+// happened; one that asked for no day before the credit's window is
+// split_not_in_prices. A basis read that undoes the split, serving the
 // closes before the ex-date as they happened after a read that held it,
 // leaves every day of an account that credits the split that holds the
 // stock missing split_not_in_prices. A ticker whose read is another
@@ -1886,7 +1902,11 @@ var perturbations = []perturbation{
 // its unit checks; one whose quantity is restated as by a later split,
 // twice at half the price, leaves no day wrong, the days that it changes
 // missing for it, for a stretch over it, for the check of its price or for
-// a path below 0.
+// a path below 0. One of the split's stock before its credit, as it is or
+// restated as the split restates it, leaves no day wrong, the days that it
+// changes missing for those reasons or for the split's ratio, which the
+// rows that it may enter give none of, or whether the read holds the
+// split.
 //
 // And the days show what the doubts of a row leave unknown (D27, D29), and
 // what the checks of a path's holdings find (D28), and no day is wrong. A
@@ -1939,10 +1959,11 @@ var perturbations = []perturbation{
 // whose last session is within five sessions of it holding the new shares
 // (spin_off_window, R6). A stock of two securities that share its id leaves
 // each day that held it missing, id_conflict alone, and no other day
-// changes (D12). A perturbation that takes a row or a day's coverage away
-// from a stretch that settled the rows that its anchors place by assumption
-// leaves the days of the paths from them missing, posting_assumed, or to
-// another anchor or path.
+// changes (D12), but those that hold none of it as of a stock unread. A
+// perturbation that takes a row or a day's coverage away from a stretch
+// that settled the rows that its anchors place by assumption leaves the
+// days of the paths from them missing, posting_assumed, or to another
+// anchor or path.
 //
 // And of every series, the history's and each perturbed one's, the total
 // of each day is the sum of the accounts' values, exact when every one is
@@ -3397,14 +3418,15 @@ func (tr *truth) observed(id string) bool {
 // anchors places the row with certainty, its fetch outside the row's
 // posting window, while what the rows from it give of the stock rests on
 // no row in doubt that no stretch settles, as the stretches and the rows
-// say (stretchSettled), and on no counted row of an unknown quantity of
-// it, as account.heldInDoubt takes them: a row of it that the anchor
-// places by assumption, or one in doubt that may enter the credit's day by
-// the anchor's path; or of those that do, the latest of a market date on
-// or before the credit's day and the first after it, the rows between them
-// do not explain what they held of the stock. It takes no doubt as settled
-// because the engine says so, which would let a doubt that the engine
-// wrongly leaves unsettled explain the ratio as unknown.
+// say (stretchSettled), on no counted row of an unknown quantity of it,
+// and on none whose quantity may be restated, which no stretch is taken to
+// settle, as account.heldInDoubt takes them: a row of it that the anchor
+// places by assumption, or one in doubt or restated that may enter the
+// credit's day by the anchor's path; or of those that do, the latest of a
+// market date on or before the credit's day and the first after it, the
+// rows between them do not explain what they held of the stock. It takes
+// no doubt as settled because the engine says so, which would let a doubt
+// that the engine wrongly leaves unsettled explain the ratio as unknown.
 func (tr *truth) unexplained(ta *trueAccount, a *account, rows map[string]*row) bool {
 	i := slices.IndexFunc(ta.events, func(e *event) bool { return e.day == ta.credit && e.moved.micros[tr.split.id] != 0 && !e.api })
 	r, id := rows[ta.events[i].ref], tr.split.id
@@ -3420,6 +3442,11 @@ func (tr *truth) unexplained(ta *trueAccount, a *account, rows map[string]*row) 
 		}
 		for _, d := range a.doubts {
 			if !settled[d] && (d.r.moved.micros[id] != 0 || d.alt.micros[id] != 0 || slices.Contains(d.r.idsUnknown, id)) && d.r.mayEnter(x, ta.credit) {
+				return true
+			}
+		}
+		for _, d := range a.restated {
+			if !settled[d] && d.r.moved.micros[id] != 0 && d.r.mayEnter(x, ta.credit) {
 				return true
 			}
 		}
@@ -3482,22 +3509,36 @@ func (tr *truth) withReads(t *testing.T, before bool) *history.ValuationInput {
 // stretch no longer settles; and every day of the other accounts is as it
 // was, but for days that become missing split_without_row, of an account
 // that holds no credit of the split, since the credit narrowed the days
-// that the split may take effect on. And it checks the days of the store
-// without the credit whose last snapshot of the account is the first
-// fetched after the credit's day had ended, as of a history that ends
-// there, against the truth: the path forward from it, which may lack the
-// credit, then meets no later anchor whose stretch from it the credit's
-// absence makes disagree. It returns how many days become missing.
+// that the split may take effect on. It checks the days of the store
+// without the credit and without the read of the split's stock too against
+// the truth, when another account's credit of the split is left, which
+// tells of it with no close: a path forward from an anchor before the split
+// that a sale of the new shares takes to none, while the account still
+// held some, is in doubt (account.emptyIn); with no such credit, nothing
+// tells of the split. And it checks the days of the store without the
+// credit whose last snapshot of the account is the first fetched after the
+// credit's day had ended, as of a history that ends there, against the
+// truth: the path forward from it, which may lack the credit, then meets
+// no later anchor whose stretch from it the credit's absence makes
+// disagree. It returns how many days become missing.
 func dropCredit(t *testing.T, tr *truth) int {
 	t.Helper()
 	if tr.split == nil {
 		return 0
 	}
 	o := outcomeOf(t, tr, tr.withReads(t, true))
+	// credited returns the index of the event of ta that credits the split, -1
+	// for none.
+	credited := func(ta *trueAccount) int {
+		if ta.credit == "" {
+			return -1
+		}
+		return slices.IndexFunc(ta.events, func(e *event) bool { return e.day == ta.credit && e.moved.micros[tr.split.id] != 0 && !e.api })
+	}
 	n := 0
 	for _, ta := range tr.accounts {
-		i := slices.IndexFunc(ta.events, func(e *event) bool { return e.day == ta.credit && e.moved.micros[tr.split.id] != 0 && !e.api })
-		if ta.credit == "" || i < 0 {
+		i := credited(ta)
+		if i < 0 {
 			continue
 		}
 		ref := ta.events[i].ref
@@ -3506,6 +3547,12 @@ func dropCredit(t *testing.T, tr *truth) int {
 		after := outcomeOf(t, tr, in)
 		what := ref + ", the credit of the split, dropped"
 		checkTruth(t, tr, after, what)
+		if slices.ContainsFunc(tr.accounts, func(other *trueAccount) bool { return other != ta && credited(other) >= 0 }) {
+			bare := *in
+			bare.Prices = maps.Clone(in.Prices)
+			bare.Prices[tr.split.id] = &history.ValPrices{}
+			checkTruth(t, tr, outcomeOf(t, tr, &bare), fmt.Sprintf("%s, and %s unread", what, tr.split.id))
+		}
 		for _, as := range o.series.Accounts {
 			now := seriesOf(t, after, as.AccountID)
 			for k, was := range as.Days {
@@ -4194,6 +4241,15 @@ func emptied(t *testing.T, o *outcome, account int64, d Day, id string) bool {
 	})
 }
 
+// closesAlone reports whether no counted row of in credits a split of the
+// stock id, of a day or of none, so that only its closes tell of one: a
+// stock that takes no close then has no split known (account.emptyIn).
+func closesAlone(in *history.ValuationInput, id string) bool {
+	return !slices.ContainsFunc(in.Rows, func(x history.ValRow) bool {
+		return x.Kind == "Stock Split" && slices.ContainsFunc(x.Moves, func(m history.ValMove) bool { return m.Instrument == id })
+	})
+}
+
 // window reports whether the last session of the day d is within five
 // sessions either side of the credit of the truth's split in the account of
 // the id, when the stock id is the split's, where no mark of a halt prices
@@ -4372,10 +4428,13 @@ func endsFailure(days []Day, id string, d nytime.Date) bool {
 // not verified (fundOff). It checks the days: no day is wrong; each day
 // that held the stock priced is missing, no_price_read naming it alone, a
 // day that an anchor holding it stands for too; and every other day is as
-// it was, but that one missing split_without_row or adjustment_unknown of
-// the stock, which it holds none of while its path may have held some when
-// a credit of a split was booked (emptied), may be valued, since the series
-// works out no basis of a stock without closes. It returns how many days become missing.
+// it was, but that one that holds none of the stock while its path may
+// have held some when a credit of a split was booked (emptied) may become
+// missing split_without_row of it, since another account's credit of the
+// split, which no closes narrow now, may be booked on more days; and one
+// so missing may be valued only when no counted row credits a split of the
+// stock, which its closes alone told of (closesAlone). It returns how many
+// days become missing.
 func unread(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	all, _ := pricePicks(t, o)
@@ -4408,7 +4467,8 @@ func unread(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 					if !onlyReasons(d, "no_price_read", id) {
 						t.Errorf("%s: account %d's %s is %s %v; want missing no_price_read of %s", what, as.AccountID, d.Day, d.Mark, d.Reasons, id)
 					}
-				} else if (d.Mark != was.Mark || !sameCents(d.Cents, was.Cents)) && !emptied(t, o, as.AccountID, was, id) {
+				} else if (d.Mark != was.Mark || !sameCents(d.Cents, was.Cents)) && !emptied(t, after, as.AccountID, d, id) &&
+					(!closesAlone(in, id) || !emptied(t, o, as.AccountID, was, id)) {
 					t.Errorf("%s: account %d's %s is %s %v, was %s %v", what, as.AccountID, d.Day, d.Mark, d.Cents, was.Mark, was.Cents)
 				}
 			}
@@ -5367,11 +5427,11 @@ func mustSession(t *testing.T, d nytime.Date, n int) nytime.Date {
 // makes of tr, holds priced, drawn by rnd, a conflict of two securities
 // that share its id (D12). It checks the days: no day is wrong; each day
 // that held it priced is missing, id_conflict of it alone; and every other
-// day is as it was, but that one missing split_without_row or
-// adjustment_unknown of the stock, which it holds none of while its path
-// may have held some when a credit of a split was booked (emptied), may be
-// valued, since the series works out no basis of a stock that it never
-// prices. It returns how many days become missing.
+// day is as it was, but that one that holds none of the stock while its
+// path may have held some when a credit of a split was booked (emptied) may
+// become missing split_without_row of it, and one so missing be valued
+// only when no counted row credits a split of it, as unread says. It
+// returns how many days become missing.
 func idConflict(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	all, _ := pricePicks(t, o)
@@ -5396,7 +5456,8 @@ func idConflict(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 				if !onlyReasons(d, "id_conflict", id) {
 					t.Errorf("%s: account %d's %s is %s %v; want missing id_conflict of %s", what, as.AccountID, d.Day, d.Mark, d.Reasons, id)
 				}
-			} else if (d.Mark != was.Mark || !sameCents(d.Cents, was.Cents)) && !emptied(t, o, as.AccountID, was, id) {
+			} else if (d.Mark != was.Mark || !sameCents(d.Cents, was.Cents)) && !emptied(t, after, as.AccountID, d, id) &&
+				(!closesAlone(in, id) || !emptied(t, o, as.AccountID, was, id)) {
 				t.Errorf("%s: account %d's %s is %s %v, was %s %v", what, as.AccountID, d.Day, d.Mark, d.Cents, was.Mark, was.Cents)
 			}
 		}
@@ -5871,7 +5932,17 @@ func sessionAfterAt(t *testing.T, at time.Time) nyse.Session {
 // path holds none of the stock; and each day that becomes missing is so
 // for the row, quantity_basis_unknown naming it, for a stretch over it that
 // does not agree, for the check of its price, which fails, or for a path
-// that it takes below 0. It returns how many days become missing.
+// that it takes below 0. So it flags a History trade of the split's stock
+// booked before its account's credit of the split, drawn from a stream of
+// its own, so that rnd draws for each perturbation after it what it drew
+// before, each in turn as above, and once as the split itself restates it,
+// its quantity times the split's ratio at its price over that, when that
+// is a whole number of millionths; but its own price, which settles it
+// only once B is known, settles none of what the account held when its
+// credit's ratio is worked out from the rows (account.heldInDoubt), so that
+// each day that becomes missing, as it is too, may be so for the split's
+// ratio or for whether the read holds the split (split_ratio_unknown,
+// split_not_in_prices). It returns how many days become missing.
 func restatedRow(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	plain := tr.plain()
@@ -5882,32 +5953,58 @@ func restatedRow(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 			posted[e.ref] = e.posted
 		}
 	}
-	var fit, late []int
+	var fit, late, split []int
 	for i, x := range in.Rows {
-		if x.Source == "file" && len(x.Moves) == 1 && x.Moves[0].Price != nil && slices.Contains(plain, x.Moves[0].Instrument) {
+		if x.Source != "file" || len(x.Moves) != 1 || x.Moves[0].Price == nil {
+			continue
+		}
+		switch id := x.Moves[0].Instrument; {
+		case slices.Contains(plain, id):
 			fit = append(fit, i)
 			snapshots := tr.byID(x.AccountID).snapshots
 			if *x.Moves[0].Micros < 0 && posted[x.Ref].After(snapshots[len(snapshots)-1].at) {
 				late = append(late, i)
 			}
+		case tr.split != nil && id == tr.split.id && x.Day < tr.byID(x.AccountID).credit:
+			split = append(split, i)
 		}
 	}
 	if len(late) > 0 {
 		fit = late
 	}
-	if len(fit) == 0 {
-		return 0
-	}
-	i := fit[rnd.IntN(len(fit))]
-	ref, id, account, day := in.Rows[i].Ref, in.Rows[i].Moves[0].Instrument, in.Rows[i].AccountID, in.Rows[i].Day
 	n := 0
-	for _, restate := range []string{"", "twice", "whole"} {
+	if len(fit) > 0 {
+		i := fit[rnd.IntN(len(fit))]
+		n += restate(t, tr, o, i, in.Rows[i])
+	}
+	if len(split) > 0 {
+		first, _ := time.Parse(time.DateOnly, string(tr.from))
+		i := split[rand.New(rand.NewPCG(uint64(first.Unix()), 47)).IntN(len(split))]
+		n += restate(t, tr, o, i, in.Rows[i])
+	}
+	return n
+}
+
+// restate flags x, the History trade of tr rendered whose index among its
+// rows is i, restated_quantity, each in turn as restatedRow says, and
+// checks the days against o. It returns how many days become missing.
+func restate(t *testing.T, tr *truth, o *outcome, i int, x history.ValRow) int {
+	t.Helper()
+	ref, id, account, day := x.Ref, x.Moves[0].Instrument, x.AccountID, x.Day
+	// split's codes are those that a trade of the split's stock before its
+	// credit may leave days missing for, as it is too.
+	var split []string
+	if tr.split != nil && id == tr.split.id {
+		split = []string{"split_ratio_unknown", "split_not_in_prices"}
+	}
+	n := 0
+	for _, how := range []string{"", "twice", "whole", "split"} {
 		in := tr.render(t)
 		x := &in.Rows[i]
 		x.Flags = append(slices.Clone(x.Flags), "restated_quantity")
 		what := ref + ", flagged restated_quantity"
 		m := x.Moves[0]
-		switch restate {
+		switch how {
 		case "twice":
 			m.Micros, m.Price = new(*m.Micros*2), new(*m.Price/2)
 			what += ", twice its quantity at half its price"
@@ -5919,11 +6016,18 @@ func restatedRow(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 			}
 			m.Micros, m.Price = new(-held), new(*m.Price*float64(sold)/float64(held))
 			what += ", every share held before it"
+		case "split":
+			if split == nil || *m.Micros*tr.split.ratio.Num%tr.split.ratio.Den != 0 {
+				continue
+			}
+			r := tr.split.ratio
+			m.Micros, m.Price = new(*m.Micros*r.Num/r.Den), new(*m.Price*float64(r.Den)/float64(r.Num))
+			what += fmt.Sprintf(", its quantity times the split's ratio, %d/%d, at its price over it", r.Num, r.Den)
 		}
 		x.Moves = []history.ValMove{m}
 		after := outcomeOf(t, tr, in)
 		checkTruth(t, tr, after, what)
-		if restate == "" {
+		if how == "" && split == nil {
 			for _, as := range o.series.Accounts {
 				now := seriesOf(t, after, as.AccountID)
 				for k, was := range as.Days {
@@ -5934,9 +6038,13 @@ func restatedRow(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 			}
 			continue
 		}
+		codes := split
+		if how != "" {
+			codes = append(slices.Clone(split), "basis_mismatch", "price_check_failed", "negative_holding")
+		}
 		n += changedFor(t, o, after, what, func(r Reason) bool {
-			return naming(ref, "quantity_basis_unknown", "disagrees")(r) || r.Code == "disagrees" ||
-				slices.Contains([]string{"basis_mismatch", "price_check_failed", "negative_holding"}, r.Code) && slices.Equal(r.IDs, []string{id})
+			return naming(ref, "quantity_basis_unknown")(r) || how != "" && r.Code == "disagrees" ||
+				slices.Contains(codes, r.Code) && slices.Equal(r.IDs, []string{id})
 		})
 	}
 	return n

@@ -119,27 +119,31 @@
 // one read to the next by one factor shows (history.CompareCloses), or
 // what the credit took the account's holding from and to, by the rows from
 // an anchor that places the credit with certainty and whose rows rest on
-// no row in doubt of the instrument that no stretch settles, a ratio of p
-// and q up to 50, or, with a Cash In Lieu row, the one likely split that
-// falls short of it by less than a share; a History row has no time, so
-// that another row of the instrument booked on the credit's day may come
-// before it or after it, and the rows give a ratio only when every order
-// of up to eight such rows gives the same one. A change of the closes about
-// the credit's day other than the split of them that shows it, if one
-// does, whether from earlier reads or later ones, and so a split of them
-// whose ratio the credit's rows do not fit, leaves whether the read holds
+// no row in doubt of the instrument that no stretch settles, nor on one
+// whose quantity may be restated, a ratio of p and q up to 50, or, with a
+// Cash In Lieu row, the one likely split that falls short of it by less
+// than a share; a History row has no time, so that another row of the
+// instrument booked on the credit's day may come before it or after it,
+// and the rows give a ratio only when every order of up to eight such rows
+// gives the same one, but the split of the closes that shows the credit is
+// one whose ratio they fit in any one order, or, of more than eight, in the
+// one that books each before the credit. A change of the closes about the
+// credit's day other than the split of them that shows it, if one does,
+// whether from earlier reads or later ones, and so a split of them whose
+// ratio the credit's rows fit in no order, leaves whether the read holds
 // the split in doubt, and every day of the instrument in the account
 // unpriced, however late the read was answered, since the store keeps the
-// reads that show the change. Else a read holds it when a split of the closes from one read
-// to the next shows it, when it was answered after the fifth session after
-// the credit had closed, or when the checks of prices before the credit
-// that one choice alone fits agree; a read that lacks it may serve the
-// closes from its first day on the new basis on as they happened, so that
-// only its days before the credit's window are priced. Every trade's price
-// and every anchor's mark of an instrument that takes closes is checked
-// against its close times B, from 0.8 to 1.25, but within five sessions of
-// a split's or a share event's credit, or of a spin-off; a failure leaves
-// its days unpriced up to an anchor whose mark passes. What is not known
+// reads that show the change. Else a read holds it when a split of the
+// closes from one read to the next shows it, when it was answered after
+// the fifth session after the credit had closed, or when the checks of
+// prices before the credit that one choice alone fits agree; a read that
+// lacks it may serve the closes from its first day on the new basis on as
+// they happened, so that only its days before the credit's window are
+// priced. Every trade's price and every anchor's mark of an instrument
+// that takes closes is checked against its close times B, from 0.8 to
+// 1.25, but within five sessions of a split's or a share event's credit,
+// or of a spin-off; a failure leaves its days unpriced up to an anchor
+// whose mark passes. What is not known
 // leaves days unpriced: a ratio (split_ratio_unknown), whether the read
 // holds a split (split_not_in_prices), a split known from the closes or
 // another account's credit that an account holding the instrument holds no
@@ -163,16 +167,19 @@
 // takes shares away, when a row of it is booked after the day and on or
 // before that last day and the anchor's market date, as a purchase before
 // the credit; and of a ratio not known, either. A path that holds none of
-// the instrument on every day that the credit may be booked on before the
-// day holds none on the day as the account did, since a split credits none
-// to a holding of none. A split's credit, or a share event, whose day the
-// store could not read breaks every path of its account (unknown_row), and
-// tells the other accounts of a split, or an event, of a day and a ratio
-// not known: in each that holds the instrument, whatever credits of it the
-// account holds, which may be of other splits, every day of it is unpriced
-// (split_without_row, or share_event), and, of a credit, a day whose path
-// holds none of it as above, the credit being one that may be booked on
-// any day.
+// the instrument on the day holds none as the account did when no row of
+// it is booked between the credit and the day, since it then holds what
+// the account held, or that times the split's ratio, which is none only
+// when that is. Another account's credit tells of such a split whatever
+// prices the instrument, though no close does: a day whose path holds none
+// of it is unpriced as above. A split's credit, or a share event, whose day
+// the store could not read breaks every path of its account (unknown_row),
+// and tells the other accounts of a split, or an event, of a day and a
+// ratio not known: in each that holds the instrument, whatever credits of
+// it the account holds, which may be of other splits, every day of it is
+// unpriced (split_without_row, or share_event), and, of a credit, a day
+// whose path holds none of it as above, the credit being one that may be
+// booked on any day.
 //
 // A share event (D23), a History Stock Div Dist row or an API row of a kind
 // that the probes have not settled, RECEIVE_AND_DELIVER, MEMORANDUM,
@@ -206,28 +213,30 @@
 // holding that takes closes and that the account held across its day, by
 // the rows from the anchor before it or from the one after it, either of
 // which a path to the day before it may come from, or may have held when
-// rows in doubt leave what it held so, may be its parent, whose closes
-// Schwab may adjust for it by a factor that the
-// store cannot measure (S6), so that its days before it are unpriced
-// (spin_off_parent); and the new shares' days within five sessions either
-// side of it, where the parent's drop and their arrival may fall on
-// different days (spin_off_window). A counted row whose quantity another
-// export gives otherwise may be on the basis of a later split
-// (quantity_basis_unknown): its own price, checked against its day's close
-// times B, settles it, or a stretch whose snapshots agree, and else the days
-// it enters are unpriced, those whose path holds none of its instrument
-// too, since they may hold some. A money market fund's unit checks its
-// price as a close of B 1 would, and settles it, since every row of one
-// that gives a price trades it at 1.00 (D25). Of any other instrument that
-// takes no close, as one of no read or a fund whose closes nothing else
-// verifies, only a stretch settles it, and its price, in doubt as its
-// quantity is, verifies no fund's closes. A History row linked to an API
-// row never counts, so that the API row's quantity is the one used, which
-// RS §3.3 shows on its day's basis, though whether the API restates one is
-// still open (S2). A change of identity, as a reverse split, is two rows of
-// two securities (D24), which the uniform rule applies to, and whose old
-// CUSIP a path holds below 0. An id that two securities may share, which
-// your decision or two CUSIPs say, is never priced (id_conflict).
+// rows in doubt, or rows whose quantity may be restated, leave what it held
+// so, may be its parent, whose closes Schwab may adjust for it by a factor
+// that the store cannot measure (S6), so that its days before it are
+// unpriced (spin_off_parent); and the new shares' days within five
+// sessions either side of it, where the parent's drop and their arrival
+// may fall on different days (spin_off_window). A counted row whose
+// quantity another export gives otherwise may be on the basis of a later
+// split (quantity_basis_unknown): its own price, checked against its day's
+// close times B, settles it, or a stretch whose snapshots agree, and else
+// the days it enters are unpriced, those whose path holds none of its
+// instrument too, since they may hold some; nor does its own price settle
+// what the account held when a credit's ratio is worked out from the rows,
+// which B rests on. A money market fund's unit checks its price as a close
+// of B 1 would, and settles it, since every row of one that gives a price
+// trades it at 1.00 (D25). Of any other instrument that takes no close, as
+// one of no read or a fund whose closes nothing else verifies, only a
+// stretch settles it, and its price, in doubt as its quantity is, verifies
+// no fund's closes. A History row linked to an API row never counts, so
+// that the API row's quantity is the one used, which RS §3.3 shows on its
+// day's basis, though whether the API restates one is still open (S2). A
+// change of identity, as a reverse split, is two rows of two securities
+// (D24), which the uniform rule applies to, and whose old CUSIP a path
+// holds below 0. An id that two securities may share, which your decision
+// or two CUSIPs say, is never priced (id_conflict).
 //
 // Compute gives, of the set of accounts that the input was read for, every
 // calendar day of each account, with where its holdings come from, their

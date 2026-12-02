@@ -94,7 +94,9 @@ const everyDay nytime.Date = "9999-12-31"
 // account's places of the days days, in order. It works out as well the
 // basis of each instrument that the anchor of a day's path holds or a
 // counted row of the account moves, whose cuts may leave in doubt what a
-// day that holds none of it held (account.emptyIn).
+// day that holds none of it held (account.emptyIn); of an instrument that
+// takes no close, the credits of a split of it that the store may lack,
+// which need none (lackedOf).
 //
 //   - A stock or an ETF with a ticker takes closes: of a session, the close
 //     of the candle that its basis read served, its latest answered read
@@ -149,7 +151,7 @@ const everyDay nytime.Date = "9999-12-31"
 // CUSIPs say, is never priced (id_conflict).
 func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*account, places [][]place) *prices {
 	f := factsOf(in, accounts)
-	pr := &prices{ids: map[string]*instrumentPrices{}, lacking: map[int64][]string{}, rows: f.byID}
+	pr := &prices{ids: map[string]*instrumentPrices{}, lacking: map[int64][]lackedCuts{}, rows: f.byID}
 	var sessions []nytime.Date
 	for _, c := range days {
 		if c.session != "" && (len(sessions) == 0 || sessions[len(sessions)-1] != c.session) {
@@ -198,7 +200,10 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 				pr.ids[id] = ip
 			} else {
 				ip.otherwise.reasons = []Reason{fund.reason(id, why, refs)}
+				ip.carryLacked(fund.closes)
 			}
+		} else if ip.closes == nil {
+			f.lackedOf(ip, id, accounts)
 		}
 		if !ip.marked && ip.closes != nil {
 			f.check(ip, id, accounts)
@@ -240,8 +245,9 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 			}
 		}
 		for _, a := range accounts {
-			if slices.ContainsFunc(pr.ids[id].cutsOf(a.ID), func(k cut) bool { return k.lacked != nil }) {
-				pr.lacking[a.ID] = append(pr.lacking[a.ID], id)
+			cuts := slices.DeleteFunc(slices.Clone(pr.ids[id].cutsOf(a.ID)), func(k cut) bool { return k.lacked == nil })
+			if len(cuts) > 0 {
+				pr.lacking[a.ID] = append(pr.lacking[a.ID], lackedCuts{id: id, cuts: cuts})
 			}
 		}
 	}
@@ -437,9 +443,11 @@ func factsOf(in *history.ValuationInput, accounts []*account) *facts {
 // between them, on days that no carrier covers. So it is of each that the
 // rows from either give none of but rest on a row in doubt of
 // (heldInDoubt), as a sale of the anchor's day that the anchor holds and
-// takes as posted after it, which the rows then count twice. r names only
-// the new security, and which of the account's holdings it was spun off is
-// not known, nor whether Schwab adjusts the parent's closes for it (S6).
+// takes as posted after it, which the rows then count twice, or a sale
+// whose quantity may be restated, which gives a sale of part of a holding
+// as one of the whole. r names only the new security, and which of the
+// account's holdings it was spun off is not known, nor whether Schwab
+// adjusts the parent's closes for it (S6).
 func (f *facts) parents(a *account, r *history.ValRow) {
 	for _, m := range r.Moves {
 		if m.Instrument != "" {
@@ -481,7 +489,7 @@ func (f *facts) parents(a *account, r *history.ValRow) {
 				ids = append(ids, id)
 			}
 		}
-		for _, d := range slices.Concat(x.doubts, a.doubts) {
+		for _, d := range slices.Concat(x.doubts, a.doubts, a.restated) {
 			for _, id := range slices.Concat(slices.Collect(maps.Keys(d.r.moved.micros)), slices.Collect(maps.Keys(d.alt.micros)), d.r.idsUnknown) {
 				doubted(id)
 			}
