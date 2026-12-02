@@ -92,7 +92,9 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                   fund_unverified, a fund's closes off     fundOff
 //	                   fund_unverified, of no observation       unseenFund
 //	                   a money market fund's unit               unitOff, unitWithheld; and fund_unverified of a money
-//	                                                            market fund that no admitted anchor holds, drawn
+//	                                                            market fund that no admitted anchor holds, drawn, and
+//	                                                            in another account, of every answer of the account
+//	                                                            whose anchors alone hold it refused (refuseSnapshot)
 //	                   unpriced, of no close off its anchors    drawn: options, bonds, securities of a CUSIP alone
 //	                   future, never priced                     none: no future drawn (TestFutures)
 //	D26 checks         price_check_failed, basis_mismatch       reusedTicker, restatedRow
@@ -5341,9 +5343,15 @@ func idConflict(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 // or is missing. Then it makes every answer of the snapshot's account one
 // of no readable account number, which leaves the account no anchor: no
 // day is wrong; every day of the account is missing, no_anchor alone
-// (D18); and no day of another account changes. It returns how many
-// answers it refuses one by one, and how many days become missing when it
-// refuses every answer of the account.
+// (D18); and no day of another account changes, but one that becomes
+// missing fund_unverified of the truth's money market fund or its fund:
+// a fund is a money market fund when an admitted anchor of any account
+// holds it as a MUTUAL_FUND, and a fund's closes are verified by the
+// trades and anchors of every account (D25), so that another account's
+// holding of a fund that only the account's anchors held so, or observed,
+// takes no unit or close then. It returns how many answers it refuses one
+// by one, and how many days become missing when it refuses every answer
+// of the account.
 func refuseSnapshot(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) (refused, unanchored int) {
 	t.Helper()
 	type pick struct {
@@ -5424,7 +5432,9 @@ func refuseSnapshot(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) (refuse
 			t.Errorf("%s: its %s is %s %v, want missing no_anchor", what, d.Day, d.Mark, d.Reasons)
 		}
 	}
-	return n, changedFor(t, o, after, what, func(r Reason) bool { return r.Code == "no_anchor" })
+	return n, changedFor(t, o, after, what, func(r Reason) bool {
+		return r.Code == "no_anchor" || r.Code == "fund_unverified" && slices.ContainsFunc(r.IDs, func(id string) bool { return id == tr.mmf || id == tr.fund })
+	})
 }
 
 // undated takes away the day of a row of tr, drawn by rnd, as of a row

@@ -97,7 +97,10 @@ func typed(v history.ValSnapshot, id, asset string) history.ValSnapshot {
 // a refused snapshot 2 cents, and every counted row giving a price trades
 // at 1.00; it is not when an anchor values it 2 cents off, as 1000.019 for
 // 1000 is once rounded to the cent, a row trades it at 1.01, or no anchor
-// holds it as a MUTUAL_FUND, each named.
+// holds it as a MUTUAL_FUND, each named. An anchor of another account that
+// holds it as a MUTUAL_FUND makes it one in an account whose anchors hold
+// it as an EQUITY, its unit from that anchor; once Schwab's answer of that
+// anchor is refused, no admitted anchor does, and it is not.
 func TestPrices(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-11", 12, 0)
@@ -319,6 +322,28 @@ func TestPrices(t *testing.T) {
 		}
 		if summary(day) != "missing forward S1 fund_unverified" || !sameReason(day.Reasons[0], want) {
 			t.Errorf("%s: 2026-05-06 is %+v, want missing %+v", c.what, day, want)
+		}
+	}
+
+	for _, refused := range []bool{false, true} {
+		rows := []history.ValRow{apiRow("T1", "2026-05-04", at("2026-05-04", 10, 0), -10000, history.ValMove{Instrument: "MMF", Micros: new(int64(100_000_000)), Price: new(1.0)})}
+		s1 := snapshotOf(t, "S1", 1, at("2026-05-05", 16, 5), 0, held{"MMF", 1_000_000_000, 1})
+		s3 := typed(snapshotOf(t, "S3", 2, at("2026-05-05", 16, 5), 0, held{"MMF", 500_000_000, 1}), "MMF", mutualFund)
+		what := "a MUTUAL_FUND at another account's snapshot alone"
+		if refused {
+			s3.Flags, what = []string{"no_account_number"}, what+", refused"
+		}
+		in := pricedInput(rows, map[string]history.ValInstrument{"MMF": {ID: "MMF", Kind: "stock", Symbol: "MMF", AssetType: mutualFund}}, nil, s1, s3)
+		day := dayOf(t, valued(t, in, "2026-05-06", "2026-05-06", now, nil), "2026-05-06")
+		if !refused {
+			if want := (&Price{Source: "unit", Session: "2026-05-06", PerUnit: 1, From: "S3"}); summary(day) != "rebuilt forward S1 one_sided" ||
+				*day.Cents != 100000 || !reflect.DeepEqual(day.Holdings[0].Price, want) {
+				t.Errorf("%s: 2026-05-06 is %+v, want rebuilt at 1,000.00, priced %+v", what, day, want)
+			}
+			continue
+		}
+		if summary(day) != "missing forward S1 fund_unverified" || !strings.Contains(day.Reasons[0].Text, "since no snapshot that anchors an account holds it as a MUTUAL_FUND") {
+			t.Errorf("%s: 2026-05-06 is %+v, want missing fund_unverified, as no anchor holds it as a MUTUAL_FUND", what, day)
 		}
 	}
 }
