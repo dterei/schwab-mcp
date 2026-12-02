@@ -379,14 +379,15 @@ func TestBasis(t *testing.T) {
 	}
 
 	// Schwab's figure beside S1's day, before the row on Tuesday, takes S1's
-	// quantity at the day's B, as the day's holding: 100 shares at 99.75
-	// times 2, Schwab's 19,950.00, and no window.
+	// quantity at the day's B, as the day's holding, and says so: 100 shares
+	// at 99.75 times 2, Schwab's 19,950.00, and no window.
 	in := basisInput([]history.ValRow{splitRow("2026-06-09", "VTI", 100_000_000)}, nil,
 		map[string]*history.ValPrices{"VTI": revised(splitRead(t, "P1", saturday), splitRead(t, "P2", wednesday))}, s1, s2)
 	f := dayOf(t, valued(t, in, "2026-06-03", "2026-06-09", now, nil), "2026-06-03").Schwab
 	if f == nil || !sameCents(f.DiffCents, new(int64(0))) || f.WindowCents != 0 || len(f.Prices) != 1 || f.Prices[0].Cents != 1_995_000 ||
-		f.Prices[0].SchwabCents != 1_995_000 {
-		t.Errorf("Schwab's figure beside 2026-06-03, at B 2/1, is %+v; want no difference, VTI's part 19,950.00 against Schwab's 19,950.00", f)
+		f.Prices[0].SchwabCents != 1_995_000 || f.Prices[0].Basis != (Ratio{2, 1}) || f.Prices[0].Price == nil || f.Prices[0].Price.PerUnit != 99.75 {
+		t.Errorf("Schwab's figure beside 2026-06-03, at B 2/1, is %+v; want no difference, VTI's part 100 at 99.75 x 2/1, 19,950.00, "+
+			"against Schwab's 19,950.00", f)
 	}
 
 	// And when a buy of 10 shares posted after S1's fetch makes the day's
@@ -400,7 +401,7 @@ func TestBasis(t *testing.T) {
 		snapshotOf(t, "S2", 1, at("2026-06-09", 16, 5), 0, held{"VTI", 220_000_000, 102}))
 	f = dayOf(t, valued(t, in, "2026-06-03", "2026-06-09", now, nil), "2026-06-03").Schwab
 	if f == nil || !sameCents(f.DiffCents, new(int64(0))) || f.PriceCents != 0 || f.WindowCents != 0 || len(f.Prices) != 1 || f.Prices[0].Cents != 1_995_000 ||
-		!slices.Equal(f.WindowRefs, []string{"T1"}) {
+		f.Prices[0].Basis != (Ratio{2, 1}) || !slices.Equal(f.WindowRefs, []string{"T1"}) {
 		t.Errorf("Schwab's figure beside 2026-06-03, at B 2/1, with a buy after S1's fetch, is %+v; want no difference, VTI's part 19,950.00 and T1 the window's", f)
 	}
 

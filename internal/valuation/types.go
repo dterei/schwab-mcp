@@ -251,9 +251,12 @@ type SchwabPrice struct {
 	// posted after the fetch sold and that no close prices, or the anchor's
 	// quantity at it does not fit in cents, and it is then taken at its
 	// market value; or when its positions net to 0, which are worth 0.
+	// Basis is the day's B at Price, by which Micros is multiplied for it,
+	// as the day's holding of it is (Holding.Basis); 1 when Price is nil.
 	Price *Price
-	// Cents is what the anchor held of it at Price, rounded once, and
-	// SchwabCents its positions' market values, each to the cent.
+	Basis Ratio
+	// Cents is what the anchor held of it, times Basis, at Price, rounded
+	// once, and SchwabCents its positions' market values, each to the cent.
 	Cents, SchwabCents int64
 }
 

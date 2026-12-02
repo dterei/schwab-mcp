@@ -404,8 +404,8 @@ func TestIssueFixes(t *testing.T) {
 		{Issue{Code: "doubtful_row", Refs: []string{"C1.5"}}, "schwabtx status -review -all, then the edit of C1.5 that the issue's text names"},
 		{
 			Issue{Code: "pending_row", Refs: []string{"T6"}},
-			"schwabtx edit T6 -count no, if Schwab did not book it; else a stretch over it whose snapshots agree, as one to a snapshot taken after it, " +
-				"schwabtx snapshot, then schwabtx import, when it is posted after the account's last snapshot",
+			"schwabtx edit T6 -count no, if Schwab did not book it; else a stretch over it whose snapshots agree, as, when it is posted after " +
+				"the account's last snapshot, one to a snapshot taken after it: schwabtx snapshot, then schwabtx import",
 		},
 		{
 			Issue{Code: "sweep_unpaired", Refs: []string{"T7"}},
@@ -500,7 +500,7 @@ func zeroFix(first nytime.Date) string {
 // from.
 func notWholeFix(from nytime.Date) string {
 	return "export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then " +
-		"schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, " +
+		"schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, " +
 		"N enough days back that the file holds a row of the account from before " + string(from) + ", the first day that a path to the " +
 		"missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only " +
 		"the days strictly between its oldest row's day and its newest's"

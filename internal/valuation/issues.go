@@ -226,7 +226,7 @@ func (s *Series) fix(i *Issue) string {
 		// crosses (crossedFrom) and the first of the days that no carrier
 		// covers, when they have one, as a run of days to a date does not.
 		return fmt.Sprintf("export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, "+
-			"then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, "+
+			"then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, "+
 			"N enough days back that the file holds a row of the account from before %s, the first day that a path to the missing days crosses, "+
 			"or from before the first of the days that no carrier covers when that is later: "+
 			"such a file covers only the days strictly between its oldest row's day and its newest's", s.crossedFrom(i))
@@ -293,8 +293,8 @@ func (s *Series) fix(i *Issue) string {
 		// -all lists the flags for information too, not_in_files among them.
 		return fmt.Sprintf("schwabtx status -review -all, then the edit of %s that the issue's text names", ref)
 	case "pending_row":
-		return fmt.Sprintf(settles["pending"]+"; else a stretch over it whose snapshots agree, as one to a snapshot taken after it, "+
-			"schwabtx snapshot, then schwabtx import, when it is posted after the account's last snapshot", ref)
+		return fmt.Sprintf(settles["pending"]+"; else a stretch over it whose snapshots agree, as, when it is posted after the account's last snapshot, "+
+			"one to a snapshot taken after it: schwabtx snapshot, then schwabtx import", ref)
 	case "sweep_unpaired":
 		return fmt.Sprintf(settles["unpaired_sweep"]+"; else none yet: probe S7, where a swept balance sits in a snapshot", ref)
 	case "money_market_cash":

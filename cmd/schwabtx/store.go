@@ -72,8 +72,10 @@ func copyCommand(path string, words ...string) string {
 // storeCommand finds, in a message that the history package, the
 // valuation or a command composed, the start of a command of schwabtx that
 // acts on a store: a subcommand of the store followed by a flag, a ref (or
-// a quoted one), or for store, restore or backup.
-var storeCommand = regexp.MustCompile(`\bschwabtx (edit|export|import|status|prices|values)( [-A-Z'"]|$)|\bschwabtx store (restore|backup)\b`)
+// a quoted one), a placeholder in upper case, such as FILE, or the end of a
+// line, as a fix that ends in schwabtx import does on a line of its own;
+// or for store, restore or backup.
+var storeCommand = regexp.MustCompile(`(?m)\bschwabtx (edit|export|import|status|prices|values)( [-A-Z'"]|$)|\bschwabtx store (restore|backup)\b`)
 
 // withStore returns text with -store and path put after the first word of
 // each command of schwabtx in it that acts on a store, as copyCommand puts

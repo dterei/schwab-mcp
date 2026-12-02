@@ -437,7 +437,7 @@ func (a *account) schwabOf(p place, pr *prices, ours *int64, day []int64, valued
 	}
 	slices.Sort(ids)
 	for _, id := range slices.Compact(ids) {
-		part := SchwabPrice{ID: id, Micros: x.held.micros[id], SchwabCents: *x.marketValue(id)}
+		part := SchwabPrice{ID: id, Micros: x.held.micros[id], Basis: Ratio{1, 1}, SchwabCents: *x.marketValue(id)}
 		values = append(values, part.SchwabCents)
 		if part.Micros != 0 {
 			h, ok := valued[id]
@@ -445,13 +445,13 @@ func (a *account) schwabOf(p place, pr *prices, ours *int64, day []int64, valued
 				h, ok = Holding{}, false
 				if o := pr.observe(a.ID, id, p.calendarDay, p.from); o.price != nil {
 					if cents, fits := o.cents(part.Micros, o.basis); fits {
-						h, ok = Holding{Price: o.price, Cents: new(cents)}, true
+						h, ok = Holding{Basis: o.basis, Price: o.price, Cents: new(cents)}, true
 					}
 				}
 			}
 			part.Cents = part.SchwabCents
 			if ok {
-				part.Price, part.Cents = h.Price, *h.Cents
+				part.Price, part.Basis, part.Cents = h.Price, h.Basis, *h.Cents
 			}
 			anchor = append(anchor, part.Cents)
 		}

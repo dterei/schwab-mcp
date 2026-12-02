@@ -12,10 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dterei/schwab-mcp/internal/history"
 	"github.com/dterei/schwab-mcp/internal/history/schwabfile"
 	"github.com/dterei/schwab-mcp/internal/nyse"
 	"github.com/dterei/schwab-mcp/internal/nytime"
 	"github.com/dterei/schwab-mcp/internal/schwab/schwabtest"
+	"github.com/dterei/schwab-mcp/internal/valuation"
 )
 
 // valuesNow is when the tests of values run: 07:00 in New York on
@@ -199,7 +201,9 @@ const cashNumber, marginNumber, emptyNumber = "29470135", "61803398", "40221783"
 // (S1 to S9, ...135 first): ...135's without its position of 00507V109,
 // which Schwab values at 0, the second, after the interest, with 0.42
 // more cash, and the third, after the buy of AAPL, with 3.1788 of AAPL
-// and 229.00 less cash.
+// and 229.00 less cash, and a liquidation value a cent below its cash and
+// its positions' market values, as Schwab's may be by a cent a position,
+// so that S7's cash is a cent of what our value less Schwab's is made of.
 func valuesStore(t *testing.T, store string) (twin string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -236,7 +240,7 @@ func valuesStore(t *testing.T, store string) (twin string) {
 				"currentBalances.liquidationValue", value, "currentBalances.longMarketValue", "4472.13",
 				"aggregatedBalance.liquidationValue", value, "aggregatedBalance.currentLiquidationValue", value)}, others...)))
 	}
-	mustRun(t, "import", last("last.jsonl", "1303.59", "6996.61"))
+	mustRun(t, "import", last("last.jsonl", "1303.59", "6996.60"))
 	mustRun(t, "import", "-store", twin, last("off.jsonl", "1553.59", "7246.61"),
 		writeFile(t, dir, "Individual_XXX135_Transactions_20261111-070000.csv", historyCSV(
 			historyRow{"11/09/2026", "MoneyLink Transfer", "", "Tfr BANK", "", "", "", "$250.00"})))
@@ -255,16 +259,21 @@ func valuesStore(t *testing.T, store string) (twin string) {
 // 2026-11-06 is S1's cash of 1532.17 and the interest's 0.42, 2.1788 AAPL
 // at 228.00 (496.77), 1220.89 SWVXX at 1.00 and 12 VTI at 312.00, 6994.25
 // in all, which is 3.43 below Schwab's 6997.68 at S1: -3.85 of the closes
-// against Schwab's marks and 0.42 of the interest. -on shows a day so,
-// -gaps what keeps days missing and the snapshots refused, -every the
-// table's rows, and -json the series, its money in dollars with two
-// places; flags that do not go together, and a day or an account that is
-// not one, are refused, each with why. A twin whose last snapshot holds
-// 250.00 more cash than the rows explain is missing the stretch's days as
-// disagrees, with the held-out deposit that explains it and the command
-// that settles it. No output holds a full account number, though -account
-// is given one. The cases run side by side, as subtests, but the twin's,
-// which names its store in the environment.
+// against Schwab's marks and 0.42 of the interest; and 2026-11-10 is 7.09
+// above Schwab's 6996.60 at S7, 7.08 of VTI's close and 0.01 of S7's cash,
+// which is a cent above its liquidation value less its positions' market
+// values. -on shows a day so, -gaps what keeps days missing and the
+// snapshots refused, -every the table's rows, by default each of 62 days
+// and each month's last of 63, and -json the series, its money in dollars
+// with two places; flags that do not go together, and a day or an account
+// that is not one, are refused, each with why. The command that the table
+// prints names the accounts by their refs, though -account is given a full
+// number. A twin whose last snapshot holds 250.00 more cash than the rows
+// explain is missing the stretch's days as disagrees, with the held-out
+// deposit that explains it and the command that settles it; valued with
+// -store, as the store that a command opens without -store is not, every
+// command that it prints names it, in the text and in -json. No output
+// holds a full account number. The cases run side by side, as subtests.
 func TestValues(t *testing.T) {
 	valuesFake(t)
 	twin := valuesStore(t, newStoreFile(t))
@@ -292,10 +301,11 @@ func TestValues(t *testing.T) {
 		}
 	})
 	// golden checks that values with args prints want, written after a
-	// newline.
+	// newline, the twin's path written TWIN.
 	golden := func(t *testing.T, want string, args ...string) {
 		t.Helper()
 		got, err := values(t, args...)
+		got = strings.ReplaceAll(got, quoteArg(twin), "TWIN")
 		if want = strings.TrimPrefix(want, "\n"); err != nil || got != want {
 			t.Errorf("values %s: %v\n%s\nwant\n%s", strings.Join(args, " "), err, got, want)
 		}
@@ -372,8 +382,8 @@ Schwab ...135: rebuilt 2026-11-05, exact 2026-11-06 to 2026-11-08, rebuilt 2026-
 Schwab ...398: missing 2026-11-05, exact 2026-11-06 to 2026-11-08, missing 2026-11-09, exact 2026-11-10
 total: missing 2026-11-05, exact 2026-11-06 to 2026-11-08, missing 2026-11-09, exact 2026-11-10
 the total is missing on 2 days that an account has a value of, since it needs every account's value: -account values fewer accounts
-2 gaps; schwabtx values -account ...135,...398 -from 2026-11-05 -gaps says how to fill them
-`, "-account", "...135,...398", "-from", "2026-11-05")
+2 gaps; schwabtx values -account A1,A2 -from 2026-11-05 -gaps says how to fill them
+`, "-account", cashNumber+",...398", "-from", "2026-11-05")
 		golden(t, `
 day         Schwab ...135  mark     total  mark
 2026-11-10        7003.69  exact  7003.69  exact
@@ -456,7 +466,7 @@ Schwab ...398: before_history, 12 days, 11 with no other reason found: 2026-10-2
 
 Schwab ...398: not_whole, 1 day, 0 with no other reason found: 2026-11-09
   no carrier covers any day of the account, so no path crosses it
-  fix: export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, N enough days back that the file holds a row of the account from before 2026-11-06, the first day that a path to the missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only the days strictly between its oldest row's day and its newest's
+  fix: export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-06, the first day that a path to the missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only the days strictly between its oldest row's day and its newest's
 
 Schwab ...783: no_anchor, 16 days, 16 with no other reason found: 2026-10-26 to 2026-11-10
   none of the account's snapshots anchors it: S3 (no_liquidation_value, positions_unchecked), S6 (no_liquidation_value, positions_unchecked), S9 (no_liquidation_value, positions_unchecked)
@@ -582,6 +592,7 @@ Schwab ...783: S9, fetched 2026-11-10 16:05 New York
               {
                 "instrument": "AAPL",
                 "quantity": 2.1788,
+                "basis": "1/1",
                 "price": {
                   "source": "close",
                   "session": "2026-11-06",
@@ -594,6 +605,7 @@ Schwab ...783: S9, fetched 2026-11-10 16:05 New York
               {
                 "instrument": "SWVXX",
                 "quantity": 1220.89,
+                "basis": "1/1",
                 "price": {
                   "source": "unit",
                   "session": "2026-11-06",
@@ -606,6 +618,7 @@ Schwab ...783: S9, fetched 2026-11-10 16:05 New York
               {
                 "instrument": "VTI",
                 "quantity": 12,
+                "basis": "1/1",
                 "price": {
                   "source": "close",
                   "session": "2026-11-06",
@@ -892,8 +905,56 @@ VTI stock 12 1/1 314.00 close 2026-11-09 P4 3768.00`, "\n"); strings.Join(got, "
 			}
 		}
 	})
+	t.Run("months", func(t *testing.T) {
+		t.Parallel()
+		golden(t, `
+day         Schwab ...135  mark       total  mark
+2026-09-09              -  missing        -  missing
+2026-09-30              -  missing        -  missing
+2026-10-31        6945.90  rebuilt  6945.90  rebuilt
+2026-11-10        7003.69  exact    7003.69  exact
+
+Schwab ...135: missing 2026-09-09 to 2026-10-25, rebuilt 2026-10-26 to 2026-11-05, exact 2026-11-06 to 2026-11-08, rebuilt 2026-11-09, exact 2026-11-10
+total: missing 2026-09-09 to 2026-10-25, rebuilt 2026-10-26 to 2026-11-05, exact 2026-11-06 to 2026-11-08, rebuilt 2026-11-09, exact 2026-11-10
+1 gap; schwabtx values -account A1 -from 2026-09-09 -gaps says how to fill them
+`, "-account", "...135", "-from", "2026-09-09")
+		got, err := values(t, "-account", "...135", "-from", "2026-09-10")
+		var days []string
+		for line := range strings.Lines(got) {
+			if day, _, ok := strings.Cut(line, " "); ok && strings.HasPrefix(day, "2026-") {
+				days = append(days, day)
+			}
+		}
+		if err != nil || len(days) != 62 || days[0] != "2026-09-10" || days[61] != "2026-11-10" {
+			t.Errorf("values -account ...135 -from 2026-09-10: %v, %d days from %v; want each of the 62 days from 2026-09-10 to 2026-11-10:\n%s",
+				err, len(days), days, got)
+		}
+	})
+	t.Run("on an anchor's day with a cent of cash", func(t *testing.T) {
+		t.Parallel()
+		golden(t, `
+2026-11-10
+
+Schwab ...135: 7003.69, exact, at S7, fetched 2026-11-10 16:05 New York, which stands for the day; confirmed
+  cash 1303.59
+  holding  quantity   price  source  session     from    value  Schwab's
+  AAPL       3.1788  227.51  close   2026-11-10  P1     723.21    723.21
+  SWVXX     1220.89    1.00  unit    2026-11-10  S1    1220.89   1220.89
+  VTI            12  313.00  close   2026-11-10  P4    3756.00   3748.92
+  Schwab's liquidation value at S7, fetched 2026-11-10 16:05 New York: 6996.60
+  ours less Schwab's: 7.09 = 7.09 of the prices + 0.00 of the rows of the window
+    the prices     held      at     ours  Schwab's  difference
+    AAPL         3.1788  227.51   723.21    723.21        0.00
+    SWVXX       1220.89    1.00  1220.89   1220.89        0.00
+    VTI              12  313.00  3756.00   3748.92        7.08
+    cash                                                  0.01
+    the rows of the window, no row: 0.00
+
+total: 7003.69, exact
+`, "-on", "2026-11-10", "-account", "...135")
+	})
 	t.Run("twin", func(t *testing.T) {
-		t.Setenv("SCHWAB_STORE_FILE", twin)
+		t.Parallel()
 		golden(t, `
 day         Schwab ...135  mark       total  mark
 2026-11-05        6986.41  rebuilt  6986.41  rebuilt
@@ -905,23 +966,146 @@ day         Schwab ...135  mark       total  mark
 
 Schwab ...135: rebuilt 2026-11-05, missing 2026-11-06 to 2026-11-09, exact 2026-11-10
 total: rebuilt 2026-11-05, missing 2026-11-06 to 2026-11-09, exact 2026-11-10
-1 gap; schwabtx values -account ...135 -from 2026-11-05 -gaps says how to fill them
-`, "-account", "...135", "-from", "2026-11-05")
+1 gap; schwabtx values -store TWIN -account A1 -from 2026-11-05 -gaps says how to fill them
+`, "-store", twin, "-account", "...135", "-from", "2026-11-05")
 		golden(t, `
-2026-10-26 to 2026-11-10: 1 gap
+2026-10-26 to 2026-11-10: 4 gaps
 
 Schwab ...135: disagrees, 4 days, 4 with no other reason found: 2026-11-06 to 2026-11-09
   S4 to S7 does not agree: the rows posted between them leave 250.00 of cash unexplained, which its candidates may explain
   refs: S4, S7
-  fix: schwabtx edit Cb51d23a9.1 -link none, if no API row is it
+  fix: schwabtx edit -store TWIN Cb51d23a9.1 -link none, if no API row is it
+
+Schwab ...398: before_history, 12 days, 11 with no other reason found: 2026-10-26 to 2026-11-05, 2026-11-09
+  no carrier covers any day of the account, so its history, as the store holds it, holds none
+  fix: export the account's History of the days before on schwab.com, of every type and no symbol, then schwabtx import -store TWIN -all-types FILE; or, when the account held nothing before a day, as before it was opened, schwabtx edit -store TWIN A2 -start DATE, DATE that day, which values every day before it at 0
+
+Schwab ...398: not_whole, 1 day, 0 with no other reason found: 2026-11-09
+  no carrier covers any day of the account, so no path crosses it
+  fix: export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then schwabtx import -store TWIN -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import -store TWIN FILE.json, N enough days back that the file holds a row of the account from before 2026-11-06, the first day that a path to the missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only the days strictly between its oldest row's day and its newest's
+
+Schwab ...783: no_anchor, 16 days, 16 with no other reason found: 2026-10-26 to 2026-11-10
+  none of the account's snapshots anchors it: S3 (no_liquidation_value, positions_unchecked), S6 (no_liquidation_value, positions_unchecked), S9 (no_liquidation_value, positions_unchecked)
+  refs: S3, S6, S9
+  fix: a snapshot with current balances: schwabtx snapshot, then schwabtx import -store TWIN
 
 1 stretch between two snapshots does not agree:
 Schwab ...135: S4 to S7, crossable; the rows do not explain cash 250.00
   candidate    why       explains  settle
-  Cb51d23a9.1  held_out  yes       schwabtx edit Cb51d23a9.1 -link none, if no API row is it
+  Cb51d23a9.1  held_out  yes       schwabtx edit -store TWIN Cb51d23a9.1 -link none, if no API row is it
 
-no snapshot of these days was refused
-`, "-gaps", "-account", "...135")
+3 snapshots of these days refused:
+Schwab ...783: S3, fetched 2026-11-06 16:05 New York
+  no_liquidation_value: S3 has no current liquidationValue on the cent grid
+  positions_unchecked: Schwab sent none of S3's holding figures, nor a cashBalance and a liquidation value, to check its positions against
+Schwab ...783: S6, fetched 2026-11-07 00:05 New York
+  no_liquidation_value: S6 has no current liquidationValue on the cent grid
+  positions_unchecked: Schwab sent none of S6's holding figures, nor a cashBalance and a liquidation value, to check its positions against
+Schwab ...783: S9, fetched 2026-11-10 16:05 New York
+  no_liquidation_value: S9 has no current liquidationValue on the cent grid
+  positions_unchecked: Schwab sent none of S9's holding figures, nor a cashBalance and a liquidation value, to check its positions against
+`, "-store", twin, "-gaps")
+
+		// -json holds the same: the stretch that does not agree, with what
+		// the rows do not explain and its candidate; each issue, with its
+		// runs, days and fix; and a missing day's reasons, of an account and
+		// of the total; each command naming the twin, as the text does.
+		out, err := values(t, "-store", twin, "-json", "-from", "2026-11-05")
+		if err != nil {
+			t.Fatal(err)
+		}
+		type reason struct {
+			Code string   `json:"code"`
+			Refs []string `json:"refs"`
+			Text string   `json:"text"`
+		}
+		type day struct {
+			Day     string       `json:"day"`
+			Mark    string       `json:"mark"`
+			Value   *json.Number `json:"value"`
+			Known   *json.Number `json:"known"`
+			Reasons []reason     `json:"reasons"`
+		}
+		var s struct {
+			Accounts []struct {
+				Account string `json:"account"`
+				Days    []day  `json:"days"`
+			} `json:"accounts"`
+			Total     []day `json:"total"`
+			Stretches []struct {
+				AccountID  int64                  `json:"account_id"`
+				From       string                 `json:"from"`
+				To         string                 `json:"to"`
+				Crossable  bool                   `json:"crossable"`
+				Agrees     bool                   `json:"agrees"`
+				Cash       json.Number            `json:"cash"`
+				Quantities map[string]json.Number `json:"quantities"`
+				Candidates []struct {
+					Ref      string `json:"ref"`
+					Why      string `json:"why"`
+					Settle   string `json:"settle"`
+					Explains bool   `json:"explains"`
+				} `json:"candidates"`
+			} `json:"stretches"`
+			Issues []struct {
+				AccountID int64       `json:"account_id"`
+				Code      string      `json:"code"`
+				Refs      []string    `json:"refs"`
+				Runs      [][2]string `json:"runs"`
+				Days      int         `json:"days"`
+				Recovers  int         `json:"recovers"`
+				Fix       string      `json:"fix"`
+			} `json:"issues"`
+		}
+		if err := json.Unmarshal([]byte(out), &s); err != nil {
+			t.Fatalf("%v:\n%s", err, out)
+		}
+		twinned := func(text string) string { return strings.ReplaceAll(text, quoteArg(twin), "TWIN") }
+		// dayText writes a day: its mark, value, known part and reasons.
+		dayText := func(who string, d day) string {
+			var b strings.Builder
+			fmt.Fprintf(&b, "%s %s: %s %v %v", who, d.Day, d.Mark, d.Value, d.Known)
+			for _, r := range d.Reasons {
+				fmt.Fprintf(&b, "\n  %s %v: %s", r.Code, r.Refs, r.Text)
+			}
+			return b.String()
+		}
+		var got []string
+		for _, a := range s.Accounts {
+			if a.Account == "...135" && len(a.Days) == 6 {
+				got = append(got, dayText(a.Account, a.Days[2]))
+			}
+		}
+		if len(s.Total) == 6 {
+			got = append(got, dayText("total", s.Total[2]))
+		}
+		for _, x := range s.Stretches {
+			got = append(got, fmt.Sprintf("A%d %s to %s: crossable %t, agrees %t, cash %s, quantities %v", x.AccountID, x.From, x.To, x.Crossable,
+				x.Agrees, x.Cash, x.Quantities))
+			for _, c := range x.Candidates {
+				got = append(got, fmt.Sprintf("  %s %s %t: %s", c.Ref, c.Why, c.Explains, twinned(c.Settle)))
+			}
+		}
+		for _, is := range s.Issues {
+			got = append(got, fmt.Sprintf("A%d %s %v %v, days %d, recovers %d: %s", is.AccountID, is.Code, is.Refs, is.Runs, is.Days, is.Recovers,
+				twinned(is.Fix)))
+		}
+		if want := strings.TrimPrefix(`
+...135 2026-11-07: missing <nil> <nil>
+  disagrees [S4 S7]: S4 to S7 does not agree: the rows posted between them leave 250.00 of cash unexplained, which its candidates may explain
+total 2026-11-07: missing <nil> <nil>
+  account_missing [A1 A3]: Schwab ...135 and Schwab ...783 have no value on the day, which the set's total needs
+A1 S1 to S4: crossable true, agrees true, cash 0.00, quantities map[]
+A1 S4 to S7: crossable true, agrees false, cash 250.00, quantities map[]
+  Cb51d23a9.1 held_out true: schwabtx edit -store TWIN Cb51d23a9.1 -link none, if no API row is it
+A2 S2 to S5: crossable false, agrees true, cash 0.00, quantities map[]
+A2 S5 to S8: crossable false, agrees true, cash 0.00, quantities map[]
+A1 disagrees [S4 S7] [[2026-11-06 2026-11-09]], days 4, recovers 4: schwabtx edit -store TWIN Cb51d23a9.1 -link none, if no API row is it
+A2 before_history [] [[2026-11-05 2026-11-05] [2026-11-09 2026-11-09]], days 2, recovers 1: export the account's History of the days before on schwab.com, of every type and no symbol, then schwabtx import -store TWIN -all-types FILE; or, when the account held nothing before a day, as before it was opened, schwabtx edit -store TWIN A2 -start DATE, DATE that day, which values every day before it at 0
+A2 not_whole [] [[2026-11-09 2026-11-09]], days 1, recovers 0: export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then schwabtx import -store TWIN -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import -store TWIN FILE.json, N enough days back that the file holds a row of the account from before 2026-11-06, the first day that a path to the missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only the days strictly between its oldest row's day and its newest's
+A3 no_anchor [S3 S6 S9] [[2026-11-05 2026-11-10]], days 6, recovers 6: a snapshot with current balances: schwabtx snapshot, then schwabtx import -store TWIN`, "\n"); strings.Join(got, "\n") != want {
+			t.Errorf("values -store TWIN -json -from 2026-11-05:\n%s\nwant\n%s", strings.Join(got, "\n"), want)
+		}
 	})
 }
 
@@ -933,7 +1117,10 @@ no snapshot of these days was refused
 // TestDemoGolden of internal/valuation has them: ...398 exact on its
 // snapshots' days, the put at its mark of -310.00, ...783 missing as
 // no_anchor, ...135 missing as zero_mark on its snapshots' days and
-// not_whole on the others, and the total missing. Two revisions to the
+// not_whole on the others, and the total missing. -on of a missing day
+// that a path reaches names the anchor and the path, and claims nothing
+// of what confirms it, which the series says only of an exact or rebuilt
+// day: S7's day is unconfirmed once it is exact. Two revisions to the
 // design change what §12.2 shows. With F2's, the total names the accounts
 // that keep each of its days missing (account_missing). With F3's, the
 // zero_mark issue's fix is a worthless decision, and after
@@ -1027,7 +1214,7 @@ Schwab ...398: 5500.44, exact, at S2, fetched 2026-11-06 16:05 New York, which s
     the rows of the window, no row: 0.00
   the next snapshot's initial liquidation value, before the next session opened: 5500.63
 
-Schwab ...135: -, missing, at S1, fetched 2026-11-06 16:05 New York, which stands for the day; confirmed
+Schwab ...135: -, missing, at S1, fetched 2026-11-06 16:05 New York, which stands for the day
   known 6993.83: its cash and the holdings priced, which is no value
   cash 1532.17
   holding    quantity   price  source  session     from    value  Schwab's
@@ -1050,12 +1237,33 @@ total: -, missing
   reasons:
     account_missing: Schwab ...135 and Schwab ...783 have no value on the day, which the set's total needs
 `},
+		{[]string{"values", "-on", "2026-11-10", "-account", "...135"}, `
+2026-11-10
+
+Schwab ...135: -, missing, at S7, fetched 2026-11-10 16:05 New York, which stands for the day
+  known 7004.76: its cash and the holdings priced, which is no value
+  cash 1532.17
+  holding    quantity   price  source  session     from    value  Schwab's
+  00507V109        10       -  -       -           -           -      0.00
+  AAPL         2.1788  227.51  close   2026-11-10  P1     495.70    495.70
+  SWVXX       1220.89    1.00  unit    2026-11-10  S1    1220.89   1220.89
+  VTI              12  313.00  close   2026-11-10  P12   3756.00   3748.92
+  Schwab's liquidation value at S7, fetched 2026-11-10 16:05 New York: 6997.68
+  ours less Schwab's: none, since the day is not exact at S7
+  reasons:
+    zero_mark: S7 values its 10 of 00507V109 at 0, which is no price
+
+total: -, missing
+  known 7004.76: the accounts' values and known parts, which is no value
+  reasons:
+    account_missing: Schwab ...135 has no value on the day, which the set's total needs
+`},
 		{[]string{"values", "-gaps", "-from", "2026-11-02", "-account", "...135"}, `
 2026-11-02 to 2026-11-10: 2 gaps
 
 Schwab ...135: not_whole, 5 days, 5 with no other reason found: 2026-11-02 to 2026-11-05, 2026-11-09
   no carrier covers the days from 2025-06-02 on, so no path crosses it
-  fix: export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > f.json, then schwabtx import f.json, N enough days back that the file holds a row of the account from before 2026-11-03, the first day that a path to the missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only the days strictly between its oldest row's day and its newest's
+  fix: export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-03, the first day that a path to the missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only the days strictly between its oldest row's day and its newest's
 
 Schwab ...135: zero_mark, 4 days, 4 with no other reason found: 2026-11-06 to 2026-11-08, 2026-11-10
   S1 and S7 value 00507V109 at 0, which is no price
@@ -1145,5 +1353,574 @@ total: 7004.76, exact
 				t.Errorf("an output holds %s:\n%s", "..."+n[len(n)-3:], o)
 			}
 		}
+	}
+}
+
+// priceText writes a price per unit as a decimal number that JSON takes:
+// two places of a whole number of cents, up to six of any other, and every
+// place it takes of one that six would write as a whole number, as they
+// would a mark near one, whether of a large holding or of one worth a cent.
+func TestPriceText(t *testing.T) {
+	for _, c := range []struct {
+		price float64
+		want  string
+	}{
+		{228, "228.00"},
+		{1, "1.00"},
+		{0, "0.00"},
+		{99.75, "99.75"},
+		{0.123456789, "0.123457"},
+		{1.0000041, "1.000004"},
+		{3_000_000.01 / 30_000, "100.00000033333333"},
+		{12_345.68 / 12_345.678, "1.0000001620000132"},
+		{99.9999996, "99.9999996"},
+		{0.01 / 100_000, "0.0000001"},
+	} {
+		got := priceText(c.price)
+		if got != c.want || !json.Valid([]byte(got)) {
+			t.Errorf("priceText(%v) = %q, want %q, a JSON number", c.price, got, c.want)
+		}
+	}
+}
+
+// -on, -gaps and -json write every part of a series that the stores of
+// TestValues hold none of, from a series written by hand, of one day:
+// ...135 exact at S1, holding VTI at a basis of 2/1, so that Schwab's
+// part of it is 100 at 99.75 x 2/1, and two marks that six places would
+// write as whole numbers, of 30,000 shares worth 3,000,000.01 and of
+// 100,000 worth 0.01; its difference from Schwab's figure -0.42, of
+// prices that hold an instrument whose positions net to 0, written -, and
+// a cent of cash; ...398 missing, though its path forward from S2 reaches
+// the day, which says nothing of what confirms that path, with its known
+// part, its reasons and a split of no known ratio; a stretch that does not
+// agree, of cash and VTI, with its candidate; and an issue whose fix ends
+// in schwabtx import. Read from a store that is not the default, each
+// command in a fix or a settle names it, in the text and in -json.
+func TestValuesWriters(t *testing.T) {
+	def, other := filepath.Join(t.TempDir(), "history.db"), filepath.Join(t.TempDir(), "other.db")
+	t.Setenv("SCHWAB_STORE_FILE", def)
+	one, two := valuation.Ratio{Num: 1, Den: 1}, valuation.Ratio{Num: 2, Den: 1}
+	const opt = "XYZ260619P00045000"
+	fetched := func(day int) time.Time { return time.Date(2026, 6, day, 20, 5, 0, 0, time.UTC) }
+	vti := &valuation.Price{Source: "close", Session: "2026-06-03", PerUnit: 99.75, From: "P2"}
+	bigf := &valuation.Price{Source: "mark", Session: "2026-06-03", PerUnit: 3_000_000.01 / 30_000, From: "S1"}
+	dlst := &valuation.Price{Source: "mark", Session: "2026-06-03", PerUnit: 0.01 / 100_000, From: "S1"}
+	unpriced := valuation.Reason{
+		Code: "unpriced", IDs: []string{opt},
+		Text: "no observation of the day prices " + opt + ", which only a snapshot's mark of the day prices",
+	}
+	s := &valuation.Series{
+		Version: 1, From: "2026-06-03", To: "2026-06-03",
+		Accounts: []valuation.AccountSeries{
+			{
+				AccountID: 1, Label: "Schwab ...135", Type: "CASH",
+				Anchors: []valuation.Anchor{{
+					Kind: "snapshot", Snapshot: "S1", FetchedAt: fetched(3), MarketDate: "2026-06-03", Admitted: true,
+					CashCents: 100_000, CashFrom: "cash_balance",
+				}},
+				Splits: []valuation.Split{{ID: "VTI", Ex: "2026-06-08", Ratio: two, From: "revision", Refs: []string{"P1", "P2"}, Applied: true}},
+				Days: []valuation.Day{{
+					Day: "2026-06-03", Mark: valuation.Exact, Cents: new(int64(302_094_964)), CashCents: new(int64(99_962)), Anchor: "S1", Path: "at",
+					Covered: true,
+					Holdings: []valuation.Holding{
+						{
+							ID: "BIGF", Symbol: "BIGF", Kind: "stock", Micros: 30_000_000_000, Basis: one, Price: bigf, Cents: new(int64(300_000_001)),
+							SchwabCents: new(int64(300_000_001)),
+						},
+						{
+							ID: "DLST", Symbol: "DLST", Kind: "stock", Micros: 100_000_000_000, Basis: one, Price: dlst, Cents: new(int64(1)),
+							SchwabCents: new(int64(1)),
+						},
+						{
+							ID: "VTI", Symbol: "VTI", Kind: "stock", Micros: 100_000_000, Basis: two, Price: vti, Cents: new(int64(1_995_000)),
+							SchwabCents: new(int64(1_995_000)),
+						},
+					},
+					Schwab: &valuation.Schwab{
+						Snapshot: "S1", FetchedAt: fetched(3), LiquidationCents: new(int64(302_095_006)), DiffCents: new(int64(-42)),
+						PriceCents: -4, WindowCents: -38,
+						Prices: []valuation.SchwabPrice{
+							{ID: "BIGF", Micros: 30_000_000_000, Price: bigf, Basis: one, Cents: 300_000_001, SchwabCents: 300_000_001},
+							{ID: "DLST", Micros: 100_000_000_000, Price: dlst, Basis: one, Cents: 1, SchwabCents: 1},
+							{ID: "VTI", Micros: 100_000_000, Price: vti, Basis: two, Cents: 1_995_000, SchwabCents: 1_995_000},
+							{ID: "XYZ", Basis: one, SchwabCents: 5},
+						},
+						CashCents: 1, WindowRefs: []string{"T1"},
+					},
+				}},
+			},
+			{
+				AccountID: 2, Label: "Schwab ...398", Type: "MARGIN",
+				Anchors: []valuation.Anchor{
+					{
+						Kind: "snapshot", Snapshot: "S2", FetchedAt: fetched(2), MarketDate: "2026-06-02", Admitted: true, CashCents: 25_000,
+						CashFrom: "liquidation", Notes: []valuation.Reason{{
+							Code: "cash_from_liquidation", Refs: []string{"S2"},
+							Text: "S2's cash is its liquidation value less its positions' market values",
+						}},
+					},
+					{Kind: "snapshot", Snapshot: "S3", FetchedAt: fetched(3), MarketDate: "2026-06-03", Refused: []valuation.Reason{{
+						Code: "no_liquidation_value", Refs: []string{"S3"}, Text: "S3 has no current liquidationValue on the cent grid",
+					}}},
+					{
+						Kind: "snapshot", Snapshot: "S5", FetchedAt: fetched(5), MarketDate: "2026-06-05", Admitted: true, CashCents: 50_000,
+						CashFrom: "cash_balance", PrevSessionAgrees: new(true),
+					},
+				},
+				Splits: []valuation.Split{{ID: "VTI", Credit: "2026-06-08", From: "credit", Refs: []string{"T9"}}},
+				Days: []valuation.Day{{
+					Day: "2026-06-03", Mark: valuation.Missing, KnownCents: new(int64(1_022_500)), CashCents: new(int64(25_000)), Anchor: "S2",
+					Path: "forward", Covered: true,
+					Holdings: []valuation.Holding{
+						{ID: "VTI", Symbol: "VTI", Kind: "stock", Micros: 50_000_000, Basis: two, Price: vti, Cents: new(int64(997_500))},
+						{ID: opt, Symbol: "XYZ   260619P00045000", Kind: "option", Micros: -2_000_000, Basis: one},
+					},
+					Reasons: []valuation.Reason{unpriced},
+				}},
+			},
+		},
+		Total: []valuation.Day{{
+			Day: "2026-06-03", Mark: valuation.Missing, KnownCents: new(int64(303_117_464)), CashCents: new(int64(124_962)), Covered: true,
+			Reasons: []valuation.Reason{{Code: "account_missing", Refs: []string{"A2"}, Text: "Schwab ...398 has no value on the day, which the set's total needs"}},
+		}},
+		Stretches: []valuation.Stretch{{
+			AccountID: 2, From: "S2", To: "S5", CashCents: 25_000, Micros: map[string]int64{"VTI": -1_500_000},
+			Candidates: []valuation.Candidate{{Ref: "C1.2", Why: "held_out", Settle: "schwabtx edit C1.2 -link none, if no API row is it", Explains: true}},
+		}},
+		Issues: []valuation.Issue{{
+			AccountID: 2, Code: "unpriced", IDs: []string{opt}, Runs: [][2]nytime.Date{{"2026-06-03", "2026-06-03"}}, Days: 1, Recovers: 1,
+			Text: unpriced.Text, Fix: "none for the days past; a snapshot of each day from now on prices it by its mark: schwabtx snapshot, then schwabtx import",
+		}},
+	}
+	in := &history.ValuationInput{Accounts: []history.ValAccount{{ID: 1, Masked: "...135"}, {ID: 2, Masked: "...398"}}}
+	// written is what write writes, through withStore of the other store
+	// as runValues writes it, its path written OTHER.
+	written := func(write func(b *strings.Builder)) string {
+		var b strings.Builder
+		write(&b)
+		return strings.ReplaceAll(withStore(other, b.String()), quoteArg(other), "OTHER")
+	}
+	for _, c := range []struct {
+		what, got, want string
+	}{
+		{"-on", written(func(b *strings.Builder) { writeValuesOn(b, s) }), `
+2026-06-03
+
+Schwab ...135: 3020949.64, exact, at S1, fetched 2026-06-03 16:05 New York, which stands for the day; confirmed
+  cash 999.62
+  holding  quantity               price  source  session     from       value    Schwab's
+  BIGF        30000  100.00000033333333  mark    2026-06-03  S1    3000000.01  3000000.01
+  DLST       100000           0.0000001  mark    2026-06-03  S1          0.01        0.01
+  VTI           100         99.75 x 2/1  close   2026-06-03  P2      19950.00    19950.00
+  Schwab's liquidation value at S1, fetched 2026-06-03 16:05 New York: 3020950.06
+  ours less Schwab's: -0.42 = -0.04 of the prices + -0.38 of the rows of the window
+    the prices    held                  at        ours    Schwab's  difference
+    BIGF         30000  100.00000033333333  3000000.01  3000000.01        0.00
+    DLST        100000           0.0000001        0.01        0.01        0.00
+    VTI            100         99.75 x 2/1    19950.00    19950.00        0.00
+    XYZ              0                   -        0.00        0.05       -0.05
+    cash                                                                  0.01
+    the rows of the window, T1: -0.38
+
+Schwab ...398: -, missing, forward from S2, fetched 2026-06-02 16:05 New York
+  known 10225.00: its cash and the holdings priced, which is no value
+  cash 250.00
+  holding             quantity        price  source  session     from    value  Schwab's
+  VTI                       50  99.75 x 2/1  close   2026-06-03  P2    9975.00         -
+  XYZ260619P00045000        -2            -  -       -           -           -         -
+  reasons:
+    unpriced: no observation of the day prices XYZ260619P00045000, which only a snapshot's mark of the day prices
+
+total: -, missing
+  known 3031174.64: the accounts' values and known parts, which is no value
+  reasons:
+    account_missing: Schwab ...398 has no value on the day, which the set's total needs
+`},
+		{"-gaps", written(func(b *strings.Builder) { writeGaps(b, s) }), `
+2026-06-03 to 2026-06-03: 1 gap
+
+Schwab ...398: unpriced, 1 day, 1 with no other reason found: 2026-06-03
+  no observation of the day prices XYZ260619P00045000, which only a snapshot's mark of the day prices
+  instruments: XYZ260619P00045000
+  fix: none for the days past; a snapshot of each day from now on prices it by its mark: schwabtx snapshot, then schwabtx import -store OTHER
+
+1 stretch between two snapshots does not agree:
+Schwab ...398: S2 to S5, not crossable; the rows do not explain cash 250.00, VTI -1.5
+  candidate  why       explains  settle
+  C1.2       held_out  yes       schwabtx edit -store OTHER C1.2 -link none, if no API row is it
+
+1 snapshot of these days refused:
+Schwab ...398: S3, fetched 2026-06-03 16:05 New York
+  no_liquidation_value: S3 has no current liquidationValue on the cent grid
+`},
+	} {
+		if want := strings.TrimPrefix(c.want, "\n"); c.got != want {
+			t.Errorf("%s:\n%s\nwant\n%s", c.what, c.got, want)
+		}
+	}
+	var b bytes.Buffer
+	if err := writeValuesJSON(&b, other, in, s); err != nil {
+		t.Fatal(err)
+	}
+	// The JSON writes the path as a JSON string does.
+	path, err := json.Marshal(quoteArg(other))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.ReplaceAll(b.String(), strings.Trim(string(path), `"`), "OTHER"), strings.TrimPrefix(`
+{
+  "rules": 1,
+  "from": "2026-06-03",
+  "to": "2026-06-03",
+  "accounts": [
+    {
+      "account_id": 1,
+      "account": "...135",
+      "label": "Schwab ...135",
+      "type": "CASH",
+      "anchors": [
+        {
+          "kind": "snapshot",
+          "snapshot": "S1",
+          "fetched_at": "2026-06-03T20:05:00Z",
+          "market_date": "2026-06-03",
+          "in_session": false,
+          "admitted": true,
+          "refused": [],
+          "cash": 1000.00,
+          "cash_from": "cash_balance",
+          "prev_session_agrees": null,
+          "notes": []
+        }
+      ],
+      "splits": [
+        {
+          "instrument": "VTI",
+          "ex": "2026-06-08",
+          "ratio": "2/1",
+          "from": "revision",
+          "refs": [
+            "P1",
+            "P2"
+          ],
+          "applied": true
+        }
+      ],
+      "days": [
+        {
+          "day": "2026-06-03",
+          "mark": "exact",
+          "value": 3020949.64,
+          "known": null,
+          "cash": 999.62,
+          "anchor": "S1",
+          "path": "at",
+          "covered": true,
+          "holdings": [
+            {
+              "instrument": "BIGF",
+              "symbol": "BIGF",
+              "kind": "stock",
+              "quantity": 30000,
+              "basis": "1/1",
+              "price": {
+                "source": "mark",
+                "session": "2026-06-03",
+                "per_unit": 100.00000033333333,
+                "from": "S1"
+              },
+              "value": 3000000.01,
+              "schwab_value": 3000000.01
+            },
+            {
+              "instrument": "DLST",
+              "symbol": "DLST",
+              "kind": "stock",
+              "quantity": 100000,
+              "basis": "1/1",
+              "price": {
+                "source": "mark",
+                "session": "2026-06-03",
+                "per_unit": 0.0000001,
+                "from": "S1"
+              },
+              "value": 0.01,
+              "schwab_value": 0.01
+            },
+            {
+              "instrument": "VTI",
+              "symbol": "VTI",
+              "kind": "stock",
+              "quantity": 100,
+              "basis": "2/1",
+              "price": {
+                "source": "close",
+                "session": "2026-06-03",
+                "per_unit": 99.75,
+                "from": "P2"
+              },
+              "value": 19950.00,
+              "schwab_value": 19950.00
+            }
+          ],
+          "reasons": [],
+          "notes": [],
+          "schwab": {
+            "snapshot": "S1",
+            "fetched_at": "2026-06-03T20:05:00Z",
+            "liquidation_value": 3020950.06,
+            "difference": -0.42,
+            "of_prices": -0.04,
+            "of_window": -0.38,
+            "prices": [
+              {
+                "instrument": "BIGF",
+                "quantity": 30000,
+                "basis": "1/1",
+                "price": {
+                  "source": "mark",
+                  "session": "2026-06-03",
+                  "per_unit": 100.00000033333333,
+                  "from": "S1"
+                },
+                "value": 3000000.01,
+                "schwab_value": 3000000.01
+              },
+              {
+                "instrument": "DLST",
+                "quantity": 100000,
+                "basis": "1/1",
+                "price": {
+                  "source": "mark",
+                  "session": "2026-06-03",
+                  "per_unit": 0.0000001,
+                  "from": "S1"
+                },
+                "value": 0.01,
+                "schwab_value": 0.01
+              },
+              {
+                "instrument": "VTI",
+                "quantity": 100,
+                "basis": "2/1",
+                "price": {
+                  "source": "close",
+                  "session": "2026-06-03",
+                  "per_unit": 99.75,
+                  "from": "P2"
+                },
+                "value": 19950.00,
+                "schwab_value": 19950.00
+              },
+              {
+                "instrument": "XYZ",
+                "quantity": 0,
+                "basis": "1/1",
+                "price": null,
+                "value": 0.00,
+                "schwab_value": 0.05
+              }
+            ],
+            "cash": 0.01,
+            "window_refs": [
+              "T1"
+            ],
+            "next_initial_value": null
+          }
+        }
+      ]
+    },
+    {
+      "account_id": 2,
+      "account": "...398",
+      "label": "Schwab ...398",
+      "type": "MARGIN",
+      "anchors": [
+        {
+          "kind": "snapshot",
+          "snapshot": "S2",
+          "fetched_at": "2026-06-02T20:05:00Z",
+          "market_date": "2026-06-02",
+          "in_session": false,
+          "admitted": true,
+          "refused": [],
+          "cash": 250.00,
+          "cash_from": "liquidation",
+          "prev_session_agrees": null,
+          "notes": [
+            {
+              "code": "cash_from_liquidation",
+              "instruments": [],
+              "refs": [
+                "S2"
+              ],
+              "text": "S2's cash is its liquidation value less its positions' market values"
+            }
+          ]
+        },
+        {
+          "kind": "snapshot",
+          "snapshot": "S3",
+          "fetched_at": "2026-06-03T20:05:00Z",
+          "market_date": "2026-06-03",
+          "in_session": false,
+          "admitted": false,
+          "refused": [
+            {
+              "code": "no_liquidation_value",
+              "instruments": [],
+              "refs": [
+                "S3"
+              ],
+              "text": "S3 has no current liquidationValue on the cent grid"
+            }
+          ],
+          "cash": null,
+          "prev_session_agrees": null,
+          "notes": []
+        },
+        {
+          "kind": "snapshot",
+          "snapshot": "S5",
+          "fetched_at": "2026-06-05T20:05:00Z",
+          "market_date": "2026-06-05",
+          "in_session": false,
+          "admitted": true,
+          "refused": [],
+          "cash": 500.00,
+          "cash_from": "cash_balance",
+          "prev_session_agrees": true,
+          "notes": []
+        }
+      ],
+      "splits": [
+        {
+          "instrument": "VTI",
+          "credit": "2026-06-08",
+          "ratio": null,
+          "from": "credit",
+          "refs": [
+            "T9"
+          ],
+          "applied": false
+        }
+      ],
+      "days": [
+        {
+          "day": "2026-06-03",
+          "mark": "missing",
+          "value": null,
+          "known": 10225.00,
+          "cash": 250.00,
+          "anchor": "S2",
+          "path": "forward",
+          "covered": true,
+          "holdings": [
+            {
+              "instrument": "VTI",
+              "symbol": "VTI",
+              "kind": "stock",
+              "quantity": 50,
+              "basis": "2/1",
+              "price": {
+                "source": "close",
+                "session": "2026-06-03",
+                "per_unit": 99.75,
+                "from": "P2"
+              },
+              "value": 9975.00,
+              "schwab_value": null
+            },
+            {
+              "instrument": "XYZ260619P00045000",
+              "symbol": "XYZ   260619P00045000",
+              "kind": "option",
+              "quantity": -2,
+              "basis": "1/1",
+              "price": null,
+              "value": null,
+              "schwab_value": null
+            }
+          ],
+          "reasons": [
+            {
+              "code": "unpriced",
+              "instruments": [
+                "XYZ260619P00045000"
+              ],
+              "refs": [],
+              "text": "no observation of the day prices XYZ260619P00045000, which only a snapshot's mark of the day prices"
+            }
+          ],
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "total": [
+    {
+      "day": "2026-06-03",
+      "mark": "missing",
+      "value": null,
+      "known": 3031174.64,
+      "cash": 1249.62,
+      "covered": true,
+      "reasons": [
+        {
+          "code": "account_missing",
+          "instruments": [],
+          "refs": [
+            "A2"
+          ],
+          "text": "Schwab ...398 has no value on the day, which the set's total needs"
+        }
+      ],
+      "notes": []
+    }
+  ],
+  "stretches": [
+    {
+      "account_id": 2,
+      "from": "S2",
+      "to": "S5",
+      "crossable": false,
+      "agrees": false,
+      "cash": 250.00,
+      "quantities": {
+        "VTI": -1.5
+      },
+      "candidates": [
+        {
+          "ref": "C1.2",
+          "why": "held_out",
+          "settle": "schwabtx edit -store OTHER C1.2 -link none, if no API row is it",
+          "explains": true
+        }
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "account_id": 2,
+      "code": "unpriced",
+      "instruments": [
+        "XYZ260619P00045000"
+      ],
+      "refs": [],
+      "runs": [
+        [
+          "2026-06-03",
+          "2026-06-03"
+        ]
+      ],
+      "days": 1,
+      "recovers": 1,
+      "text": "no observation of the day prices XYZ260619P00045000, which only a snapshot's mark of the day prices",
+      "fix": "none for the days past; a snapshot of each day from now on prices it by its mark: schwabtx snapshot, then schwabtx import -store OTHER"
+    }
+  ]
+}
+`, "\n"); got != want {
+		t.Errorf("-json:\n%s\nwant\n%s", got, want)
 	}
 }

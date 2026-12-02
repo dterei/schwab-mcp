@@ -116,7 +116,7 @@ func runValues(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 		return err
 	}
 	if *asJSON {
-		return writeValuesJSON(stdout, in, series)
+		return writeValuesJSON(stdout, path, in, series)
 	}
 	var b strings.Builder
 	switch {
@@ -127,10 +127,20 @@ func runValues(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 	case *gaps:
 		writeGaps(&b, series)
 	default:
+		// The command names the accounts by their refs, never as -account
+		// gave them, which may be a whole account number: a ref is never
+		// one, and never fits two accounts.
 		again := []string{"schwabtx", "values"}
-		for _, f := range []struct{ name, value string }{{"-account", *account}, {"-from", string(o.From)}, {"-to", string(o.To)}} {
+		if *account != "" {
+			var refs []string
+			for _, as := range series.Accounts {
+				refs = append(refs, fmt.Sprintf("A%d", as.AccountID))
+			}
+			again = append(again, "-account", strings.Join(refs, ","))
+		}
+		for _, f := range []struct{ name, value string }{{"-from", string(o.From)}, {"-to", string(o.To)}} {
 			if f.value != "" {
-				again = append(again, f.name, quoteArg(f.value))
+				again = append(again, f.name, f.value)
 			}
 		}
 		if err := writeValues(&b, series, *every, strings.Join(append(again, "-gaps"), " ")); err != nil {
@@ -149,14 +159,20 @@ func cents(c *int64) string {
 	return money(*c)
 }
 
-// priceText writes a price per unit: with two places when it is a whole
-// number of cents, else with as many places, up to six, as it needs.
+// priceText writes a price per unit as a decimal number: with two places
+// when it is a whole number of cents; else with as many places, up to six,
+// as it needs, unless six places would write it as a whole number, as they
+// would a mark of 3,000,000.01 over 30,000 shares or of 0.01 over 100,000,
+// when it is written with as many places as it takes to write it exactly.
 func priceText(p float64) string {
 	s := strconv.FormatFloat(p, 'f', 2, 64)
 	if v, err := strconv.ParseFloat(s, 64); err == nil && v == p {
 		return s
 	}
-	return strings.TrimRight(strconv.FormatFloat(p, 'f', 6, 64), "0")
+	if s = strings.TrimRight(strconv.FormatFloat(p, 'f', 6, 64), "0"); !strings.HasSuffix(s, ".") {
+		return s
+	}
+	return strconv.FormatFloat(p, 'f', -1, 64)
 }
 
 // ratioText writes a ratio as p/q.
@@ -307,30 +323,32 @@ func writeValuesOn(b *strings.Builder, s *valuation.Series) {
 }
 
 // pathText says where a day's holdings come from: the anchor and when it
-// was fetched, how the path reaches the day, and whether anything confirms
-// it; or your decision of the account's start or end. It is "" for a day
-// that no path reaches.
+// was fetched, how the path reaches the day, and, on an exact or rebuilt
+// day, whether anything confirms it; or your decision of the account's
+// start or end. The series notes what confirms a path only on an exact or
+// rebuilt day, so that of a missing day it says nothing of it. It is "" for
+// a day that no path reaches.
 func pathText(d valuation.Day, anchors []valuation.Anchor) string {
 	fetched := ""
 	if i := slices.IndexFunc(anchors, func(x valuation.Anchor) bool { return x.Snapshot == d.Anchor }); i >= 0 && anchors[i].Kind == "snapshot" {
 		fetched = ", fetched " + fetchedText(anchors[i].FetchedAt)
 	}
-	has := func(code string) bool {
-		return slices.ContainsFunc(d.Notes, func(r valuation.Reason) bool { return r.Code == code })
+	// confirmed says what confirms the path: yes, unless the day's notes
+	// hold the code not, when it is no; nothing on a missing day.
+	confirmed := func(yes, not, no string) string {
+		switch {
+		case d.Mark == valuation.Missing:
+			return ""
+		case slices.ContainsFunc(d.Notes, func(r valuation.Reason) bool { return r.Code == not }):
+			return "; " + no
+		}
+		return "; " + yes
 	}
 	switch d.Path {
 	case "at":
-		confirmed := "confirmed"
-		if has("unconfirmed") {
-			confirmed = "unconfirmed"
-		}
-		return fmt.Sprintf(", at %s%s, which stands for the day; %s", d.Anchor, fetched, confirmed)
+		return fmt.Sprintf(", at %s%s, which stands for the day%s", d.Anchor, fetched, confirmed("confirmed", "unconfirmed", "unconfirmed"))
 	case "back", "forward":
-		confirmed := "both paths to it agree"
-		if has("one_sided") {
-			confirmed = "only this path reaches it"
-		}
-		return fmt.Sprintf(", %s from %s%s; %s", d.Path, d.Anchor, fetched, confirmed)
+		return fmt.Sprintf(", %s from %s%s%s", d.Path, d.Anchor, fetched, confirmed("both paths to it agree", "one_sided", "only this path reaches it"))
 	case "start":
 		return fmt.Sprintf(", before the day your decision says the account started (%s)", d.Anchor)
 	case "end":
@@ -373,7 +391,11 @@ func writeHoldings(b *strings.Builder, holdings []valuation.Holding) {
 // it, as the closes against Schwab's marks, an instrument at a time and
 // the cash, plus what the rows of the window moved, each named, which add
 // up to it (§8.3 of the design); and the next snapshot's initial
-// liquidation value.
+// liquidation value. An instrument's price is written with its basis when
+// that is not 1, as writeHoldings writes it, so that what the anchor held
+// times it is ours; that of one that no observation of the day prices is
+// its mark, and that of one whose positions net to 0, which are worth 0,
+// is written -.
 func writeSchwab(b *strings.Builder, d valuation.Day) {
 	f := d.Schwab
 	fmt.Fprintf(b, "  Schwab's liquidation value at %s, fetched %s: %s\n", f.Snapshot, fetchedText(f.FetchedAt), cents(f.LiquidationCents))
@@ -392,8 +414,14 @@ func writeSchwab(b *strings.Builder, d valuation.Day) {
 		var rows [][]string
 		for _, p := range f.Prices {
 			at := "its mark"
-			if p.Price != nil {
+			switch {
+			case p.Price != nil:
 				at = priceText(p.Price.PerUnit)
+				if p.Basis != (valuation.Ratio{Num: 1, Den: 1}) {
+					at += " x " + ratioText(p.Basis)
+				}
+			case p.Micros == 0:
+				at = "-"
 			}
 			rows = append(rows, []string{plainCell(p.ID), quantityText(p.Micros), at, money(p.Cents), money(p.SchwabCents), money(p.Cents - p.SchwabCents)})
 		}
@@ -547,13 +575,16 @@ func deltaText(x valuation.Stretch) string {
 	return strings.Join(parts, ", ")
 }
 
-// writeValuesJSON prints s, the series of in, as JSON: money as dollars
-// with two places, from cents, as numbers, and null where there is none;
-// a price per unit as priceText writes it, and quantities, as decimal
-// numbers; every calendar day of each account and of the total; each
-// account's anchors and splits; the stretches; and the issues. Its field
-// names are documented in docs/store.md ("Values").
-func writeValuesJSON(w io.Writer, in *history.ValuationInput, s *valuation.Series) error {
+// writeValuesJSON prints s, the series of in, read from the store at path,
+// as JSON: money as dollars with two places, from cents, as numbers, and
+// null where there is none; a price per unit as priceText writes it, and
+// quantities, as decimal numbers; every calendar day of each account and
+// of the total; each account's anchors and splits; the stretches; and the
+// issues. A command in a reason's or an issue's text, a fix or a settle
+// names the store with -store, as the text output's do (withStore), so
+// that it acts on the store that values read. Its field names are
+// documented in docs/store.md ("Values").
+func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *valuation.Series) error {
 	type reasonJSON struct {
 		Code        string   `json:"code"`
 		Instruments []string `json:"instruments"`
@@ -579,6 +610,7 @@ func writeValuesJSON(w io.Writer, in *history.ValuationInput, s *valuation.Serie
 	type schwabPriceJSON struct {
 		Instrument  string      `json:"instrument"`
 		Quantity    json.Number `json:"quantity"`
+		Basis       string      `json:"basis"`
 		Price       *priceJSON  `json:"price"`
 		Value       json.Number `json:"value"`
 		SchwabValue json.Number `json:"schwab_value"`
@@ -683,7 +715,7 @@ func writeValuesJSON(w io.Writer, in *history.ValuationInput, s *valuation.Serie
 	reasons := func(rs []valuation.Reason) []reasonJSON {
 		out := []reasonJSON{}
 		for _, r := range rs {
-			out = append(out, reasonJSON{Code: r.Code, Instruments: strs(r.IDs), Refs: strs(r.Refs), Text: r.Text})
+			out = append(out, reasonJSON{Code: r.Code, Instruments: strs(r.IDs), Refs: strs(r.Refs), Text: withStore(path, r.Text)})
 		}
 		return out
 	}
@@ -715,7 +747,7 @@ func writeValuesJSON(w io.Writer, in *history.ValuationInput, s *valuation.Serie
 				}
 				for _, p := range f.Prices {
 					sj.PriceParts = append(sj.PriceParts, schwabPriceJSON{
-						Instrument: p.ID, Quantity: json.Number(quantityText(p.Micros)), Price: price(p.Price),
+						Instrument: p.ID, Quantity: json.Number(quantityText(p.Micros)), Basis: ratioText(p.Basis), Price: price(p.Price),
 						Value: json.Number(money(p.Cents)), SchwabValue: json.Number(money(p.SchwabCents)),
 					})
 				}
@@ -776,14 +808,14 @@ func writeValuesJSON(w io.Writer, in *history.ValuationInput, s *valuation.Serie
 			j.Quantities[id] = json.Number(quantityText(m))
 		}
 		for _, c := range x.Candidates {
-			j.Candidates = append(j.Candidates, candidateJSON{Ref: c.Ref, Why: c.Why, Settle: c.Settle, Explains: c.Explains})
+			j.Candidates = append(j.Candidates, candidateJSON{Ref: c.Ref, Why: c.Why, Settle: withStore(path, c.Settle), Explains: c.Explains})
 		}
 		out.Stretches = append(out.Stretches, j)
 	}
 	for _, is := range s.Issues {
 		j := issueJSON{
 			AccountID: is.AccountID, Code: is.Code, Instruments: strs(is.IDs), Refs: strs(is.Refs), Runs: [][2]string{}, Days: is.Days,
-			Recovers: is.Recovers, Text: is.Text, Fix: is.Fix,
+			Recovers: is.Recovers, Text: withStore(path, is.Text), Fix: withStore(path, is.Fix),
 		}
 		for _, r := range is.Runs {
 			j.Runs = append(j.Runs, [2]string{string(r[0]), string(r[1])})

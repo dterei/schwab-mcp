@@ -595,12 +595,14 @@ days that Schwab's rows or a complete History export cover, each holding
 at its close; and missing otherwise, written `-`, never 0. The table has a
 row for each day of up to 62 days, else for each month's last day, and
 both ends always; then each account's runs of marks, and how many gaps
-there are. The total has a value only on a day that every account has one:
-`-account` values fewer. `-on` prints one day in full: where each account's
-holdings come from, each holding with its quantity, price and value beside
-Schwab's market value, and, on a snapshot's own day, Schwab's liquidation
-value and what our value less it is made of, the closes against Schwab's
-marks and the rows posted after the snapshot, which add up to the cent.
+there are, with the command that lists them, which names the accounts by
+their refs. The total has a value only on a day that every account has
+one: `-account` values fewer. `-on` prints one day in full: where each
+account's holdings come from, each holding with its quantity, price and
+value beside Schwab's market value, and, on a snapshot's own day, Schwab's
+liquidation value and what our value less it is made of, the closes
+against Schwab's marks and the rows posted after the snapshot, which add
+up to the cent.
 `-gaps` prints what keeps days missing, each cause with its days and the
 command that fills it, each stretch between two snapshots that the rows do
 not explain with the rows that may, and the snapshots refused, with why.

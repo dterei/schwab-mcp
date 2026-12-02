@@ -1855,7 +1855,10 @@ not asked: 1 option, 1 bond, 1 security known only by its CUSIP, 1 security of a
 
 `schwabtx values` prints what each account was worth at the end of each
 calendar day, in New York, and the total of the accounts it values: its
-cash and what it held, at the day's prices. `internal/valuation` works it
+cash and what it held, at the day's prices. It values every account of the
+store, or, with `-account`, only those it names, comma-separated, each as
+A and its number in the store, the last digits of its number, or its
+nickname, and the total is theirs. `internal/valuation` works it
 out from one read of the store (`Store.ValuationInput`) each time it runs.
 Nothing of it is stored, so a new import, read of prices or decision
 changes it, and so does a change of its rules, whose version `-json`
@@ -1882,7 +1885,11 @@ only by what [`schwabtx prices`](#fetching-prices) and the snapshots keep.
 - **Carriers.** A day is covered when its rows are known whole: by the
   API's coverage, a `transactions -json` file's (`api_file`, the days
   strictly inside the span of its rows of the account), or a History export
-  established complete ([Coverage](#coverage)).
+  established complete ([Coverage](#coverage)). A `transactions -json` file
+  made with `-types` holds some types only, and nothing in it says so:
+  until `schwabtx edit F… -completeness filtered` withdraws its `api_file`
+  coverage, `values` takes its days as whole
+  ([API rows](#api-rows-until-the-sync-exists)).
 - **Paths.** A day's holdings come from a snapshot that stands for it
   (`at`); else along the counted rows from the snapshot after it (`back`)
   or before it (`forward`), across covered days only. A row of the API is
@@ -1987,8 +1994,10 @@ none yet, and why:
 | `share_event` | `schwabtx edit REF -category transfer_in` or `transfer_out`, when the row is a transfer of shares; else none yet |
 | `quantity_basis_unknown`, `adjustment_unknown`, `spin_off_parent`, `spin_off_window`, `assignment_unaligned`, `sweep_split`, `money_market_cash` | none yet: a decision or a probe that a later version of the rules adds, as the fix says |
 
-A command that a fix or a candidate prints acts on the store that `values`
-read: with `-store PATH`, it names that store too.
+A command that a fix, a candidate or the table prints acts on the store
+that `values` read: with `-store PATH`, of a store other than the one that
+a command opens without it, it names that store too, in the text and in
+`-json`.
 
 ### What it prints
 
@@ -1997,7 +2006,9 @@ last day, and the first and last day always; `-every day`, `week` (each
 Sunday) or `month` chooses. Each row has each account's value and mark,
 then the total's. Then come each account's runs of marks, and the
 total's; the days on which the total is missing though an account has a
-value; and how many gaps there are, with the command that lists them. The
+value, which `-account` of fewer accounts may value; and how many gaps
+there are, with the command that lists them, which names the accounts that
+`-account` gave by their refs, A and their numbers in the store. The
 value at either end, the flows in and out and the gain over the days,
 which the returns give, are the next part of milestone 4. `-from`
 defaults to the first day that a snapshot's holdings reach, and `-to` to
@@ -2005,18 +2016,24 @@ the last day that has ended: today in New York once its session has
 closed, or when it has none, else yesterday.
 
 `-on DAY` prints one day in full. Of each account: its value and mark, the
-snapshot its holdings come from, the path and what confirms it; its known
+snapshot its holdings come from and the path, and, on an exact or rebuilt
+day, what confirms it, which the series says of no other day; its known
 part, on a missing day; its cash; each holding, with its quantity, price,
-where the price comes from and of which session, value, and, on a
-snapshot's own day, Schwab's market value; Schwab's liquidation value, and,
-on an exact day, our value less it, which is the closes against Schwab's
-marks, an instrument at a time and the cash, plus what the rows posted
-after the snapshot and booked on the day moved, each named, which add up
-to the cent; the next snapshot's initial liquidation value, when it was
-fetched before the next session opened; and the reasons and notes. Then
-the total. Of ...135 on Friday 2026-11-06, whose snapshot was fetched at
-16:05, before the interest of 0.42 was posted that evening (from
-`TestValues`):
+written with its basis when that is not 1, where the price comes from and
+of which session, value, and, on a snapshot's own day, Schwab's market
+value; Schwab's liquidation value, and, on an exact day, our value less
+it, which is the closes against Schwab's marks, an instrument at a time
+and the cash, plus what the rows posted after the snapshot and booked on
+the day moved, each named, which add up to the cent; the next snapshot's
+initial liquidation value, when it was fetched before the next session
+opened; and the reasons and notes. Then the total. An instrument's part of
+the closes against Schwab's marks is what the snapshot held of it, times
+its basis, at the day's price, as the day's holding is valued, less
+Schwab's market value; it is taken at its mark, and adds 0, when nothing of
+the day prices it, and its price is written - when its positions net to 0,
+which are worth 0. Of ...135 on Friday 2026-11-06, whose snapshot was
+fetched at 16:05, before the interest of 0.42 was posted that evening
+(from `TestValues`):
 
 ```
 Schwab ...135: 6994.25, exact, at S1, fetched 2026-11-06 16:05 New York, which stands for the day; confirmed
@@ -2064,7 +2081,10 @@ their refs, never by an account number.
 
 `-json` prints the series: money as dollars with two places, as
 `flows -json` writes it, and null where there is none; quantities and
-prices per unit as decimal numbers; days as `YYYY-MM-DD`, and times in UTC,
+prices per unit as decimal numbers, a price with two places when it is a
+whole number of cents, else with up to six, or with every place it needs
+when six would write it as a whole number, as they would a mark of a cent
+over 100,000 shares; days as `YYYY-MM-DD`, and times in UTC,
 in RFC 3339. A list with nothing in it is `[]`, never null. With `-on`, it
 prints that day with its holdings.
 
@@ -2097,8 +2117,9 @@ prints that day with its holdings.
   - `schwab`: `snapshot`, `fetched_at`, `liquidation_value`, `difference`
     (our value less it; null unless the day is exact at it), `of_prices`
     and `of_window`, which add up to it, `prices` (each `instrument`,
-    `quantity`, `price`, `value` and `schwab_value`), `cash` (the cash's
-    part of `of_prices`), `window_refs` and `next_initial_value`;
+    `quantity`, `basis`, `price`, `value`, which is its quantity times its
+    basis at its price, and `schwab_value`), `cash` (the cash's part of
+    `of_prices`), `window_refs` and `next_initial_value`;
   - a reason or a note: `code`, `instruments`, `refs` and `text`;
 - `stretches`: `account_id`, `from` and `to` (the two snapshots),
   `crossable`, `agrees`, `cash` and `quantities` (Δ, by instrument), and

@@ -144,24 +144,24 @@ func TestSchwabFigure(t *testing.T) {
 		prices  map[string]*history.ValPrices
 		// value is Friday's, diff its difference from S1's liquidation
 		// value, and price and window its parts; aapl is AAPL's part of
-		// price, its quantity, its value, Schwab's and its price, and cash
-		// the cash's.
+		// price, its quantity, its basis, its value, Schwab's and its price,
+		// and cash the cash's.
 		value, diff, price, window, aapl, cash string
 	}{
 		{
 			"cash from cashBalance", new(int64(1_000_001)),
 			map[string]*history.ValPrices{"VTI": vti, "AAPL": aapl},
-			"12790.59", "-3.71", "-2.79", "-0.92", "AAPL 3 601.50 600.30 close P2", "0.01",
+			"12790.59", "-3.71", "-2.79", "-0.92", "AAPL 3 1/1 601.50 600.30 close P2", "0.01",
 		},
 		{
 			"cash from the liquidation value", nil,
 			map[string]*history.ValPrices{"VTI": vti, "AAPL": aapl},
-			"12790.58", "-3.72", "-2.80", "-0.92", "AAPL 3 601.50 600.30 close P2", "0.00",
+			"12790.58", "-3.72", "-2.80", "-0.92", "AAPL 3 1/1 601.50 600.30 close P2", "0.00",
 		},
 		{
 			"AAPL of no read", new(int64(1_000_001)),
 			map[string]*history.ValPrices{"VTI": vti},
-			"12790.59", "-3.71", "-3.99", "0.28", "AAPL 3 600.30 600.30 none", "0.01",
+			"12790.59", "-3.71", "-3.99", "0.28", "AAPL 3 1/1 600.30 600.30 none", "0.01",
 		},
 	} {
 		s1 := snapshotOf(t, "S1", 1, at("2026-05-01", 16, 5), 1_000_000,
@@ -194,9 +194,10 @@ func TestSchwabFigure(t *testing.T) {
 				if x.Price != nil {
 					price = x.Price.Source + " " + x.Price.From
 				}
-				parts = append(parts, fmt.Sprintf("%s %s %s %s %s", x.ID, formatMicros(x.Micros), formatCents(x.Cents), formatCents(x.SchwabCents), price))
+				parts = append(parts, fmt.Sprintf("%s %s %d/%d %s %s %s", x.ID, formatMicros(x.Micros), x.Basis.Num, x.Basis.Den, formatCents(x.Cents),
+					formatCents(x.SchwabCents), price))
 			}
-			want := []string{c.aapl, "VTI 10 2500.00 2504.00 close P1", opt + " -2 -310.00 -310.00 mark S1"}
+			want := []string{c.aapl, "VTI 10 1/1 2500.00 2504.00 close P1", opt + " -2 1/1 -310.00 -310.00 mark S1"}
 			if !slices.Equal(parts, want) || formatCents(f.CashCents) != c.cash || !slices.Equal(f.WindowRefs, []string{"T1", "T2"}) {
 				t.Errorf("%s: %s's closes against Schwab's marks are %v and %s of cash, and its window %v; want %v, %s, and T1 and T2",
 					c.what, d, parts, formatCents(f.CashCents), f.WindowRefs, want, c.cash)
