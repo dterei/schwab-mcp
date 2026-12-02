@@ -297,10 +297,13 @@ func writeSummary(b *strings.Builder, s *valuation.Series) {
 			}
 			printed[key] = label
 			fmt.Fprintf(b, "    %s: %s\n", x.Code, plainCell(x.Text))
-			// A text of more than three refs says how many, and names the
-			// first and the last only, while the fix acts on each of them,
-			// so that they are listed here.
-			if len(x.Refs) > 3 {
+			// The text of a refusal of more than three rows
+			// (flows_unclassified) says how many, and names the first and
+			// the last only, while the fix acts on each of them, so that
+			// they are listed here. Any other refusal's text names what
+			// each of its refs is, as the accounts that have no value on
+			// an end day of the total, each by its label.
+			if x.Code == "flows_unclassified" && len(x.Refs) > 3 {
 				fmt.Fprintf(b, "      refs: %s\n", strings.Join(x.Refs, ", "))
 			}
 			fmt.Fprintf(b, "      fix: %s\n", plainCell(x.Fix))

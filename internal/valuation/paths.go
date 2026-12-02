@@ -620,6 +620,18 @@ func (a *account) noAnchor() Reason {
 // stretch that does not agree: its anchors, and what the rows do not
 // explain.
 func disagreeing(s Stretch) Reason {
+	ids, delta := deltaText(s)
+	return Reason{
+		Code: "disagrees", IDs: ids, Refs: []string{s.From, s.To},
+		Text: fmt.Sprintf("%s to %s does not agree: the rows posted between them leave %s unexplained, which its candidates may explain",
+			s.From, s.To, delta),
+	}
+}
+
+// deltaText returns the instruments of what the rows do not explain of s,
+// Δ, by id, and Δ in words, its cash and then each instrument; "" when it
+// is 0.
+func deltaText(s Stretch) ([]string, string) {
 	ids := slices.Sorted(maps.Keys(s.Micros))
 	var parts []string
 	if s.CashCents != 0 {
@@ -628,11 +640,7 @@ func disagreeing(s Stretch) Reason {
 	for _, id := range ids {
 		parts = append(parts, formatMicros(s.Micros[id])+" "+id)
 	}
-	return Reason{
-		Code: "disagrees", IDs: ids, Refs: []string{s.From, s.To},
-		Text: fmt.Sprintf("%s to %s does not agree: the rows posted between them leave %s unexplained, which its candidates may explain",
-			s.From, s.To, strings.Join(parts, " and ")),
-	}
+	return ids, strings.Join(parts, " and ")
 }
 
 // oneSided returns the note one_sided of a day that only the path from x,

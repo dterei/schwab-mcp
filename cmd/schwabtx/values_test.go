@@ -2297,7 +2297,9 @@ Schwab ...398: S3, fetched 2026-06-03 16:05 New York
 // A refusal of the summary whose text counts more than three rows, and
 // names only the first and the last, lists every one of them under it, so
 // that the edit that its fix names of each can be given; one of three rows,
-// which its text names each of, lists none.
+// which its text names each of, lists none; and so does the total's refusal
+// of an end day that four accounts have no value on, whose refs are the
+// accounts, which its text names each of by its label.
 func TestValuesSummaryRefs(t *testing.T) {
 	t.Parallel()
 	var days []valuation.Day
@@ -2336,5 +2338,27 @@ total: from 1000.00 exact to 1000.00 exact, in 0.00, out 0.00, no gain
 `
 	if got := b.String(); got != want {
 		t.Errorf("the summary:\n%s\nwant\n%s", got, want)
+	}
+
+	missing := valuation.Reason{Code: "no_anchor", Text: "the store holds no snapshot of the account"}
+	s = &valuation.Series{Version: 1, From: "2026-06-01", To: "2026-06-03"}
+	var refs, labels []string
+	for id := int64(1); id <= 4; id++ {
+		label := fmt.Sprintf("Schwab ...%03d", 100+id)
+		refs, labels = append(refs, fmt.Sprintf("A%d", id)), append(labels, label)
+		s.Accounts = append(s.Accounts, valuation.AccountSeries{AccountID: id, Label: label, Type: "CASH", Days: []valuation.Day{
+			days[0], days[1], {Day: "2026-06-03", Mark: valuation.Missing, Reasons: []valuation.Reason{missing}, Covered: true},
+		}})
+	}
+	text := strings.Join(labels[:3], ", ") + " and " + labels[3] + " have no value on the day, which the set's total needs"
+	s.Total = []valuation.Day{days[0], days[1], {
+		Day: "2026-06-03", Mark: valuation.Missing, Reasons: []valuation.Reason{{Code: "account_missing", Refs: refs, Text: text}},
+	}}
+	b.Reset()
+	writeSummary(&b, s)
+	got := b.String()
+	if strings.Contains(got, "refs:") || !strings.Contains(got, "\n    period_end_missing: the set's total has no value on 2026-06-03, "+
+		"the period's last day: the nearest day of the series that has one is 2026-06-02, before it; none after it has one; "+text+"\n      fix: ") {
+		t.Errorf("the summary of four accounts missing on the last day:\n%s\nwant the total's refusal naming each of them, and no refs: line", got)
 	}
 }

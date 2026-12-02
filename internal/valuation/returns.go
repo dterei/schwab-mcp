@@ -48,11 +48,12 @@ type ReturnsInput struct {
 	// Refused say why a return over the period would be refused, none when
 	// it would not: each end that has no value (period_end_missing); the
 	// days whose flows are not known (flows_unknown); the stretches that do
-	// not agree, whose difference the values hold and the flows do not
-	// (values_unexplained); the rows that the values count and the flows
-	// may not (flows_unclassified); and each flow whose value is not known
-	// (flow_unvalued). They come in that order, an account's after
-	// another's in the series' order.
+	// not agree that the period crosses or enters, whose difference the
+	// values may hold and the flows do not (values_unexplained); the rows
+	// that the values count and the flows may not (flows_unclassified); and
+	// each flow whose value is not known (flow_unvalued). They come in that
+	// order, an account's after another's in the series' order, and a
+	// stretch's after the one before it.
 	Refused []Refusal
 	// Notes say what a return over it rests on, and do not refuse it: the
 	// flows of shares valued at the series' prices (flow_valued); the days
@@ -190,12 +191,16 @@ func (a *account) flowValue(f history.CashFlow, places, ends []place, pr *prices
 //     days of the series that have one, either side;
 //   - a day of (from, to] is not covered for an account of the set, as
 //     Day.Covered says, so that its flows are not known (flows_unknown);
-//   - a day of (from, to] is missing for an account of the set because a
-//     stretch that does not agree holds it (disagrees), whose difference
-//     the values at the period's ends hold and the flows, the rows', do
-//     not, so that a return across it would count the difference, such as
-//     a deposit that the store holds out, as gain or loss
-//     (values_unexplained), naming the stretch and the commands of its
+//   - for an account of the set, the period crosses a stretch that does
+//     not agree, crossable or not, its exact and rebuilt days coming from
+//     anchors either side of it, or enters one, crossable, a day of (from,
+//     to] being missing because it does not agree (disagrees): the values
+//     either side of the stretch differ by what its rows do not explain, or
+//     may, when a row of unknown amount or quantity or a day that no
+//     carrier covers keeps a rebuild from crossing it, and the flows, the
+//     rows', do not, so that a return across it would count the
+//     difference, such as a deposit that the store holds out, as gain or
+//     loss (values_unexplained), naming the stretch and the commands of its
 //     candidates;
 //   - a day of (from, to], or no day, holds, for an account of the set, a
 //     row that Store.Flows warns of that the values count and the flows may
@@ -463,31 +468,89 @@ func unknownFlows(as AccountSeries, from, to nytime.Date) (Refusal, bool) {
 	}, true
 }
 
-// unexplained returns the refusals values_unexplained of as over (from,
-// to]: one of each crossable stretch that does not agree whose days keep
-// days of the period missing (disagrees), as the days' reasons say, which
-// names its anchors and what its rows do not explain, and the commands of
-// its candidates, as the issue disagrees does. The values of the period's
-// ends hold what the rows do not explain, and its flows, which are the
-// rows', do not, so that a return across the stretch would count it as
-// gain or loss.
+// unexplained returns the refusals values_unexplained of as over the
+// period from from to to: one of each of its stretches that does not
+// agree, crossable or not, that the period crosses or enters, in order.
+// The period crosses one when its exact and rebuilt days come from anchors
+// either side of it, its first or an earlier one and its second or a later
+// one, as Day.Anchor names them; it enters one, crossable, when a day of it
+// after its first is missing because the stretch does not agree
+// (disagrees), as the days' reasons say. The values either side of the
+// stretch differ by what its rows do not explain, or, when a row of unknown
+// amount or quantity, or a day that no carrier covers, keeps a rebuild from
+// crossing it, may, and the flows of the period, which are the rows', do
+// not hold it, so that a return across the stretch would count it as gain
+// or loss, as it would a deposit that the store holds out.
 func (s *Series) unexplained(as AccountSeries, from, to nytime.Date) []Refusal {
-	var out []Refusal
+	var stretches []Stretch
+	for _, st := range s.Stretches {
+		if st.AccountID == as.AccountID {
+			stretches = append(stretches, st)
+		}
+	}
+	// chain is the index of each of as's admitted anchors in order, which
+	// its stretches join one to the next, stretch k from anchor k.
+	chain := map[string]int{}
+	for k, st := range stretches {
+		chain[st.From], chain[st.To] = k, k+1
+	}
+	refused := make([]bool, len(stretches))
+	first, last := len(stretches), 0
 	for _, d := range as.Days {
-		if d.Day <= from || d.Day > to {
+		if d.Day < from || d.Day > to {
 			continue
 		}
-		for _, x := range d.Reasons {
-			if x.Code != "disagrees" || slices.ContainsFunc(out, func(r Refusal) bool { return slices.Equal(r.Refs, x.Refs) }) {
-				continue
-			}
-			out = append(out, Refusal{
-				Code: "values_unexplained", IDs: x.IDs, Refs: x.Refs,
-				Text: fmt.Sprintf("%s: %s; the values of the period hold it and its flows do not, so that a return across the stretch "+
-					"would count it as gain or loss", as.Label, x.Text),
-				Fix: s.fix(&Issue{AccountID: as.AccountID, Code: x.Code, IDs: x.IDs, Refs: x.Refs}),
-			})
+		if k, ok := chain[d.Anchor]; ok && d.Mark != Missing && d.Cents != nil {
+			first, last = min(first, k), max(last, k)
 		}
+		for _, x := range d.Reasons {
+			if d.Day > from && x.Code == "disagrees" {
+				if k, ok := chain[x.Refs[0]]; ok && k < len(stretches) {
+					refused[k] = true
+				}
+			}
+		}
+	}
+	for k := first; k < last; k++ {
+		refused[k] = refused[k] || !stretches[k].Agrees
+	}
+	var out []Refusal
+	for k, st := range stretches {
+		if !refused[k] {
+			continue
+		}
+		ids, delta := deltaText(st)
+		var unknown []string
+		for _, c := range st.Candidates {
+			if c.Why == "unknown_row" {
+				unknown = append(unknown, c.Ref)
+			}
+		}
+		var text string
+		switch {
+		case st.Crossable:
+			text = disagreeing(st).Text + "; the values of the period hold it and its flows do not, so that a return across the stretch " +
+				"would count it as gain or loss"
+		case len(unknown) == 0:
+			text = fmt.Sprintf("%s to %s does not agree, and a day of it that no carrier covers keeps a rebuild from crossing it: "+
+				"the rows posted between them leave %s unexplained", st.From, st.To, delta)
+		case delta == "":
+			text = fmt.Sprintf("%s to %s does not agree, and a row of unknown amount or quantity keeps a rebuild from crossing it: "+
+				"the rows posted between them leave nothing unexplained but what the store could not read of %s", st.From, st.To, refsText(unknown, "rows"))
+		default:
+			text = fmt.Sprintf("%s to %s does not agree, and a row of unknown amount or quantity keeps a rebuild from crossing it: "+
+				"the rows posted between them leave %s unexplained, what the store could not read of %s taken as none",
+				st.From, st.To, delta, refsText(unknown, "rows"))
+		}
+		if !st.Crossable {
+			text += "; the values of the period come from either side of it, and its flows, which are the rows', may not hold " +
+				"what they differ by, so that a return across the stretch may count it as gain or loss"
+		}
+		refs := []string{st.From, st.To}
+		out = append(out, Refusal{
+			Code: "values_unexplained", IDs: ids, Refs: refs, Text: as.Label + ": " + text,
+			Fix: s.fix(&Issue{AccountID: as.AccountID, Code: "disagrees", IDs: ids, Refs: refs}),
+		})
 	}
 	return out
 }

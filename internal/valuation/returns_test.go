@@ -456,13 +456,122 @@ func TestReturnsUnexplainedStretch(t *testing.T) {
 	}
 }
 
+// TestReturnsUnexplainedUncrossable holds RM example 2 through Returns where
+// no rebuild crosses the stretch from S1 to S2, which keeps no day missing
+// because it does not agree: a period whose values come from snapshots
+// either side of it is refused still (values_unexplained), of the account
+// and of the total, though the math would bridge its days with a gain of
+// 249.60 that is the deposit that the store holds out, C1.1; and a period
+// whose values come from one side refuses nothing. With T2's amount
+// unknown, the day before T2 is rebuilt forward from S1 and the days after
+// it back from S2, and the refusal names what the stretch's rows leave
+// unexplained with T2's amount taken as none, and the commands of both
+// candidates. With no carrier covering 2026-05-01, S1 stands for its own
+// days and the days from 2026-05-06 are rebuilt back from S2, and the
+// refusal names the 250.00; once C1.1 counts, and the flows hold it, the
+// stretch agrees, though no rebuild crosses it still, and the gain is the
+// buy's cost, -0.40.
+func TestReturnsUnexplainedUncrossable(t *testing.T) {
+	t.Parallel()
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	snapshots := []history.ValSnapshot{
+		snapshotOf(t, "S0", 1, at("2026-04-24", 20, 30), 754821, held{"VTI", 110_000_000, 250}),
+		snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 754821, held{"VTI", 110_000_000, 250}),
+		snapshotOf(t, "S2", 1, at("2026-05-08", 20, 30), 779781, held{"VTI", 114_000_000, 250}),
+	}
+	buy := apiRow("T2", "2026-05-05", at("2026-05-05", 11, 0), -100040, vtiMove(4_000_000))
+	rows := []history.ValRow{apiRow("T1", "2026-05-04", at("2026-05-04", 10, 0), 100000), buy}
+	deposit := fileRow("C1.1", "2026-05-06", "2026-05-06", 25000)
+	deposit.Kind, deposit.CountedWhy, deposit.Flags = "MoneyLink Deposit", "held_out", []string{"held_out"}
+	now, vti := at("2026-05-11", 12, 0), flat(map[string]float64{"VTI": 250})
+	flows := []history.CashFlow{cashFlow(1, "T1", "2026-05-04", "deposit", 100000)}
+	refusal := func(text, fix string) Refusal {
+		return Refusal{
+			Code: "values_unexplained", Refs: []string{"S1", "S2"},
+			Text: "Schwab ...001: S1 to S2 does not agree, and " + text + "; the values of the period come from either side of it, " +
+				"and its flows, which are the rows', may not hold what they differ by, so that a return across the stretch may count it as gain or loss",
+			Fix: fix,
+		}
+	}
+	// check holds that each period of across is refused as want, of the
+	// account and of the total, and that each of beside gains 0.00.
+	check := func(what string, s *Series, want Refusal, across, beside [][2]nytime.Date) {
+		t.Helper()
+		for _, p := range across {
+			for _, account := range []int64{1, 0} {
+				if r := s.Returns(account, p[0], p[1]); !reflect.DeepEqual(r.Refused, []Refusal{want}) || r.GainCents != nil {
+					t.Errorf("%s: A%d from %s to %s: refused %+v, gain %s; want %+v and no gain", what, account, p[0], p[1], r.Refused,
+						worth(r.GainCents), want)
+				}
+			}
+		}
+		for _, p := range beside {
+			if r := s.Returns(1, p[0], p[1]); len(r.Refused) > 0 || worth(r.GainCents) != "0.00" {
+				t.Errorf("%s: from %s to %s, beside the stretch: refused %+v, gain %s; want nothing refused and 0.00", what, p[0], p[1],
+					r.Refused, worth(r.GainCents))
+			}
+		}
+	}
+
+	buy.AmountCents = nil
+	in := covering(inputOf([]history.ValRow{rows[0], buy}, []history.ValRow{deposit}, snapshots...), "api", dayRun{"2026-04-20", "2026-05-20"})
+	in.Flows = &history.FlowReport{Flows: flows}
+	s := valued(t, in, "2026-04-24", "2026-05-10", now, vti)
+	sameDays(t, "T2's amount unknown", s, map[string]string{
+		"2026-04-24..2026-04-26": "exact at S0",
+		"2026-04-27..2026-04-30": "rebuilt forward S0",
+		"2026-05-01..2026-05-03": "exact at S1",
+		"2026-05-04":             "rebuilt forward S1 one_sided",
+		"2026-05-05":             "missing unknown_row waiting_row",
+		"2026-05-06..2026-05-07": "rebuilt back S2 one_sided",
+		"2026-05-08..2026-05-10": "exact at S2",
+	})
+	check("T2's amount unknown", s, refusal("a row of unknown amount or quantity keeps a rebuild from crossing it: the rows posted between them "+
+		"leave -750.40 of cash unexplained, what the store could not read of T2 taken as none",
+		"schwabtx edit T2 -count no, if it moved nothing; else none yet: open question U10; or schwabtx edit C1.1 -link none, if no API row is it"),
+		[][2]nytime.Date{{"2026-04-24", "2026-05-08"}, {"2026-05-01", "2026-05-08"}, {"2026-05-04", "2026-05-06"}},
+		[][2]nytime.Date{{"2026-04-24", "2026-05-04"}, {"2026-05-06", "2026-05-10"}})
+
+	covers := []dayRun{{"2026-04-20", "2026-04-30"}, {"2026-05-02", "2026-05-20"}}
+	in = covering(inputOf(rows, []history.ValRow{deposit}, snapshots...), "api", covers...)
+	in.Flows = &history.FlowReport{Flows: flows}
+	s = valued(t, in, "2026-04-24", "2026-05-10", now, vti)
+	sameDays(t, "2026-05-01 not covered", s, map[string]string{
+		"2026-04-24..2026-04-26": "exact at S0",
+		"2026-04-27..2026-04-30": "rebuilt forward S0 one_sided",
+		"2026-05-01..2026-05-03": "exact at S1 unconfirmed",
+		"2026-05-04..2026-05-05": "missing not_whole waiting_row",
+		"2026-05-06..2026-05-07": "rebuilt back S2 one_sided",
+		"2026-05-08..2026-05-10": "exact at S2",
+	})
+	check("2026-05-01 not covered", s, refusal("a day of it that no carrier covers keeps a rebuild from crossing it: the rows posted between them "+
+		"leave 250.00 of cash unexplained", "schwabtx edit C1.1 -link none, if no API row is it"),
+		[][2]nytime.Date{{"2026-05-01", "2026-05-08"}, {"2026-05-02", "2026-05-06"}},
+		[][2]nytime.Date{{"2026-05-01", "2026-05-03"}, {"2026-05-06", "2026-05-10"}})
+
+	deposit.CountedWhy, deposit.Flags = "file", nil
+	in = covering(inputOf(append(slices.Clone(rows), deposit), nil, snapshots...), "api", covers...)
+	in.Flows = &history.FlowReport{Flows: append(slices.Clone(flows), cashFlow(1, "C1.1", "2026-05-06", "deposit", 25000))}
+	s = valued(t, in, "2026-04-24", "2026-05-10", now, vti)
+	for _, account := range []int64{1, 0} {
+		r := s.Returns(account, "2026-05-01", "2026-05-08")
+		if len(r.Refused) > 0 || worth(r.GainCents) != "-0.40" || r.InCents != 125000 {
+			t.Errorf("A%d with C1.1 counted: refused %+v, gain %s, in %s; want nothing refused, -0.40, in 1250.00",
+				account, r.Refused, worth(r.GainCents), formatCents(r.InCents))
+		}
+	}
+}
+
 // TestReturnsFlowUnvalued holds that a period is refused when the value of
 // one of its flows is not known (flow_unvalued), each flow named with why
 // and what settles it: shares moved out of an instrument whose read of
 // daily prices holds no candle of the row's day, so that the series knows
 // no value of them that day, though the day has a value, since the
 // account holds none of it at its end; and a deposit whose amount the
-// store could not read.
+// store could not read, which also keeps a rebuild from crossing the
+// stretch between the period's two snapshots, so that the period, whose
+// ends come from either side of it, is refused as its values may hold the
+// deposit (values_unexplained).
 func TestReturnsFlowUnvalued(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -494,6 +603,14 @@ func TestReturnsFlowUnvalued(t *testing.T) {
 	aapl := s.Accounts[0].valued["T1"].why
 	want := []Refusal{
 		{
+			Code: "values_unexplained", Refs: []string{"S1", "S2"},
+			Text: "Schwab ...001: S1 to S2 does not agree, and a row of unknown amount or quantity keeps a rebuild from crossing it: " +
+				"the rows posted between them leave nothing unexplained but what the store could not read of T2; the values of the period " +
+				"come from either side of it, and its flows, which are the rows', may not hold what they differ by, so that a " +
+				"return across the stretch may count it as gain or loss",
+			Fix: "schwabtx edit T2 -count no, if it moved nothing; else none yet: open question U10",
+		},
+		{
 			Code: "flow_unvalued", IDs: []string{"AAPL"}, Refs: []string{"T1"},
 			Text: "Schwab ...001: T1, a flow of 2026-05-04, has no value: " + aapl[0].Text,
 			Fix:  s.fix(&Issue{AccountID: 1, Code: aapl[0].Code, IDs: []string{"AAPL"}, Runs: [][2]nytime.Date{{"2026-05-04", "2026-05-04"}}}),
@@ -507,8 +624,8 @@ func TestReturnsFlowUnvalued(t *testing.T) {
 	if len(aapl) != 1 || !slices.Equal(aapl[0].IDs, []string{"AAPL"}) || !reflect.DeepEqual(r.Refused, want) {
 		t.Errorf("refused %+v, want %+v", r.Refused, want)
 	}
-	if aapl[0].Code != "no_candle" || !strings.HasPrefix(want[0].Fix, "schwabtx prices -symbols AAPL -from 2026-05-04") {
-		t.Errorf("T1's value is wanting for %+v, fixed by %q; want no_candle, fixed by a read of AAPL's prices from 2026-05-04", aapl[0], want[0].Fix)
+	if aapl[0].Code != "no_candle" || !strings.HasPrefix(want[1].Fix, "schwabtx prices -symbols AAPL -from 2026-05-04") {
+		t.Errorf("T1's value is wanting for %+v, fixed by %q; want no_candle, fixed by a read of AAPL's prices from 2026-05-04", aapl[0], want[1].Fix)
 	}
 }
 

@@ -599,20 +599,21 @@ and of the total, its value on the first and the last day, what flowed in
 and out between them, and the gain, the last day's value less the first's,
 less what flowed in net of what flowed out, or, when a return over the
 days would not be sound, no gain and why, with the command that fixes it:
-an end without a value, days whose flows are not known, days that a
-stretch between two snapshots that does not agree keeps missing, whose
-difference, as of a deposit held out, the values hold and the flows do
-not, a flow of no known value, or a row booked `other` that may be a flow,
-with every row's ref when there are more than three; then how many gaps
-there are, with the command that lists them, which names the accounts by
-their refs. Shares moved in or out count at the day's price that values
-the holdings, not at the row's. The total has a value only on a day that
-every account has one: `-account` values fewer. `-on` prints one day in
-full: where each account's holdings come from, each holding with its
-quantity, price and value beside Schwab's market value, and, on a
-snapshot's own day, Schwab's liquidation value and what our value less it
-is made of, the closes against Schwab's marks and the rows posted after
-the snapshot, which add up to the cent.
+an end without a value, days whose flows are not known, values either
+side of a stretch between two snapshots that does not agree, whether or
+not a rebuild can cross it, or days that it keeps missing, whose
+difference, as of a deposit held out, the values may hold and the flows
+do not, a flow of no known value, or a row booked `other` that may be a
+flow, with every row's ref when there are more than three; then how many
+gaps there are, with the command that lists them, which names the
+accounts by their refs. Shares moved in or out count at the day's price
+that values the holdings, not at the row's. The total has a value only on
+a day that every account has one: `-account` values fewer. `-on` prints
+one day in full: where each account's holdings come from, each holding
+with its quantity, price and value beside Schwab's market value, and, on
+a snapshot's own day, Schwab's liquidation value and what our value less
+it is made of, the closes against Schwab's marks and the rows posted
+after the snapshot, which add up to the cent.
 `-gaps` prints what keeps days missing, each cause with its days and the
 command that fills it, each stretch between two snapshots that the rows do
 not explain with the rows that may, and the snapshots refused, with why.
