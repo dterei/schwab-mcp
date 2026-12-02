@@ -149,8 +149,11 @@ func TestReturnsSplitRow(t *testing.T) {
 // transactions -json files cover noted; ...002 holds a fund without
 // closes, priced by its marks on its snapshots' days only, so that a
 // period that starts or ends on another day is refused, naming the nearest
-// days that have a value either side, once of a period of one day; and the
-// total is refused as long as ...002 has none.
+// days that have a value either side, once of a period of one day, and
+// fixed by a run of values over the day alone, or by a period whose end
+// has a value that keeps its first day on or before its last; and the
+// total is refused as long as ...002 has none, fixed by fewer accounts too,
+// but on a day that the series does not hold, which names no account.
 func TestReturnsDUWeek(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -219,36 +222,62 @@ func TestReturnsDUWeek(t *testing.T) {
 	for _, c := range []struct {
 		account  int64
 		from, to nytime.Date
-		want     Refusal
+		want     []Refusal
 	}{
-		{2, "2026-10-28", "2026-11-10", Refusal{
+		{2, "2026-10-28", "2026-11-10", []Refusal{{
 			Code: "period_end_missing",
 			Text: "Schwab ...002 has no value on 2026-10-28, the period's first day: the nearest day of the series that has one is 2026-11-06, " +
 				"after it; none before it has one",
-			Fix: "what schwabtx values -gaps names for 2026-10-28, which fills the day; or a period whose first day has a value, such as -from 2026-11-06",
-		}},
-		{2, "2026-11-06", "2026-11-09", Refusal{
+			Fix: "what schwabtx values -from 2026-10-28 -to 2026-10-28 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06",
+		}}},
+		{2, "2026-11-06", "2026-11-09", []Refusal{{
 			Code: "period_end_missing",
 			Text: "Schwab ...002 has no value on 2026-11-09, the period's last day: the nearest days of the series that have one are 2026-11-08, " +
 				"before it, and 2026-11-10, after it",
-			Fix: "what schwabtx values -gaps names for 2026-11-09, which fills the day; or a period whose last day has a value, such as -to 2026-11-08",
-		}},
-		{2, "2026-11-09", "2026-11-09", Refusal{
+			Fix: "what schwabtx values -from 2026-11-09 -to 2026-11-09 -gaps names, which fills the day; or a period whose last day has a value, such as -to 2026-11-08",
+		}}},
+		{2, "2026-11-09", "2026-11-09", []Refusal{{
 			Code: "period_end_missing",
 			Text: "Schwab ...002 has no value on 2026-11-09, the period's first and last day: the nearest days of the series that have one are " +
 				"2026-11-08, before it, and 2026-11-10, after it",
-			Fix: "what schwabtx values -gaps names for 2026-11-09, which fills the day",
-		}},
-		{0, "2026-10-28", "2026-11-10", Refusal{
+			Fix: "what schwabtx values -from 2026-11-09 -to 2026-11-09 -gaps names, which fills the day",
+		}}},
+		{0, "2026-10-28", "2026-11-10", []Refusal{{
 			Code: "period_end_missing", Refs: []string{"A2"},
 			Text: "the set's total has no value on 2026-10-28, the period's first day: the nearest day of the series that has one is 2026-11-06, " +
 				"after it; none before it has one; Schwab ...002 has no value on the day, which the set's total needs",
-			Fix: "what schwabtx values -gaps names for 2026-10-28, which fills the day; or a period whose first day has a value, such as -from 2026-11-06; " +
+			Fix: "what schwabtx values -from 2026-10-28 -to 2026-10-28 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06; " +
 				"or fewer accounts, those that have a value on the day: -account",
+		}}},
+		// No day of the period has a value, so that its first day moves
+		// earlier and its last later, and never past the other end.
+		{2, "2026-11-02", "2026-11-04", []Refusal{
+			{
+				Code: "period_end_missing",
+				Text: "Schwab ...002 has no value on 2026-11-02, the period's first day: the nearest day of the series that has one is 2026-11-06, " +
+					"after it; none before it has one",
+				Fix: "what schwabtx values -from 2026-11-02 -to 2026-11-02 -gaps names, which fills the day",
+			},
+			{
+				Code: "period_end_missing",
+				Text: "Schwab ...002 has no value on 2026-11-04, the period's last day: the nearest day of the series that has one is 2026-11-06, " +
+					"after it; none before it has one",
+				Fix: "what schwabtx values -from 2026-11-04 -to 2026-11-04 -gaps names, which fills the day; " +
+					"or a period whose last day has a value, such as -to 2026-11-06",
+			},
 		}},
+		// A day that the series does not hold names no account that has no
+		// value on it, and so no fewer accounts.
+		{0, "2026-10-20", "2026-11-10", []Refusal{{
+			Code: "period_end_missing",
+			Text: "the set's total has no value on 2026-10-20, the period's first day, which the series does not hold: the nearest day of the " +
+				"series that has one is 2026-11-06, after it; none before it has one",
+			Fix: "what schwabtx values -from 2026-10-20 -to 2026-10-20 -gaps names, which fills the day; or a period whose first day has a value, " +
+				"such as -from 2026-11-06",
+		}}},
 	} {
 		r := s.Returns(c.account, c.from, c.to)
-		if !reflect.DeepEqual(r.Refused, []Refusal{c.want}) || r.GainCents != nil {
+		if !reflect.DeepEqual(r.Refused, c.want) || r.GainCents != nil {
 			t.Errorf("A%d from %s to %s: refused %+v, gain %s; want %+v and no gain", c.account, c.from, c.to, r.Refused, worth(r.GainCents), c.want)
 		}
 	}
@@ -258,6 +287,38 @@ func TestReturnsDUWeek(t *testing.T) {
 	if len(r.Refused) > 0 || len(r.Values) != 4 || worth(r.GainCents) != "260.00" {
 		t.Errorf("the total from 2026-11-06 to 2026-11-10: refused %+v, %d values, gain %s; want nothing refused, 4 values, 260.00",
 			r.Refused, len(r.Values), worth(r.GainCents))
+	}
+}
+
+// TestReturnsNoAccount holds that the total of a set of no account, as of
+// an empty store, is refused at either end of a period, each fixed by the
+// import that adds an account, and not by a run of values or fewer
+// accounts, which can give it no value.
+func TestReturnsNoAccount(t *testing.T) {
+	t.Parallel()
+	s, err := Compute(&history.ValuationInput{}, Options{From: "2026-05-01", To: "2026-05-04", Now: nyAt(t, "2026-05-05", 12, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := func(day nytime.Date, which string) Refusal {
+		return Refusal{
+			Code: "period_end_missing",
+			Text: fmt.Sprintf("the set's total has no value on %s, the period's %s day: no day of the series has one; "+
+				"the set holds no account, so it has no total", day, which),
+			Fix: "schwabtx import FILE, which adds the accounts of a snapshot or an export",
+		}
+	}
+	for _, c := range []struct {
+		from, to nytime.Date
+		want     []Refusal
+	}{
+		{"2026-05-01", "2026-05-04", []Refusal{end("2026-05-01", "first"), end("2026-05-04", "last")}},
+		{"2026-05-04", "2026-05-04", []Refusal{end("2026-05-04", "first and last")}},
+	} {
+		if r := s.Returns(0, c.from, c.to); !reflect.DeepEqual(r.Refused, c.want) || r.GainCents != nil || len(r.Values) > 0 {
+			t.Errorf("from %s to %s: refused %+v, gain %s, values %v; want %+v, no gain and no value", c.from, c.to, r.Refused,
+				worth(r.GainCents), r.Values, c.want)
+		}
 	}
 }
 
@@ -295,6 +356,103 @@ func TestReturnsFlowsUnknown(t *testing.T) {
 	}
 	if r := s.Returns(1, "2026-05-02", "2026-05-04"); len(r.Refused) > 0 || worth(r.GainCents) != "0.00" {
 		t.Errorf("from 2026-05-02: refused %+v, gain %s; want nothing refused and 0.00", r.Refused, worth(r.GainCents))
+	}
+}
+
+// TestReturnsUnexplainedStretch holds RM example 2 through Returns: while
+// the store holds out C1.1, a MoneyLink deposit of 250.00, the stretch from
+// S1 to S2 does not agree and its days are missing, so that a period
+// across them, whose ends hold the 250.00 and whose flows do not, is
+// refused, of the account and of the total (values_unexplained), naming
+// the stretch, what its rows do not explain and the command of the
+// candidate that explains it, though the math would bridge the days, with
+// a gain of 249.60 that is the deposit; that a period that ends before the
+// stretch, or starts after it, refuses nothing; that a period of two of its
+// days, none of which has a value, suggests ends that widen it, never one
+// past its other end, and, of the total of a set of one account, no fewer
+// accounts (period_end_missing); and that once C1.1 counts, and the flows
+// hold it, the gain is the buy's cost, -0.40.
+func TestReturnsUnexplainedStretch(t *testing.T) {
+	t.Parallel()
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	snapshots := []history.ValSnapshot{
+		snapshotOf(t, "S0", 1, at("2026-04-24", 20, 30), 754821, held{"VTI", 110_000_000, 250}),
+		snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 754821, held{"VTI", 110_000_000, 250}),
+		snapshotOf(t, "S2", 1, at("2026-05-08", 20, 30), 779781, held{"VTI", 114_000_000, 250}),
+	}
+	rows := []history.ValRow{
+		apiRow("T1", "2026-05-04", at("2026-05-04", 10, 0), 100000),
+		apiRow("T2", "2026-05-05", at("2026-05-05", 11, 0), -100040, vtiMove(4_000_000)),
+	}
+	deposit := fileRow("C1.1", "2026-05-06", "2026-05-06", 25000)
+	deposit.Kind, deposit.CountedWhy, deposit.Flags = "MoneyLink Deposit", "held_out", []string{"held_out"}
+	now, vti := at("2026-05-11", 12, 0), flat(map[string]float64{"VTI": 250})
+
+	in := covering(inputOf(rows, []history.ValRow{deposit}, snapshots...), "api", dayRun{"2026-04-20", "2026-05-20"})
+	in.Flows = &history.FlowReport{Flows: []history.CashFlow{cashFlow(1, "T1", "2026-05-04", "deposit", 100000)}}
+	s := valued(t, in, "2026-04-24", "2026-05-10", now, vti)
+	unexplained := Refusal{
+		Code: "values_unexplained", Refs: []string{"S1", "S2"},
+		Text: "Schwab ...001: S1 to S2 does not agree: the rows posted between them leave 250.00 of cash unexplained, which its candidates " +
+			"may explain; the values of the period hold it and its flows do not, so that a return across the stretch would count it as gain or loss",
+		Fix: "schwabtx edit C1.1 -link none, if no API row is it",
+	}
+	for _, account := range []int64{1, 0} {
+		r := s.Returns(account, "2026-04-24", "2026-05-08")
+		if !reflect.DeepEqual(r.Refused, []Refusal{unexplained}) || r.GainCents != nil || worth(r.Start.Cents) != "35048.21" ||
+			worth(r.End.Cents) != "36297.81" || r.InCents != 100000 {
+			t.Errorf("A%d across the stretch: refused %+v, gain %s, from %s to %s, in %s; want %+v, no gain, from 35048.21 to 36297.81, "+
+				"in 1000.00", account, r.Refused, worth(r.GainCents), worth(r.Start.Cents), worth(r.End.Cents), formatCents(r.InCents), unexplained)
+		}
+	}
+	for _, c := range []struct {
+		from, to nytime.Date
+		gain     string
+	}{{"2026-04-24", "2026-04-30", "0.00"}, {"2026-05-08", "2026-05-10", "0.00"}} {
+		if r := s.Returns(1, c.from, c.to); len(r.Refused) > 0 || worth(r.GainCents) != c.gain {
+			t.Errorf("from %s to %s, beside the stretch: refused %+v, gain %s; want nothing refused and %s", c.from, c.to, r.Refused,
+				worth(r.GainCents), c.gain)
+		}
+	}
+	// Two days of the stretch: each end moves out of the period, which no
+	// day of has a value, never past its other end; and the total of a set
+	// of one account suggests no fewer accounts.
+	for _, c := range []struct {
+		account int64
+		label   string
+		refs    []string
+		missing string
+	}{
+		{1, "Schwab ...001", nil, ""},
+		{0, "the set's total", []string{"A1"}, "; Schwab ...001 has no value on the day, which the set's total needs"},
+	} {
+		end := func(day nytime.Date, which, suggestion string) Refusal {
+			return Refusal{
+				Code: "period_end_missing", Refs: c.refs,
+				Text: fmt.Sprintf("%s has no value on %s, the period's %s day: the nearest days of the series that have one are 2026-04-30, "+
+					"before it, and 2026-05-08, after it%s", c.label, day, which, c.missing),
+				Fix: fmt.Sprintf("what schwabtx values -from %s -to %s -gaps names, which fills the day; or a period whose %s day has a value, "+
+					"such as %s", day, day, which, suggestion),
+			}
+		}
+		want := []Refusal{end("2026-05-02", "first", "-from 2026-04-30"), end("2026-05-03", "last", "-to 2026-05-08"), unexplained}
+		if r := s.Returns(c.account, "2026-05-02", "2026-05-03"); !reflect.DeepEqual(r.Refused, want) {
+			t.Errorf("A%d from 2026-05-02 to 2026-05-03: refused %+v, want %+v", c.account, r.Refused, want)
+		}
+	}
+
+	deposit.CountedWhy, deposit.Flags = "file", nil
+	in = covering(inputOf(append(slices.Clone(rows), deposit), nil, snapshots...), "api", dayRun{"2026-04-20", "2026-05-20"})
+	in.Flows = &history.FlowReport{Flows: []history.CashFlow{
+		cashFlow(1, "T1", "2026-05-04", "deposit", 100000), cashFlow(1, "C1.1", "2026-05-06", "deposit", 25000),
+	}}
+	s = valued(t, in, "2026-04-24", "2026-05-10", now, vti)
+	for _, account := range []int64{1, 0} {
+		r := s.Returns(account, "2026-04-24", "2026-05-08")
+		if len(r.Refused) > 0 || worth(r.GainCents) != "-0.40" || r.InCents != 125000 || len(r.Values) != 15 {
+			t.Errorf("A%d with C1.1 counted: refused %+v, gain %s, in %s, %d values; want nothing refused, -0.40, in 1250.00, 15 values",
+				account, r.Refused, worth(r.GainCents), formatCents(r.InCents), len(r.Values))
+		}
 	}
 }
 
@@ -362,9 +520,10 @@ func TestReturnsFlowUnvalued(t *testing.T) {
 // and a row booked other of an amount that the store could not read, but
 // not a flow of such an amount, which has no value (flow_unvalued)
 // instead; that a warning of the first day, whose flows its value holds,
-// refuses nothing; and that two journals booked without their other side
-// are passed on as one note, in words that agree with how many rows it
-// names, as the refusals' are.
+// refuses nothing and is noted nothing, while one of no day, which may be
+// of any day of the period, refuses, or is noted; and that two journals
+// booked without their other side are passed on as one note, in words that
+// agree with how many rows it names, as the refusals' are.
 func TestReturnsUnclassifiedRows(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -377,9 +536,11 @@ func TestReturnsUnclassifiedRows(t *testing.T) {
 		Flows: []history.CashFlow{deposit, cashFlow(1, "T6", "2026-05-04", "journal", 10000), cashFlow(1, "T7", "2026-05-05", "journal", -10000)},
 		Warnings: []history.FlowWarning{
 			warn("T1", "2026-05-04", "unclassified_cash"), warn("T2", "2026-05-05", "unclassified_cash"), warn("T3", "2026-05-01", "unclassified_cash"),
+			warn("T8", "", "unclassified_cash"),
 			warn("C1", "2026-05-05", "late_api_row"),
 			warn("T4", "2026-05-05", "unknown_amount"), warn("T5", "2026-05-04", "unknown_amount"),
 			warn("T6", "2026-05-04", "unpaired_journal"), warn("T7", "2026-05-05", "unpaired_journal"),
+			warn("T9", "", "unexpected_sign"), warn("T10", "2026-05-01", "unexpected_sign"),
 		},
 	},
 		snapshotOf(t, "S1", 1, at("2026-05-01", 16, 5), 100_000),
@@ -392,8 +553,8 @@ func TestReturnsUnclassifiedRows(t *testing.T) {
 	unknownRow := "schwabtx edit %s -count no, if it moved nothing; else none yet: open question U10"
 	want := []Refusal{
 		{
-			Code: "flows_unclassified", Refs: []string{"T1", "T2"},
-			Text: "Schwab ...001: T1 and T2 moved cash that nothing classifies, booked other, which the values count and the flows do not, " +
+			Code: "flows_unclassified", Refs: []string{"T1", "T2", "T8"},
+			Text: "Schwab ...001: T1, T2 and T8 moved cash that nothing classifies, booked other, which the values count and the flows do not, " +
 				"so that a deposit or a withdrawal would be gain or loss (unclassified_cash)",
 			Fix: "schwabtx edit REF -category deposit or -category withdrawal, if it came in or went out; " +
 				"else -category of what it is, such as interest or fee, of each of them",
@@ -415,10 +576,10 @@ func TestReturnsUnclassifiedRows(t *testing.T) {
 			Fix:  fmt.Sprintf(unknownRow, "T5"),
 		},
 	}
-	notes := []Reason{{
-		Code: "unpaired_journal", Refs: []string{"T6", "T7"},
-		Text: "T6 and T7 are journals that you booked without their other side, counted by their sign",
-	}}
+	notes := []Reason{
+		{Code: "unexpected_sign", Refs: []string{"T9"}, Text: "T9 is a flow of a sign that its category does not have, as a deposit out, counted by its sign"},
+		{Code: "unpaired_journal", Refs: []string{"T6", "T7"}, Text: "T6 and T7 are journals that you booked without their other side, counted by their sign"},
+	}
 	if !reflect.DeepEqual(r.Refused, want) || !reflect.DeepEqual(r.Notes, notes) || r.GainCents != nil || r.Unknown != 1 ||
 		formatCents(r.InCents) != "100.00" || formatCents(r.OutCents) != "100.00" {
 		t.Errorf("refused %+v, notes %+v, gain %s, %d unknown, in %s, out %s; want %+v, %+v, no gain, 1 unknown, in and out 100.00",
@@ -563,5 +724,38 @@ func TestReturnsUnclassifiedShares(t *testing.T) {
 					r.Refused, c.twr, c.gain, c.start, c.end)
 			}
 		}
+	}
+}
+
+// TestReturnsSharesWithCash holds that a flow of shares with cash, 10 VTI
+// transferred in with 100.00, is valued at the series' price of its day,
+// 204.00 a share, plus that cash, 2140.00 in all, so that the cash counts
+// as what flowed in and not as gain: from 30000.00 to 32650.00, a gain of
+// 510.00.
+func TestReturnsSharesWithCash(t *testing.T) {
+	t.Parallel()
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	row := apiRow("T1", "2026-06-08", at("2026-06-08", 10, 0), 10000, vtiMove(10_000_000))
+	row.Kind, row.Category = "RECEIVE_AND_DELIVER", "transfer_in"
+	in := stocksInput("2026-06-01", "2026-06-12", []history.ValRow{row}, map[string]*history.ValPrices{
+		"VTI": readOf(t, "P1", "2026-06-04", "2026-06-10", at("2026-06-11", 7, 0), map[nytime.Date]float64{
+			"2026-06-04": 200, "2026-06-05": 202, "2026-06-08": 204, "2026-06-09": 203, "2026-06-10": 205,
+		}),
+	}, &history.FlowReport{Flows: []history.CashFlow{{
+		AccountID: 1, Account: "Schwab ...001", Ref: "T1", Day: "2026-06-08", Category: "transfer_in", Kind: "RECEIVE_AND_DELIVER",
+		Cents: new(int64(160_000)), CashCents: new(int64(10_000)),
+		Shares: []history.FlowShares{{Symbol: "VTI", Instrument: "VTI", QuantityMicros: new(int64(10_000_000)), Price: new(150.0)}},
+	}}},
+		snapshotOf(t, "S1", 1, at("2026-06-04", 16, 5), 1_000_000, held{"VTI", 100_000_000, 200}),
+		snapshotOf(t, "S2", 1, at("2026-06-10", 16, 5), 1_010_000, held{"VTI", 110_000_000, 205}))
+	s, err := Compute(in, Options{From: "2026-06-04", To: "2026-06-10", Now: at("2026-06-11", 12, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := s.Returns(1, "2026-06-04", "2026-06-10")
+	if len(r.Refused) > 0 || !slices.Equal(r.Flows, []returns.Flow{{Day: "2026-06-08", Amount: 2140}}) || r.InCents != 214_000 ||
+		worth(r.GainCents) != "510.00" || worth(r.Start.Cents) != "30000.00" || worth(r.End.Cents) != "32650.00" {
+		t.Errorf("refused %+v, flows %v, in %s, gain %s, from %s to %s; want nothing refused, a flow of 2140.00 in, a gain of 510.00, "+
+			"from 30000.00 to 32650.00", r.Refused, r.Flows, formatCents(r.InCents), worth(r.GainCents), worth(r.Start.Cents), worth(r.End.Cents))
 	}
 }

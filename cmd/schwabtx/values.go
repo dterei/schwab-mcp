@@ -265,7 +265,8 @@ func writeValues(b *strings.Builder, s *valuation.Series, every, again string) e
 // first and last day, what flowed in and out between them, those of
 // unknown value counted, and the gain, the last day's value less the
 // first's, less what flowed in net of what flowed out; or, when a return
-// over them would be refused, no gain, and each refusal with its fix; then
+// over them would be refused, no gain, and each refusal with its fix, and
+// with its refs when it has more than three, which its text counts; then
 // its notes. A refusal of the total that is an account's, as when the
 // account's flows of a day are not known, is named by that account.
 func writeSummary(b *strings.Builder, s *valuation.Series) {
@@ -295,7 +296,14 @@ func writeSummary(b *strings.Builder, s *valuation.Series) {
 				continue
 			}
 			printed[key] = label
-			fmt.Fprintf(b, "    %s: %s\n      fix: %s\n", x.Code, plainCell(x.Text), plainCell(x.Fix))
+			fmt.Fprintf(b, "    %s: %s\n", x.Code, plainCell(x.Text))
+			// A text of more than three refs says how many, and names the
+			// first and the last only, while the fix acts on each of them,
+			// so that they are listed here.
+			if len(x.Refs) > 3 {
+				fmt.Fprintf(b, "      refs: %s\n", strings.Join(x.Refs, ", "))
+			}
+			fmt.Fprintf(b, "      fix: %s\n", plainCell(x.Fix))
 		}
 		writeReasons(b, "notes", r.Notes)
 	}

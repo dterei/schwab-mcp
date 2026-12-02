@@ -340,11 +340,15 @@
 // start's less what flowed in net of what flowed out, is none, when an end
 // of the period has no value, naming the nearest days that have one; when
 // a day after its first is not covered for an account of the set, so that
-// its flows are not known; when such a day holds a row that the values
-// count and the flows may not, shares or cash moved by a row booked other,
-// a History row that may be an API row that counts too, or a row of
-// unknown amount, until you classify it; or when a flow's value, or its
-// amount, is not known. It changes no day's value, mark or reasons.
+// its flows are not known; when such a day is missing because a stretch
+// that does not agree holds it, whose difference the values at the ends
+// hold and the flows do not, so that the return would count it as gain or
+// loss, as it would a deposit that the store holds out; when such a day
+// holds a row that the values count and the flows may not, shares or cash
+// moved by a row booked other, a History row that may be an API row that
+// counts too, or a row of unknown amount, until you classify it; or when a
+// flow's value, or its amount, is not known. It changes no day's value,
+// mark or reasons.
 //
 // The rules do not yet value an option at 0 from its expiration, move an
 // assignment's stock trade to its option's end, or chain a reverse split's

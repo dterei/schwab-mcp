@@ -690,7 +690,7 @@ Everything planned, by area.
 | MCP | Resources, a prompt, structured output, tool annotations, masked account numbers | done |
 | MCP | Streamable HTTP on `127.0.0.1`, with a token and an `Origin` check | M7 |
 | Returns | Per-account and whole-portfolio cash flows | done |
-| Returns | Daily valuation series, exact or rebuilt, with gaps reported | M4 |
+| Returns | Daily valuation series, exact or rebuilt, with gaps reported | done |
 | Returns | TWR, MWR/XIRR, Modified Dietz, per account and in total | M4 |
 | Returns | Benchmarks, income, fees, realized and unrealized gains | M4 |
 | Returns | Read-only SQL over the store | M4 |

@@ -599,8 +599,11 @@ and of the total, its value on the first and the last day, what flowed in
 and out between them, and the gain, the last day's value less the first's,
 less what flowed in net of what flowed out, or, when a return over the
 days would not be sound, no gain and why, with the command that fixes it:
-an end without a value, days whose flows are not known, a flow of no known
-value, or a row booked `other` that may be a flow; then how many gaps
+an end without a value, days whose flows are not known, days that a
+stretch between two snapshots that does not agree keeps missing, whose
+difference, as of a deposit held out, the values hold and the flows do
+not, a flow of no known value, or a row booked `other` that may be a flow,
+with every row's ref when there are more than three; then how many gaps
 there are, with the command that lists them, which names the accounts by
 their refs. Shares moved in or out count at the day's price that values
 the holdings, not at the row's. The total has a value only on a day that

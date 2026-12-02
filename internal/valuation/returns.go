@@ -47,10 +47,12 @@ type ReturnsInput struct {
 	GainCents *int64
 	// Refused say why a return over the period would be refused, none when
 	// it would not: each end that has no value (period_end_missing); the
-	// days whose flows are not known (flows_unknown); the rows that the
-	// values count and the flows may not (flows_unclassified); and each
-	// flow whose value is not known (flow_unvalued). They come in that
-	// order, an account's after another's in the series' order.
+	// days whose flows are not known (flows_unknown); the stretches that do
+	// not agree, whose difference the values hold and the flows do not
+	// (values_unexplained); the rows that the values count and the flows
+	// may not (flows_unclassified); and each flow whose value is not known
+	// (flow_unvalued). They come in that order, an account's after
+	// another's in the series' order.
 	Refused []Refusal
 	// Notes say what a return over it rests on, and do not refuse it: the
 	// flows of shares valued at the series' prices (flow_valued); the days
@@ -65,10 +67,10 @@ type ReturnsInput struct {
 // settles it.
 type Refusal struct {
 	// Code is the cause: period_end_missing, flows_unknown,
-	// flows_unclassified or flow_unvalued.
+	// values_unexplained, flows_unclassified or flow_unvalued.
 	Code string
-	// IDs are the instruments it is about, and Refs the rows, or the
-	// accounts, A and their ids.
+	// IDs are the instruments it is about, and Refs the rows, the anchors
+	// of a stretch, or the accounts, A and their ids.
 	IDs, Refs []string
 	// Text says it in a sentence, of identifiers and masked text only, in
 	// words that do not grow with the period; Fix is the command that
@@ -188,6 +190,13 @@ func (a *account) flowValue(f history.CashFlow, places, ends []place, pr *prices
 //     days of the series that have one, either side;
 //   - a day of (from, to] is not covered for an account of the set, as
 //     Day.Covered says, so that its flows are not known (flows_unknown);
+//   - a day of (from, to] is missing for an account of the set because a
+//     stretch that does not agree holds it (disagrees), whose difference
+//     the values at the period's ends hold and the flows, the rows', do
+//     not, so that a return across it would count the difference, such as
+//     a deposit that the store holds out, as gain or loss
+//     (values_unexplained), naming the stretch and the commands of its
+//     candidates;
 //   - a day of (from, to], or no day, holds, for an account of the set, a
 //     row that Store.Flows warns of that the values count and the flows may
 //     not: shares or cash that moved by a row booked other
@@ -234,7 +243,7 @@ func (s *Series) Returns(account int64, from, to nytime.Date) ReturnsInput {
 	}
 	for _, end := range ends {
 		if end.d.Cents == nil {
-			out.Refused = append(out.Refused, endMissing(label, days, end.d, end.which, account == 0))
+			out.Refused = append(out.Refused, endMissing(label, days, end.d, end.which, from, to, len(set)))
 		}
 	}
 	if from > to {
@@ -247,6 +256,9 @@ func (s *Series) Returns(account int64, from, to nytime.Date) ReturnsInput {
 		if r, ok := unknownFlows(as, from, to); ok {
 			out.Refused = append(out.Refused, r)
 		}
+	}
+	for _, as := range set {
+		out.Refused = append(out.Refused, s.unexplained(as, from, to)...)
 	}
 	for _, as := range set {
 		out.Refused = append(out.Refused, s.unclassified(as, from, to)...)
@@ -345,12 +357,13 @@ func runsText(runs []dayRun) string {
 	return fmt.Sprintf("%d runs of days from %s to %s", len(runs), runs[0].From, runs[len(runs)-1].To)
 }
 
-// endMissing returns the refusal period_end_missing of d, the period's
-// first or last day, or both (which), that has no value in days, an
-// account's whose label is label or the total's: the nearest days of days
-// either side of it that have one, and, of the total, the accounts that
-// have none on the day.
-func endMissing(label string, days []Day, d Day, which string, total bool) Refusal {
+// endMissing returns the refusal period_end_missing of d, the first or
+// last day, or both (which), of the period from from to to, that has no
+// value in days, an account's whose label is label or the total's of a set
+// of set accounts: the nearest days of days either side of it that have
+// one; and, of the total, the accounts that have none on the day, or that
+// the set holds none.
+func endMissing(label string, days []Day, d Day, which string, from, to nytime.Date, set int) Refusal {
 	r := Refusal{Code: "period_end_missing"}
 	var before, next nytime.Date
 	for _, x := range days {
@@ -379,24 +392,43 @@ func endMissing(label string, days []Day, d Day, which string, total bool) Refus
 	default:
 		r.Text = fmt.Sprintf("%s has no value on %s, the period's %s day: %s", label, d.Day, which, near)
 	}
+	// fewer says that an account of the set has a value on the day, which
+	// a total of fewer accounts may have too.
+	fewer := false
 	for _, x := range d.Reasons {
-		if x.Code == "account_missing" {
+		switch x.Code {
+		case "no_account":
+			r.Text += "; " + x.Text
+			r.Fix = "schwabtx import FILE, which adds the accounts of a snapshot or an export"
+			return r
+		case "account_missing":
 			r.Refs = append(r.Refs, x.Refs...)
 			r.Text += "; " + x.Text
+			fewer = len(x.Refs) < set
 		}
 	}
+	// A run over the day alone lists what keeps it missing, whatever days
+	// and accounts the run that refused the period took.
+	r.Fix = fmt.Sprintf("what schwabtx values -from %s -to %s -gaps names, which fills the day", d.Day, d.Day)
 	// Moving the first day later, or the last earlier, keeps the period
-	// within the days asked for, when such a day has a value. A period of
-	// one day has no other day to move to.
+	// within the days asked for, when a day of it has a value; else the
+	// nearest day that has one the other way widens it. A period of one day
+	// has no other day to move to, and no day is suggested that would put
+	// the first after the last.
 	flag, toward, away := "-from", next, before
 	if which == "last" {
 		flag, toward, away = "-to", before, next
 	}
-	r.Fix = fmt.Sprintf("what schwabtx values -gaps names for %s, which fills the day", d.Day)
-	if day := cmp.Or(toward, away); day != "" && which != "first and last" {
-		r.Fix += fmt.Sprintf("; or a period whose %s day has a value, such as %s %s", which, flag, day)
+	keeps := func(day nytime.Date) bool {
+		return day != "" && (which == "first" && day <= to || which == "last" && day >= from)
 	}
-	if total {
+	for _, day := range []nytime.Date{toward, away} {
+		if keeps(day) {
+			r.Fix += fmt.Sprintf("; or a period whose %s day has a value, such as %s %s", which, flag, day)
+			break
+		}
+	}
+	if fewer {
 		r.Fix += "; or fewer accounts, those that have a value on the day: -account"
 	}
 	return r
@@ -429,6 +461,35 @@ func unknownFlows(as AccountSeries, from, to nytime.Date) (Refusal, bool) {
 			"or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, "+
 			"if it holds every type and symbol", runs[0].From),
 	}, true
+}
+
+// unexplained returns the refusals values_unexplained of as over (from,
+// to]: one of each crossable stretch that does not agree whose days keep
+// days of the period missing (disagrees), as the days' reasons say, which
+// names its anchors and what its rows do not explain, and the commands of
+// its candidates, as the issue disagrees does. The values of the period's
+// ends hold what the rows do not explain, and its flows, which are the
+// rows', do not, so that a return across the stretch would count it as
+// gain or loss.
+func (s *Series) unexplained(as AccountSeries, from, to nytime.Date) []Refusal {
+	var out []Refusal
+	for _, d := range as.Days {
+		if d.Day <= from || d.Day > to {
+			continue
+		}
+		for _, x := range d.Reasons {
+			if x.Code != "disagrees" || slices.ContainsFunc(out, func(r Refusal) bool { return slices.Equal(r.Refs, x.Refs) }) {
+				continue
+			}
+			out = append(out, Refusal{
+				Code: "values_unexplained", IDs: x.IDs, Refs: x.Refs,
+				Text: fmt.Sprintf("%s: %s; the values of the period hold it and its flows do not, so that a return across the stretch "+
+					"would count it as gain or loss", as.Label, x.Text),
+				Fix: s.fix(&Issue{AccountID: as.AccountID, Code: x.Code, IDs: x.IDs, Refs: x.Refs}),
+			})
+		}
+	}
+	return out
 }
 
 // unclassifiedCodes are the warnings of Store.Flows of rows that the
