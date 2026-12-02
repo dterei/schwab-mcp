@@ -71,7 +71,10 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                   split_without_row of a day that holds    dropCredit, of a path that takes the stock to none
 //	                   none of the stock (emptyIn)              (TestSplitWithoutRow, TestHeldNone)
 //	                   split_not_in_prices                      beforeOnly, undoSplit
-//	                   split_ratio_unknown                      drawn: credits of less than a share; dropInside, heldOut
+//	                   split_ratio_unknown                      drawn: credits of less than a share, and of rows from
+//	                                                            anchors that place a row of the stock by assumption;
+//	                                                            dropInside, heldOut, flagged, of rows in doubt that the
+//	                                                            rows from every anchor rest on (TestCreditRatio)
 //	                   adjustment_unknown, a ratio between      adjusted, of 6 for 5 that no row credits; with a credit,
 //	                   0.8 and 1.25 that no row credits         none (TestBasis)
 //	D23 share events   share_event of the account's days        shareEvent, whose closes the truth never adjusts, so that
@@ -3386,17 +3389,19 @@ func (tr *truth) observed(id string) bool {
 // out, its counted rows by ref rows, held of the truth's split's stock
 // before and after the History row that credited the split is not known
 // by the rows from an anchor: none of a's anchors places the row with
-// certainty, its fetch outside the row's posting window; or of those that
-// do, the latest of a market date on or before the credit's day and the
-// first after it, the rows between them do not explain what they held of
-// the stock.
+// certainty, its fetch outside the row's posting window, while what the
+// rows from it give of the stock rests on no row in doubt that no stretch
+// settles (account.heldInDoubt), as a row of it that the anchor places by
+// assumption; or of those that do, the latest of a market date on or
+// before the credit's day and the first after it, the rows between them
+// do not explain what they held of the stock.
 func (tr *truth) unexplained(ta *trueAccount, a *account, rows map[string]*row) bool {
 	i := slices.IndexFunc(ta.events, func(e *event) bool { return e.day == ta.credit && e.moved.micros[tr.split.id] != 0 && !e.api })
 	r := rows[ta.events[i].ref]
 	var before, after *anchor
 	for _, x := range a.chain {
 		switch {
-		case slices.Contains(x.assumed, r):
+		case slices.Contains(x.assumed, r) || len(a.heldInDoubt(x, ta.credit, tr.split.id)) > 0:
 		case x.MarketDate <= ta.credit:
 			before = x
 		case after == nil:

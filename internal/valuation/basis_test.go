@@ -801,9 +801,21 @@ func TestBasisRead(t *testing.T) {
 // anchors either side of a credit do not explain what those held of the
 // stock, as when a sale of 25 of 100 shares is not among them before a
 // credit of 75, which 7/4 would then take from 100 to 175 exactly, no ratio
-// is known, and the stretch over the credit does not agree. A credit of 200
-// on 100 shares, 3 for 1 by the rows, whose window meets a split of the
-// closes of 2 for 1, has no ratio known, and whether the read holds the
+// is known, and the stretch over the credit does not agree. Nor is one
+// known when what the rows from every anchor give rests on a row in doubt
+// that no stretch settles: a sale of 50 of 150 shares held out before a
+// credit of 50 of a split of 3 for 2 leaves the rows from the anchor
+// before it at 150 shares, which 4/3 takes to 200, within the band of 3/2,
+// so that the anchor's own day would be worth 12,000.00 of the 13,500.00
+// that it held; the days before the credit are missing for the row in
+// doubt as well, by its own reason, which says what settles it (D27). An
+// anchor fetched inside the posting window of a purchase of 50 shares that
+// it holds, which the posting rule takes as posted after it, counts the
+// purchase twice in the rows from it, 200 shares before a credit of 75,
+// which 11/8 takes to 275; the ratio comes from the anchor before it
+// instead, 3/2 of 150 shares. A credit of 200 on 100 shares, 3 for 1 by
+// the rows, whose window meets a split of the closes of 2 for 1, has no
+// ratio known, and whether the read holds the
 // split is not known either, though the read was answered after the fifth
 // session after the credit: the rows and the closes contradict each other,
 // which no later read of the prices settles, so that the reason says so
@@ -859,6 +871,43 @@ func TestCreditRatio(t *testing.T) {
 	}
 	if r := reasonOf(t, s, "2026-05-21", "split_ratio_unknown"); !sameReason(r, unexplained) {
 		t.Errorf("a sale not among the rows: the reason is\n%+v, want\n%+v", r, unexplained)
+	}
+
+	// A sale of 50 of 150 shares held out, before a credit of 50 of a split
+	// of 3 for 2 that the read holds.
+	abc := func(micros int64) history.ValMove { return history.ValMove{Instrument: "ABC", Micros: new(micros)} }
+	sale := fileRow("C1.2", "2026-06-03", "2026-06-03", 450_000, abc(-50_000_000))
+	sale.Kind, sale.Category, sale.CountedWhy, sale.Flags = "Sell", "sell", "held_out", []string{"held_out"}
+	in = basisInput([]history.ValRow{splitRow("2026-06-05", "ABC", 50_000_000)}, []history.ValRow{sale}, map[string]*history.ValPrices{"ABC": flatRead(t, 60)},
+		snapshotOf(t, "S1", 1, at("2026-06-01", 16, 5), 0, held{"ABC", 150_000_000, 90}))
+	s = valued(t, in, "2026-06-01", "2026-06-09", now, nil)
+	sameDays(t, "a sale held out", s, map[string]string{
+		"2026-06-01": "missing at S1 split_ratio_unknown waiting_row", "2026-06-02": "missing forward S1 split_ratio_unknown waiting_row",
+		"2026-06-03..2026-06-09": "missing waiting_row",
+	})
+	inDoubt := Reason{
+		Code: "split_ratio_unknown", IDs: []string{"ABC"}, Refs: []string{"C1.1"},
+		Text: "C1.1, a Stock Split of ABC on 2026-06-05, credited a split whose ratio is not known: what the account held of it before and after it, " +
+			"by the rows from each snapshot that anchors the account and places it with certainty, rests on rows in doubt that no stretch whose " +
+			"snapshots agree settles (waiting_row of C1.2), so that it is not known; its days of ABC before then are not priced",
+	}
+	if r := reasonOf(t, s, "2026-06-01", "split_ratio_unknown"); !sameReason(r, inDoubt) {
+		t.Errorf("a sale held out: the reason is\n%+v, want\n%+v", r, inDoubt)
+	}
+	if r, w := reasonOf(t, s, "2026-06-01", "waiting_row"), reasonOf(t, s, "2026-06-03", "waiting_row"); !sameReason(r, w) {
+		t.Errorf("a sale held out: 2026-06-01's waiting_row is\n%+v, want the row's own\n%+v", r, w)
+	}
+
+	// S1, fetched at 13:00 on 2026-06-02, holds 50 shares bought that day,
+	// whose History row the posting rule takes as posted at 16:00, after it.
+	buy := fileRow("C1.2", "2026-06-02", "2026-06-02", -450_000, abc(50_000_000))
+	in = basisInput([]history.ValRow{splitRow("2026-06-05", "ABC", 75_000_000), buy}, nil, map[string]*history.ValPrices{"ABC": flatRead(t, 60)},
+		snapshotOf(t, "S0", 1, at("2026-05-28", 16, 5), 1_000_000, held{"ABC", 100_000_000, 90}),
+		snapshotOf(t, "S1", 1, at("2026-06-02", 13, 0), 550_000, held{"ABC", 150_000_000, 90}))
+	s = valued(t, in, "2026-05-28", "2026-06-09", now, nil)
+	want = []Split{{ID: "ABC", Credit: "2026-06-05", Ratio: Ratio{3, 2}, From: "credit", Refs: []string{"C1.1"}, Applied: true}}
+	if got := s.Accounts[0].Splits; !reflect.DeepEqual(got, want) {
+		t.Errorf("a purchase that an anchor fetched inside its posting window holds: the splits are %+v, want %+v", got, want)
 	}
 
 	// A credit of 200 on 100 shares, and a split of the closes of 2 for 1.

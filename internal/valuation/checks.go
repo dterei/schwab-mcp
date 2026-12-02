@@ -490,12 +490,12 @@ func (a *account) contradictions(pc piece, instruments map[string]history.ValIns
 	return out
 }
 
-// restsOn returns the reasons of the rows of the option id that what a
-// held of it at the end of d by x's path rests on, each of which may be
-// the row of its end: each row in doubt that moves it, as the store counts
-// it or taken otherwise, that no stretch settles (doubtsIn), and each
-// counted row of an unknown quantity of it (unknownIn), that may enter that
-// day by the path.
+// restsOn returns the reasons of the rows of the instrument id that what a
+// held of it at the end of d by x's path rests on, each of which, of an
+// option, may be the row of its end: each row in doubt that moves it, as
+// the store counts it or taken otherwise, that no stretch settles
+// (doubtsIn), and each counted row of an unknown quantity of it
+// (unknownIn), that may enter that day by the path.
 func (a *account) restsOn(x *anchor, d nytime.Date, id string) []Reason {
 	var out []Reason
 	for _, o := range a.doubts {

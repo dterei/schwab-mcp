@@ -97,9 +97,13 @@ type credit struct {
 	// lieuSessions sessions of its day.
 	lieu bool
 	// ratio is the split's ratio, r of D21, {0, 0} when not known, and
-	// unknown the reason split_ratio_unknown when not.
+	// unknown the reason split_ratio_unknown when not; doubts are, when it
+	// is not known since every rebuild rests on rows in doubt, the reasons
+	// of those doubts, which leave the days before it unpriced too, with
+	// what settles them (D27).
 	ratio   Ratio
 	unknown Reason
+	doubts  []Reason
 	// held says whether the basis read holds the split.
 	held inRead
 	// revision is the split of the closes that it joins, nil for none; and
@@ -596,6 +600,9 @@ func (f *facts) basisOf(ip *instrumentPrices, id string, accounts []*account) {
 		for _, c := range b.credits {
 			if c.ratio.Num == 0 {
 				b.cuts = append(b.cuts, cut{before: c.r.Day, reason: c.unknown})
+				for _, d := range c.doubts {
+					b.cuts = append(b.cuts, cut{before: c.r.Day, reason: d})
+				}
 			}
 			switch c.held {
 			case readUnknown:
@@ -872,12 +879,13 @@ func (v *revision) describe(id string) string {
 // that moved the instrument id, as a credit, with its ratio worked out
 // from what a held of id before and after it (D22.2), by the rows from an
 // admitted anchor of a that places r with certainty, its fetch outside r's
-// posting window: the latest such of a market date on or before r's day,
-// or, when that gives no ratio, the first of a market date after it. An
-// anchor fetched inside the window may hold r on the other side of its
-// fetch than the posting rule takes it, which counts r twice, or not at
-// all, in what the rows from it give, and some ratio, as 4/3 of a 3-for-2
-// split counted twice, may fit that. When the rows between the two do not
+// posting window, and whose rows rest on no row in doubt of id (rebuild):
+// the latest such of a market date on or before r's day, or, when that
+// gives no ratio, the first of a market date after it. An anchor fetched
+// inside the window may hold r on the other side of its fetch than the
+// posting rule takes it, which counts r twice, or not at all, in what the
+// rows from it give, and some ratio, as 4/3 of a 3-for-2 split counted
+// twice, may fit that. When the rows between the two do not
 // explain what they held of id (explains), no ratio is known: the rows may
 // lack one, or hold one too many, which leaves what the account held off
 // by as much, and some ratio of p and q up to 50 may fit that within
@@ -912,25 +920,56 @@ func (f *facts) creditOf(a *account, r *row, id string) *credit {
 // a held of it before and after c's row, by the rows from the latest
 // admitted anchor of a that places the row with certainty of a market date
 // on or before its day, and from the first such of a market date after it
-// (creditOf). It returns why there are none, "" when there are: no anchor
-// of a, none that places the row with certainty, or two either side of it
-// whose rows do not explain what they held of id.
+// (creditOf), of those whose rebuild rests on no row in doubt of id that
+// no stretch settles (heldInDoubt): what such a row leaves a rebuild off
+// by, as a sale that the store holds out, or a purchase that an anchor
+// fetched inside its posting window holds and takes as posted after it,
+// may make a ratio of p and q up to 50 other than the split's fit the
+// rebuild within History's places, as 4/3 fits the credit of 50 shares of
+// a 3-for-2 split of 100 when a sale of 50 held out leaves the rebuild at
+// 150 before it; and one within the band of the split's own, as 4/3 is of
+// 3/2, leaves every day before the credit mispriced, which no check of a
+// price sees. It returns why there are none, "" when there are: no anchor
+// of a, none that places the row with certainty and whose rebuild rests
+// on no doubt, or two either side of it whose rows do not explain what
+// they held of id.
 func (c *credit) rebuild(a *account, id string) string {
 	r := c.r
 	if len(a.chain) == 0 {
 		return "no snapshot anchors the account, so that what it held is not known"
 	}
 	// before and after are the latest anchor that places r with certainty
-	// of a market date on or before its day, and the first after it.
+	// of a market date on or before its day, and the first after it, of
+	// those whose rebuild rests on no doubt; and doubts are what the
+	// rebuilds from the others rest on.
 	var before, after *anchor
+	var doubts []Reason
 	for _, x := range a.chain {
-		switch {
-		case slices.Contains(x.assumed, r):
-		case x.MarketDate <= r.Day:
+		if slices.Contains(x.assumed, r) {
+			continue
+		}
+		if rs := a.heldInDoubt(x, r.Day, id); len(rs) > 0 {
+			for _, d := range rs {
+				if !slices.ContainsFunc(doubts, func(o Reason) bool { return sameReason(o, d) }) {
+					doubts = append(doubts, d)
+				}
+			}
+			continue
+		}
+		if x.MarketDate <= r.Day {
 			before = x
-		case after == nil:
+		} else if after == nil {
 			after = x
 		}
+	}
+	if before == nil && after == nil && len(doubts) > 0 {
+		c.doubts = doubts
+		what := make([]string, len(doubts))
+		for i, d := range doubts {
+			what[i] = d.Code + " of " + joinAnd(d.Refs)
+		}
+		return fmt.Sprintf("what the account held of it before and after it, by the rows from each snapshot that anchors the account and places it "+
+			"with certainty, rests on rows in doubt that no stretch whose snapshots agree settles (%s), so that it is not known", strings.Join(what, "; "))
 	}
 	if before == nil && after == nil {
 		return "every snapshot that anchors the account was fetched inside its posting window, so that what the account held before and after it is not known"
@@ -1094,6 +1133,23 @@ func (c *credit) eventCut(id string, read *history.ValPriceRead) (cut, bool) {
 		return cut{since: c.from, until: end, reason: r}, true
 	}
 	return cut{}, false
+}
+
+// heldInDoubt returns the reasons of the doubts that no stretch settles
+// and that what a held of the instrument id at the end of d by x's path
+// rests on: each row of id that x places by assumption, which leaves x's
+// opening holdings of id in doubt (posting_assumed), and each that
+// account.restsOn gives, a row in doubt that moves id, as the store counts
+// it or taken otherwise, or a counted row of an unknown quantity of it,
+// that may enter d by the path.
+func (a *account) heldInDoubt(x *anchor, d nytime.Date, id string) []Reason {
+	var out []Reason
+	for _, o := range x.doubts {
+		if !o.settled && (o.r.moved.micros[id] != 0 || slices.Contains(o.r.idsUnknown, id)) {
+			out = append(out, o.reason)
+		}
+	}
+	return append(out, a.restsOn(x, d, id)...)
 }
 
 // explains reports whether the rows between x and y, admitted anchors of

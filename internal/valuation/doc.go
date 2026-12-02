@@ -118,15 +118,16 @@
 // a History Stock Split row. Its ratio is what a change of the closes from
 // one read to the next by one factor shows (history.CompareCloses), or
 // what the credit took the account's holding from and to, by the rows from
-// an anchor that places the credit with certainty, a ratio of p and q up
-// to 50, or, with a Cash In Lieu row, the one likely split that falls short
-// of it by less than a share. A change of the closes about the credit's
-// day other than the split of them that shows it, if one does, whether
-// from earlier reads or later ones, and so a split of them whose ratio the
-// credit's rows do not fit, leaves whether the read holds the split in
-// doubt, and every day of the instrument in the account unpriced, however
-// late the read was answered, since the store keeps the reads that show
-// the change. Else a read holds it when a split of the closes from one read
+// an anchor that places the credit with certainty and whose rows rest on
+// no row in doubt of the instrument that no stretch settles, a ratio of p
+// and q up to 50, or, with a Cash In Lieu row, the one likely split that
+// falls short of it by less than a share. A change of the closes about
+// the credit's day other than the split of them that shows it, if one
+// does, whether from earlier reads or later ones, and so a split of them
+// whose ratio the credit's rows do not fit, leaves whether the read holds
+// the split in doubt, and every day of the instrument in the account
+// unpriced, however late the read was answered, since the store keeps the
+// reads that show the change. Else a read holds it when a split of the closes from one read
 // to the next shows it, when it was answered after the fifth session after
 // the credit had closed, or when the checks of prices before the credit
 // that one choice alone fits agree; a read that lacks it may serve the
