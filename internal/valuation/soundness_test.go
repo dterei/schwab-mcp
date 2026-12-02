@@ -86,7 +86,8 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	D25 observations   no_candle, a halt's mark                 dropCandle
 //	                   a candle of a session not closed when    beforeOnly, liveness (TestCloses)
 //	                   its read was answered
-//	                   zero_mark                                zeroMark
+//	                   zero_mark                                zeroMark; but basis_mismatch or price_check_failed, of
+//	                                                            the mark that ended a failed check's days (endsFailure)
 //	                   no_price_read                            unread
 //	                   close_provisional                        provisionalCandle
 //	                   fund_unverified, a fund's closes off     fundOff
@@ -4244,8 +4245,13 @@ func dropCandle(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) (marked, mi
 // the stock (truth.window). It checks the days: no day is wrong; the anchor
 // is admitted still; and each day that it stands for whose last session
 // that is and that holds the stock is missing, zero_mark naming the stock
-// and the anchor, never valued at 0. It returns how many days become
-// missing so.
+// and the anchor, never valued at 0. But when the account holds no credit
+// of the truth's split of the stock, so that the check of a price that it
+// traded the stock at before the split fails, and the anchor's mark was
+// the check that ended the days that the failure left unpriced
+// (endsFailure), each such day may be missing basis_mismatch or
+// price_check_failed of the stock alone instead, since a mark of 0 checks
+// nothing. It returns how many days become missing so.
 func zeroMark(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	_, anchored := pricePicks(t, o)
@@ -4254,6 +4260,7 @@ func zeroMark(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	for _, at := range drawPicks(rnd, anchored, anchored) {
 		days := seriesOf(t, o, at.account).Days
 		day := days[slices.IndexFunc(days, func(d Day) bool { return d.Day == at.day })]
+		ends := tr.split != nil && at.id == tr.split.id && tr.byID(at.account).credit == "" && endsFailure(days, at.id, at.day)
 		in := tr.render(t)
 		v := in.Prices[at.id]
 		v.Bars = slices.DeleteFunc(v.Bars, func(b history.PriceBar) bool { return b.Day == at.session })
@@ -4283,12 +4290,41 @@ func zeroMark(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 				continue
 			}
 			n++
+			if ends && (onlyReasons(d, "basis_mismatch", at.id) || onlyReasons(d, "price_check_failed", at.id)) {
+				continue
+			}
 			if !onlyReasons(d, "zero_mark", at.id) || !slices.Equal(d.Reasons[0].Refs, []string{day.Anchor}) {
 				t.Errorf("%s: account %d's %s is %s %v; want missing zero_mark of %s, naming %s", what, at.account, d.Day, d.Mark, d.Reasons, at.id, day.Anchor)
 			}
 		}
 	}
 	return n
+}
+
+// endsFailure reports whether the mark of the stock id of an anchor that
+// stands for the day d of days, an account's days, and holds the stock is
+// the check that ends the days that a failed check of it leaves unpriced
+// (D26, facts.check): a day before d is missing basis_mismatch or
+// price_check_failed of the stock, and no day between the last such and d
+// holds it priced, so that no anchor's mark of it checked between them.
+func endsFailure(days []Day, id string, d nytime.Date) bool {
+	failed := func(day Day) bool {
+		return slices.ContainsFunc(day.Reasons, func(r Reason) bool {
+			return (r.Code == "basis_mismatch" || r.Code == "price_check_failed") && slices.Equal(r.IDs, []string{id})
+		})
+	}
+	last := -1
+	for i, day := range days {
+		if day.Day < d && failed(day) {
+			last = i
+		}
+	}
+	if last < 0 {
+		return false
+	}
+	return !slices.ContainsFunc(days[last+1:], func(day Day) bool {
+		return day.Day < d && day.Mark != Missing && heldOn(day, id) != nil
+	})
 }
 
 // unread takes away, each in turn, the reads of up to two stocks that an
