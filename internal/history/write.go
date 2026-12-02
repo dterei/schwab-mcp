@@ -92,8 +92,9 @@ type wtx struct {
 	// end of the write derives again.
 	touched map[int64]bool
 	// regroup says that the write added or changed an instrument's key or
-	// name, a transaction's legs or a decision about securities, so that
-	// the end of the write groups the keys into securities again.
+	// name, a transaction's legs or a decision that two keys are one
+	// security or two, so that the end of the write groups the keys into
+	// securities again.
 	regroup bool
 	// sessions says that the write added or derived a snapshot, so that
 	// the end of the write brings the market sessions to the snapshots'

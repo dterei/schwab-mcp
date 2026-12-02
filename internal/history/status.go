@@ -1221,8 +1221,10 @@ func lookupKey(w *wtx, d *Detail) error {
 		WHERE security_key = (SELECT security_key FROM security_keys WHERE key = ?) ORDER BY first_seen_at, kind, value`, key); err != nil {
 		return err
 	}
-	return d.section(w, "Your decisions", "SELECT made_at, kind, value, note FROM decision WHERE subject = ?1 OR value LIKE '% ' || ?1 ORDER BY decision_id",
-		d.Target.Subject)
+	// Those on the key, those that name it, and those of the day from
+	// which its security was worth nothing (worthless:k:<key>), named so.
+	return d.section(w, "Your decisions", `SELECT made_at, CASE subject WHEN ?2 THEN kind || ' worthless' ELSE kind END, value, note
+		FROM decision WHERE subject IN (?1, ?2) OR value LIKE '% ' || ?1 ORDER BY decision_id`, d.Target.Subject, worthlessPrefix+d.Target.Subject)
 }
 
 // lookupAccount fills d, the detail of an account.

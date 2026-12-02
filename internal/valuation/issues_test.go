@@ -120,7 +120,6 @@ func TestIssues(t *testing.T) {
 	}}
 	run := func(from, to nytime.Date) [2]nytime.Date { return [2]nytime.Date{from, to} }
 	byMark := "none for the days past; a snapshot of each day from now on prices it by its mark: schwabtx snapshot, then schwabtx import"
-	zeroFix := "none yet: open question U5, whether a holding that Schwab values at 0 is worth 0"
 	want := []Issue{
 		{
 			AccountID: 1, Code: "unpriced", IDs: []string{"OPT"}, Refs: []string{"S2"},
@@ -141,7 +140,7 @@ func TestIssues(t *testing.T) {
 		},
 		{
 			AccountID: 1, Code: "zero_mark", IDs: []string{"00507V109"}, Refs: []string{"S1"}, Runs: [][2]nytime.Date{run("2026-05-04", "2026-05-04")},
-			Days: 1, Text: zero("S1", "10").Text, Fix: zeroFix,
+			Days: 1, Text: zero("S1", "10").Text, Fix: zeroFix("2026-05-04"),
 		},
 		{AccountID: 1, Code: "unpriced", IDs: []string{"BND"}, Runs: [][2]nytime.Date{run("2026-05-11", "2026-05-11")}, Days: 1, Text: bond.Text, Fix: byMark},
 		{
@@ -151,7 +150,7 @@ func TestIssues(t *testing.T) {
 		{
 			AccountID: 3, Code: "zero_mark", IDs: []string{"00507V109"}, Refs: []string{"S1", "S4", "S7"},
 			Runs: [][2]nytime.Date{run("2026-05-01", "2026-05-04"), run("2026-05-08", "2026-05-10")}, Days: 7, Recovers: 4,
-			Text: "S1, S4 and S7 value 00507V109 at 0, which is no price", Fix: zeroFix,
+			Text: "S1, S4 and S7 value 00507V109 at 0, which is no price", Fix: zeroFix("2026-05-01"),
 		},
 		{
 			AccountID: 3, Code: "no_candle", IDs: []string{"VTI"}, Refs: []string{"P1"},
@@ -220,7 +219,7 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 		{
 			AccountID: 1, Code: "zero_mark", IDs: []string{"00507V109"}, Refs: refs, Runs: runs, Days: 14,
 			Text: "10 anchors from S1 to S10 value 00507V109 at 0, which is no price",
-			Fix:  "none yet: open question U5, whether a holding that Schwab values at 0 is worth 0",
+			Fix:  zeroFix("2026-05-04"),
 		},
 	}
 	if !reflect.DeepEqual(s.Issues, want) {
@@ -243,7 +242,10 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 // than the split of them that shows it, which no later read can settle,
 // and nothing yet does; an imported History export the row that
 // split_without_row and a failing check may lack, and an edit that keeps
-// two companies' keys apart a reused ticker. A share event is no share
+// two companies' keys apart a reused ticker. A mark of 0 is settled by
+// your decision that the instrument was worth nothing from a day on or
+// before the issue's first, and one that a mark or a trade contradicts by
+// a later day, or by none. A share event is no share
 // event once you book its row a transfer, and its basis is else settled by
 // nothing yet; a spin-off's parent by a probe of S6. A doubt is settled by
 // the edit that counts its row as it should, with schwabtx status -review
@@ -362,6 +364,16 @@ func TestIssueFixes(t *testing.T) {
 		},
 		{Issue{Code: "future", IDs: []string{"/ESZ26"}}, "none: the series does not value a future, or an option on one"},
 		{
+			Issue{Code: "zero_mark", IDs: []string{"00507V109"}, Refs: []string{"S1", "S7"}, Runs: [][2]nytime.Date{{"2026-11-06", "2026-11-08"}, {"2026-11-10", "2026-11-10"}}},
+			zeroFix("2026-11-06"),
+		},
+		{
+			Issue{Code: "worthless_contradicted", IDs: []string{"00507V109"}, Refs: []string{"S9", "T3"}},
+			"schwabtx edit K:… -worthless DATE, of each key of 00507V109 whose decision the issue's text names, DATE after the last day on which " +
+				"the snapshots and rows that it names value or move it at other than 0; or schwabtx edit K:… -worthless auto, of each of them, " +
+				"which withdraws your decision",
+		},
+		{
 			Issue{Code: "no_candle", IDs: []string{"AAPL"}, Runs: [][2]nytime.Date{{"2026-05-08", "2026-05-10"}}},
 			"schwabtx prices -symbols AAPL -from 2026-05-08, which reads the sessions of its days again; none for a halt",
 		},
@@ -475,6 +487,13 @@ func TestIssueFixes(t *testing.T) {
 			t.Errorf("%s %v %v: the fix is\n%q, want\n%q", c.issue.Code, c.issue.IDs, c.issue.Refs, got, c.fix)
 		}
 	}
+}
+
+// zeroFix returns the fix of zero_mark of 00507V109 whose first day is
+// first.
+func zeroFix(first nytime.Date) string {
+	return "schwabtx edit K:… -worthless DATE, of a key of 00507V109, when it was worth nothing from DATE, as a delisted security that Schwab " +
+		"values at 0 may be: DATE on or before " + string(first) + ", the issue's first day; else none: the store holds no other price of it on those days"
 }
 
 // notWholeFix returns the fix of not_whole whose paths cross from the day

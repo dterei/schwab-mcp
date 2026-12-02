@@ -141,6 +141,23 @@ type ValInstrument struct {
 	// your decision that two of them differ (schwabtx edit K:… -differ
 	// K:…), or two different CUSIPs.
 	Conflict string
+	// Worthless are your decisions that it was worth nothing from a day
+	// (schwabtx edit K:… -worthless DATE), as your latest decision on each
+	// key says, by day and then by key: one on any key of a security whose
+	// instrument it is, a key that no row or position names among them,
+	// applies to it, so that two of its keys may give two days, of which
+	// the valuation takes the earliest and names both. None when no key
+	// of it has one, or the latest is auto.
+	Worthless []ValWorthless
+}
+
+// A ValWorthless is your decision that the security of a key was worth
+// nothing from a day.
+type ValWorthless struct {
+	// Key is the key decided, without its K:, and Day the New York day from
+	// which its security was worth nothing.
+	Key string
+	Day nytime.Date
 }
 
 // A ValRow is a row of the entries view, and what it moved, from the legs
@@ -483,18 +500,33 @@ func readValuationInput(r *rtx, q ValuationQuery, now time.Time) (*ValuationInpu
 			linked = append(linked, l.a, l.b)
 		}
 	}
+	// Your decisions that a key's security was worth nothing from a day,
+	// the latest on each key holding, as auto withdraws the ones before it.
+	worthless := map[string]nytime.Date{}
+	if err := queryEach(w, func(rows *sql.Rows) error {
+		var key, value string
+		err := rows.Scan(&key, &value)
+		worthless[key] = nytime.Date(value)
+		if value == "auto" {
+			delete(worthless, key)
+		}
+		return err
+	}, `SELECT substr(subject, length(?1) + 1), value FROM decision WHERE kind = 'security' AND substr(subject, 1, length(?1)) = ?1
+		ORDER BY decision_id`, worthlessPrefix+"k:"); err != nil {
+		return nil, err
+	}
 	keys := map[string]string{}
-	if len(linked) > 0 {
+	if named := slices.Concat(linked, slices.Collect(maps.Keys(worthless))); len(named) > 0 {
 		if err := queryEach(w, func(rows *sql.Rows) error {
 			var key, security string
 			err := rows.Scan(&key, &security)
 			keys[key] = security
 			return err
-		}, `SELECT key, security_key FROM security_keys WHERE key IN (SELECT value FROM json_each(?))`, mustJSON(linked)); err != nil {
+		}, `SELECT key, security_key FROM security_keys WHERE key IN (SELECT value FROM json_each(?))`, mustJSON(named)); err != nil {
 			return nil, err
 		}
 	}
-	in.Instruments = ids.instruments(namedIDs(in), links, keys)
+	in.Instruments = ids.instruments(namedIDs(in), links, keys, worthless)
 	var tickers []string
 	for id, v := range in.Instruments {
 		if v.Kind == kindStock.name() && IsPriceSymbol(id) {
@@ -687,8 +719,10 @@ func (v *valIDs) of(key, symbol string) string {
 // the conflict that D12 of the valuation's design guards against: links,
 // your decisions about keys, say that two of its securities differ, keys
 // giving the security of each key that the decisions name; or its
-// securities hold different CUSIPs.
-func (v *valIDs) instruments(named map[string]bool, links []keyLink, keys map[string]string) map[string]ValInstrument {
+// securities hold different CUSIPs. Each holds too the days of worthless,
+// your decisions that a key's security was worth nothing from a day, by
+// key, of each key whose security is one of its own.
+func (v *valIDs) instruments(named map[string]bool, links []keyLink, keys map[string]string, worthless map[string]nytime.Date) map[string]ValInstrument {
 	out := make(map[string]ValInstrument, len(named))
 	for id := range named {
 		x := v.ids[id]
@@ -746,6 +780,12 @@ func (v *valIDs) instruments(named map[string]bool, links []keyLink, keys map[st
 			}
 		}
 		vi.Conflict = strings.Join(why, "; ")
+		for key, day := range worthless {
+			if _, ok := x.keys[keys[key]]; ok {
+				vi.Worthless = append(vi.Worthless, ValWorthless{Key: key, Day: day})
+			}
+		}
+		slices.SortFunc(vi.Worthless, func(a, b ValWorthless) int { return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(a.Key, b.Key)) })
 		out[id] = vi
 	}
 	return out

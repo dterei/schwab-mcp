@@ -148,7 +148,10 @@ const everyDay nytime.Date = "9999-12-31"
 // Each observation that prices an instrument whose id is that of securities
 // that the store keeps apart is noted joined_by_id (D12); an instrument
 // whose id two securities may share, which the store's decisions or their
-// CUSIPs say, is never priced (id_conflict).
+// CUSIPs say, is never priced (id_conflict). Your decision that a security
+// was worth nothing from a day prices its instrument at 0 from then, in
+// place of all of these, unless a mark or a trade contradicts it
+// (worthlessOf).
 func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*account, places [][]place) *prices {
 	f := factsOf(in, accounts)
 	pr := &prices{ids: map[string]*instrumentPrices{}, lacking: map[int64][]lackedCuts{}, rows: f.byID}
@@ -209,6 +212,7 @@ func pricesOf(in *history.ValuationInput, days []calendarDay, accounts []*accoun
 			f.check(ip, id, accounts)
 		}
 		f.spinOffs(ip, id)
+		f.worthlessOf(ip, id)
 	}
 	f.restatedUnchecked(pr, accounts)
 	for i, a := range accounts {
@@ -339,16 +343,19 @@ type facts struct {
 }
 
 // A position is a position of an admitted anchor, whose quantities and
-// market value are read (A3), and the anchor's snapshot, S and its number.
+// market value are read (A3), and the anchor's snapshot, S and its number,
+// and its market date.
 type position struct {
 	snapshot string
+	day      nytime.Date
 	*history.ValPosition
 }
 
-// A trade is a price at which a counted row, of the ref, moved an
-// instrument.
+// A trade is a price at which a counted row, of the ref and the day, ""
+// when it has none, moved an instrument.
 type trade struct {
 	ref   string
+	day   nytime.Date
 	price float64
 }
 
@@ -390,7 +397,7 @@ func factsOf(in *history.ValuationInput, accounts []*account) *facts {
 			}
 			for j := range x.snap.Positions {
 				p := &x.snap.Positions[j]
-				f.positions[p.Instrument] = append(f.positions[p.Instrument], position{x.Snapshot, p})
+				f.positions[p.Instrument] = append(f.positions[p.Instrument], position{x.Snapshot, x.MarketDate, p})
 			}
 		}
 		f.byID[a.ID] = map[string][]*row{}
@@ -416,7 +423,7 @@ func factsOf(in *history.ValuationInput, accounts []*account) *facts {
 				continue
 			}
 			if m.Price != nil {
-				f.trades[m.Instrument] = append(f.trades[m.Instrument], trade{r.Ref, *m.Price})
+				f.trades[m.Instrument] = append(f.trades[m.Instrument], trade{r.Ref, r.Day, *m.Price})
 			}
 			if event {
 				f.event(m.Instrument, basisEvent{day: r.Day, account: r.AccountID, kind: eventShares, r: r})
@@ -629,6 +636,73 @@ func (f *facts) moneyMarket(id string) (from, why string, refs []string) {
 		}
 	}
 	return from, "", nil
+}
+
+// worthlessOf gives ip, the observations of the instrument id, the day from
+// which your decision says that it was worth nothing (schwabtx edit K:…
+// -worthless DATE), the earliest that the decisions on its keys give
+// (history.ValInstrument.Worthless), and its observation of each day from
+// then, which takes the place of every other: a unit of 0, noted
+// worthless, naming the decisions. A mark or a trade's price from that day
+// that is not 0 contradicts the decision: an admitted anchor of any
+// account whose market date is on or after the day and that values a
+// position of it at other than 0, to the cent, or a counted row of any
+// account booked on or after the day that moves it at a price other than
+// 0. No day from then that holds it is then priced (worthless_contradicted),
+// naming them, and the days before it are priced as they were. A close
+// contradicts nothing, since a delisted security's ticker may be another's
+// by then, nor does an undated row. An id that two securities may share is
+// never priced, nor is a future, whatever the decision says.
+func (f *facts) worthlessOf(ip *instrumentPrices, id string) {
+	v := f.in.Instruments[id]
+	if len(v.Worthless) == 0 || v.Conflict != "" || v.Kind == "future" || v.Kind == "future_option" {
+		return
+	}
+	from := v.Worthless[0].Day
+	by := "your decision on K:" + v.Worthless[0].Key
+	if len(v.Worthless) > 1 {
+		parts := make([]string, len(v.Worthless))
+		for i, w := range v.Worthless {
+			parts[i] = fmt.Sprintf("K:%s, from %s", w.Key, w.Day)
+		}
+		by = fmt.Sprintf("your decisions on %s, of which the series takes the earliest", strings.Join(parts, ", and "))
+	}
+	ip.worthless = from
+	// The positions are by account, and the anchors' snapshots are named in
+	// order of day; the trades are in the ledger's order already.
+	positions := slices.Clone(f.positions[id])
+	slices.SortStableFunc(positions, func(x, y position) int { return cmp.Compare(x.day, y.day) })
+	var snapshots, rows []string
+	first := everyDay
+	for _, p := range positions {
+		if cents, _ := dollarCents(*p.MarketValue); p.day >= from && cents != 0 && !slices.Contains(snapshots, p.snapshot) {
+			snapshots, first = append(snapshots, p.snapshot), min(first, p.day)
+		}
+	}
+	for _, t := range f.trades[id] {
+		if t.day != "" && t.day >= from && t.price != 0 && !slices.Contains(rows, t.ref) {
+			rows, first = append(rows, t.ref), min(first, t.day)
+		}
+	}
+	if len(snapshots) == 0 && len(rows) == 0 {
+		ip.worth = observation{price: &Price{Source: priceUnit, From: "K:" + v.Worthless[0].Key}, notes: []Reason{{
+			Code: "worthless", IDs: []string{id},
+			Text: fmt.Sprintf("%s was worth nothing from %s, by %s: it is worth 0 on each day from then, in every account", id, from, by),
+		}}}
+		return
+	}
+	var what []string
+	if len(snapshots) > 0 {
+		what = append(what, refsText(snapshots, "snapshots")+" of a day from then valued it at other than 0")
+	}
+	if len(rows) > 0 {
+		what = append(what, refsText(rows, "rows")+" booked from then moved it at a price other than 0")
+	}
+	ip.worth = observation{reasons: []Reason{{
+		Code: "worthless_contradicted", IDs: []string{id}, Refs: slices.Concat(snapshots, rows),
+		Text: fmt.Sprintf("%s was worth nothing from %s, by %s, but %s, the first on %s: no day from then that holds it is priced",
+			id, from, by, strings.Join(what, ", and "), first),
+	}}}
 }
 
 // A pendingFund is a fund that is no money market fund, why, which the

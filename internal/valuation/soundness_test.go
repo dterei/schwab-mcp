@@ -155,6 +155,8 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                                                            days an end may rest on missing, or holding something
 //	                                                            (follows)
 //	D31 total          account_missing                          checkSeries, of every series
+//	U5, F3 worthless   worthless, a unit of 0 from a day        drawn: a security of a CUSIP alone, delisted (delist)
+//	                   worthless_contradicted                   earlyWorthless
 //	R8 small ratios    share_event unsettled                    none: no check lies within a day's move of the band's
 //	                                                            edge (TestChecks); a missing row of a ratio below 1.25
 //	                                                            is a limit of the band, which no check sees, as is a
@@ -200,6 +202,12 @@ type truth struct {
 	// alone, which an anchor's mark prices on the days it stands for.
 	etf, mmf string
 	marked   map[string]*markedInstrument
+	// delisted is one of marked, a security known by its CUSIP alone, that
+	// was delisted on the session worthless, from whose close Schwab values
+	// it at 0 and no row moves it at a price other than 0, as your decision
+	// says (U5, revision F3); "" for none.
+	delisted  string
+	worthless nytime.Date
 	// accounts are its accounts, by id.
 	accounts []*trueAccount
 	// now is when it is valued: just after the last of its events was
@@ -435,6 +443,10 @@ func newTruth(t *testing.T, rnd *rand.Rand) *truth {
 		}
 		tr.accounts = append(tr.accounts, a)
 	}
+	// A security delisted, and your decision that it was worth nothing from
+	// then, is drawn from a stream of its own too, before the ends, so that
+	// an account that ends sells it, at 0 once it is delisted.
+	tr.delist(t, rand.New(rand.NewPCG(uint64(start.Unix()), 71)))
 	ends := rand.New(rand.NewPCG(uint64(start.Unix()), 67))
 	for _, a := range tr.accounts {
 		tr.end(t, ends, a)
@@ -513,6 +525,41 @@ func (tr *truth) end(t *testing.T, rnd *rand.Rand, a *trueAccount) {
 		a.appendEvent(kind, s.Date, at.Add(time.Minute), holdings{cash: -held.cash}, 0, true, true)
 	}
 	a.end = mustDays(t, s.Date, rnd.IntN(2))
+}
+
+// delist draws from rnd, one time in three, of one of tr's accounts that
+// held something before its history, a security known by its CUSIP alone,
+// held from before its history and traded by no row but the sale of an
+// account that ends, that was delisted on one of tr's sessions after its
+// first: Schwab values it at 0 from that session's close on, as that sale
+// does, and its unit walks before as another's does. Your decision says
+// that it was worth nothing from that day (U5, revision F3), on the key of
+// its CUSIP.
+func (tr *truth) delist(t *testing.T, rnd *rand.Rand) {
+	t.Helper()
+	held := slices.DeleteFunc(slices.Clone(tr.accounts), func(a *trueAccount) bool { return a.opening.equal(holdings{}) })
+	if rnd.IntN(3) > 0 || len(held) == 0 {
+		return
+	}
+	days := slices.Sorted(maps.Keys(tr.sessions))
+	a := held[rnd.IntN(len(held))]
+	id := fmt.Sprintf("00507W%d09", a.id)
+	tr.delisted, tr.worthless = id, days[1+rnd.IntN(len(days)-1)]
+	m := &markedInstrument{
+		v: history.ValInstrument{
+			ID: id, Kind: "cusip", Symbol: id, AssetType: "EQUITY", Multiplier: 1,
+			Worthless: []history.ValWorthless{{Key: "c:" + id, Day: tr.worthless}},
+		},
+		assetType: "EQUITY", long: "longMarketValue", short: "shortMarketValue",
+	}
+	m.unit = tr.walk(rnd, days[0], 0.5+rnd.Float64()*4.5, 0.02)
+	for s := range m.unit {
+		if s >= tr.worthless {
+			m.unit[s] = 0
+		}
+	}
+	tr.marked[id] = m
+	a.opening.addMicros(id, int64(10+rnd.IntN(490))*1_000_000)
 }
 
 // drawSplit draws, from extra, a stream of its own, seeded by tr's first
@@ -1902,8 +1949,10 @@ var perturbations = []perturbation{
 // holds is priced by the close of its last session, never another's, at
 // the truth's B, nor by an anchor's mark while the read served that close,
 // but a fund's whose closes are not verified; the money market fund by its
-// unit, 1; and an option, a bond or a security known by its CUSIP alone by
-// the mark of the anchor that stands for the day, and on no other day. A
+// unit, 1; the security delisted, from the day it was delisted, by a unit
+// of 0, by your decision; and an option, a bond or a security known by its
+// CUSIP alone, as the security delisted is before that day, by the mark of
+// the anchor that stands for the day, and on no other day. A
 // day of a CASH account is noted negative_cash when its cash is below 0,
 // and only then. A holding that the day takes as 0 (dust) is within those
 // bounds of 0 as the path rebuilt it, its note naming that many History
@@ -1985,6 +2034,21 @@ var perturbations = []perturbation{
 // before it contradicts, leaves every day before it missing,
 // start_contradicted alone, naming the row, in an issue whose fix edits
 // the start, and changes no other day, nor any stretch (lateStart).
+//
+// And your decision that a security was worth nothing from a day (U5, as
+// revision F3 has it) is drawn: one time in three, an account holds, from
+// before its history, a security known by its CUSIP alone that is delisted
+// on a session after the first, from whose close Schwab values it at 0 and
+// no row moves it at a price other than 0, and your decision says that it
+// was worth nothing from that day (delist). Every exact or rebuilt day
+// from then that holds it prices it at 0, a unit noted worthless, and the
+// days before at its anchors' marks, as any security of a CUSIP alone. The
+// decision moved to an admitted anchor's market date before the delisting,
+// or up to two days before it, which that anchor's mark of other than 0
+// contradicts, leaves every day from then that holds the security missing,
+// worthless_contradicted, naming the anchor, beside the reasons of its
+// other holdings, in an issue whose fix edits the decision, and changes no
+// other day, nor any stretch (earlyWorthless).
 //
 // Each perturbation, made at a row posted between the anchors of a
 // crossable stretch that agrees, and placed by neither by assumption,
@@ -2200,7 +2264,7 @@ func TestSoundness(t *testing.T) {
 	var unanchoredDays, sweepDays, assignedDays, filteredFile atomic.Int64
 	var refused, undatedDays, unconfirmedDays, adjustedDays, restatedDays, endSign, unitDays, soldDays, renamedDays atomic.Int64
 	var noAnchorDays, smallSplitDays, fundWrong, symbolWrong, valuedOff, typedOff, unseenDays, restatedFunds, restatedCredits atomic.Int64
-	var startedDays, endedDays, emptiedDays, uncoveredDays, contradictedDays, firstDays atomic.Int64
+	var startedDays, endedDays, emptiedDays, uncoveredDays, contradictedDays, firstDays, worthlessDays, earlyDays atomic.Int64
 	kinds := []string{"etf", "fund", "money market fund", "option", "bond", "cusip"}
 	kindDays := map[string]*atomic.Int64{}
 	for _, k := range kinds {
@@ -2249,6 +2313,7 @@ func TestSoundness(t *testing.T) {
 					contradictedDays.Add(int64(lateStart(t, rand.New(rand.NewPCG(seed, 61)), tr, o)))
 					firstDays.Add(int64(firstDropped(t, tr, o)))
 					uncoveredDays.Add(int64(endUncovered(t, tr, o)))
+					earlyDays.Add(int64(earlyWorthless(t, rand.New(rand.NewPCG(seed, 73)), tr, o)))
 				}, func() {
 					sm, nm, is, ws := checkSeries(t, o, "")
 					summed.Add(int64(sm))
@@ -2266,6 +2331,7 @@ func TestSoundness(t *testing.T) {
 					startedDays.Add(int64(live.started))
 					endedDays.Add(int64(live.ended))
 					emptiedDays.Add(int64(live.emptied))
+					worthlessDays.Add(int64(live.worthless))
 					later.Add(int64(live.later))
 					unanchoredDays.Add(int64(live.unanchored))
 					sweepDays.Add(int64(live.paired["sweep_split"]))
@@ -2335,6 +2401,8 @@ func TestSoundness(t *testing.T) {
 		{uncoveredDays.Load(), "days from an account's end, by your decision, that no carrier covers, resting on the day before, exact and 0"},
 		{contradictedDays.Load(), "days missing start_contradicted for a start after an account's first event"},
 		{firstDays.Load(), "days before an account's start, by your decision, missing for its first row dropped"},
+		{worthlessDays.Load(), "exact or rebuilt days holding a security delisted at 0, by your decision"},
+		{earlyDays.Load(), "days missing worthless_contradicted for a decision before a mark of the security delisted that is not 0"},
 		{later.Load(), "days held to the truth whose anchor holds a row booked after its market date"},
 		{cut.Load(), "days cut off by days left out of the coverage"},
 		{unknownFile.Load(), "days cut off by days that a History file of unknown completeness covers"},
@@ -2871,6 +2939,85 @@ func lateStart(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	return n
 }
 
+// earlyWorthless records, in tr rendered, your decision that its security
+// delisted was worth nothing from a day before it was delisted: the market
+// date of an admitted anchor of any account that values it at other than 0
+// to the cent, or up to two days before, which that anchor's mark
+// contradicts, as may other anchors' marks from then (worthless_contradicted,
+// U5 as revision F3 has it). Each day of every account from that day that
+// holds the security, by a path, is then missing for it, naming the anchor,
+// beside the reasons of its other holdings, as they were; the issue of the
+// days names the edit of the decision; and no other day changes, nor does a
+// stretch. It returns how many days are missing for it.
+func earlyWorthless(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
+	t.Helper()
+	id := tr.delisted
+	if id == "" {
+		return 0
+	}
+	var marks []*anchor
+	for _, ta := range tr.accounts {
+		for _, x := range o.accounts[ta.id].anchors {
+			if v := x.marketValue(id); x.Admitted && x.MarketDate < tr.worthless && v != nil && *v != 0 {
+				marks = append(marks, x)
+			}
+		}
+	}
+	if len(marks) == 0 {
+		return 0
+	}
+	x := marks[rnd.IntN(len(marks))]
+	early := mustDays(t, x.MarketDate, -rnd.IntN(3))
+	in := tr.render(t)
+	v := in.Instruments[id]
+	v.Worthless = []history.ValWorthless{{Key: "c:" + id, Day: early}}
+	in.Instruments[id] = v
+	after := outcomeOf(t, tr, in)
+	what := fmt.Sprintf("%s worth nothing from %s, though it was delisted on %s and %s values it at other than 0", id, early, tr.worthless, x.Snapshot)
+	checkSeries(t, after, what)
+	n := 0
+	for _, as := range o.series.Accounts {
+		now := seriesOf(t, after, as.AccountID)
+		for k, was := range as.Days {
+			d := now.Days[k]
+			if h := heldOn(was, id); d.Day < early || h == nil || h.Micros == 0 {
+				if !reflect.DeepEqual(d, was) {
+					t.Errorf("%s: account %d's %s is %s %s %v, was %s %s %v", what, as.AccountID, d.Day, d.Mark, worth(d.Cents), d.Reasons,
+						was.Mark, worth(was.Cents), was.Reasons)
+				}
+				continue
+			}
+			n++
+			contradicted, rest := false, []Reason(nil)
+			for _, r := range d.Reasons {
+				if r.Code != "worthless_contradicted" {
+					rest = append(rest, r)
+				} else if slices.Equal(r.IDs, []string{id}) && slices.Contains(r.Refs, x.Snapshot) {
+					contradicted = true
+				}
+			}
+			// The reasons that were the security's alone, as unpriced, give
+			// way to the contradiction; a day that had no other has none.
+			others := slices.DeleteFunc(slices.Clone(was.Reasons), func(r Reason) bool { return slices.Equal(r.IDs, []string{id}) })
+			same := slices.EqualFunc(rest, others, func(a, b Reason) bool { return reflect.DeepEqual(a, b) })
+			if d.Mark != Missing || !contradicted || !same || d.Anchor != was.Anchor || d.Path != was.Path {
+				t.Errorf("%s: account %d's %s is %s %s %s %v; want missing worthless_contradicted naming %s, beside %v, from %s %s",
+					what, as.AccountID, d.Day, d.Mark, d.Path, d.Anchor, d.Reasons, x.Snapshot, others, was.Path, was.Anchor)
+			}
+		}
+	}
+	for account, ss := range o.stretches {
+		if !reflect.DeepEqual(after.stretches[account], ss) {
+			t.Errorf("%s: account %d's stretches change", what, account)
+		}
+	}
+	if i := slices.IndexFunc(after.series.Issues, func(is Issue) bool { return is.Code == "worthless_contradicted" }); n > 0 &&
+		(i < 0 || !strings.HasPrefix(after.series.Issues[i].Fix, "schwabtx edit K:… -worthless DATE, of each key of "+id)) {
+		t.Errorf("%s: the issues are %+v; want one of worthless_contradicted whose fix edits the decision", what, after.series.Issues)
+	}
+	return n
+}
+
 // firstDropped records, in tr rendered, for each account that your
 // decision says started and whose first event's row the anchor after its
 // zero anchor holds, your decision that it started on the day of that
@@ -3130,8 +3277,10 @@ func ceilCents(micros int64, price *big.Rat) int64 {
 // read served no close above 0 of, of a fund whose closes are not
 // verified, or of an instrument that takes no close, by the anchor's mark:
 // the market values of its positions of it, each to the cent, over their
-// quantity; or, the money market fund, by its unit, 1. A day of a CASH
-// account is noted negative_cash when its cash is below 0, and only then.
+// quantity; or, the money market fund, by its unit, 1, and the security
+// delisted, from the day it was delisted, by a unit of 0 from the key of
+// your decision. A day of a CASH account is noted negative_cash when its
+// cash is below 0, and only then.
 //
 // Its holdings are what the account held at the end of the day, each
 // instrument within 50 millionths for each History row of it on the path
@@ -3271,6 +3420,12 @@ func checkTruthBut(t *testing.T, tr *truth, o *outcome, what string, skip func(i
 						continue
 					}
 					price[h.ID] = markPrice(x, h.ID)
+				case p.Source == priceUnit && h.ID == tr.delisted:
+					if day.Day < tr.worthless || p.PerUnit != 0 || p.Session != session || p.From != "K:c:"+h.ID || h.Basis != (Ratio{1, 1}) {
+						t.Errorf("%saccount %d's %s prices %s at %v a unit from %s, of the session %s, times %v; want 0 from K:c:%s, of %s, times 1, "+
+							"from %s, the day it was delisted", what, ta.id, day.Day, h.ID, p.PerUnit, p.From, p.Session, h.Basis, h.ID, session, tr.worthless)
+					}
+					price[h.ID] = new(big.Rat)
 				case p.Source == priceUnit:
 					if h.ID != tr.mmf || p.PerUnit != 1 || p.Session != session || h.Basis != (Ratio{1, 1}) {
 						t.Errorf("%saccount %d's %s prices %s at %v a unit, of the session %s, times %v; want the money market fund at 1, of %s, times 1",
@@ -3716,6 +3871,9 @@ func checkDays(t *testing.T, tr *truth, o *outcome) liveness {
 					if k := tr.kindOf(h.ID); k != "" {
 						live.kinds[k]++
 					}
+					if h.ID == tr.delisted && h.Price != nil && h.Price.Source == priceUnit {
+						live.worthless++
+					}
 				}
 			default:
 				for _, r := range day.Reasons {
@@ -3789,8 +3947,11 @@ type liveness struct {
 	// from an end on the day whose rows emptied the account.
 	held, later, empty, started, ended, emptied int
 	// kinds count the instruments besides plain stocks that the exact and
-	// rebuilt days hold, by kind (kindOf), a day once for each.
-	kinds map[string]int
+	// rebuilt days hold, by kind (kindOf), a day once for each; and
+	// worthless the exact and rebuilt days that hold the security delisted
+	// at 0, by your decision.
+	kinds     map[string]int
+	worthless int
 	// unanchored are the days missing for an instrument that takes no close
 	// on a day that no anchor stands for; and paired those missing for one
 	// row of a pair that enters the day by an anchor's path and the other

@@ -452,9 +452,14 @@ func TestValuationInput(t *testing.T) {
 // cash besides, and the rows that move the shares and ...398's position of
 // META join it by that id (F6). Two keys of one id that your decision says
 // differ, or whose securities hold two CUSIPs, are a conflict that the
-// instrument says; and the input of ...135 alone, and that of ...783
-// alone, holds each instrument as the whole input does, AAPL with its
-// conflict, though each account holds one of AAPL's two securities. A
+// instrument says. Your decision that a key's security was worth nothing
+// from a day is the instrument's, on any key of any of its securities,
+// such as c:037833100, AAPL's CUSIP, which is not among its keys: AAPL is
+// worthless from the days of both its securities, the earlier first, and
+// 00507V109, whose decision is withdrawn, from none. The input of ...135
+// alone, and that of ...783 alone, holds each instrument as the whole
+// input does, AAPL with its conflict and its days, though each account
+// holds one of AAPL's two securities. A
 // fund that a snapshot holds with a CUSIP and no symbol, and that a History
 // row buys by that CUSIP, is one instrument of that id. A position whose
 // quantity is off the grid has none, and no problems; one sent a string
@@ -528,6 +533,11 @@ func TestValuationInputJoinsByID(t *testing.T) {
 	}
 
 	decide(t, s, Decision{Kind: "security", Subject: "k:i:1973757747", Value: "differ k:s:FILE:AAPL@2022-11-01"})
+	for _, d := range []struct{ key, day string }{
+		{"c:037833100", "2026-11-09"}, {"s:FILE:AAPL@2022-11-01", "2026-11-06"}, {"c:00507V109", "2026-11-06"}, {"c:00507V109", "auto"},
+	} {
+		decide(t, s, Decision{Kind: "security", Subject: "worthless:k:" + d.key, Value: d.day})
+	}
 	at := time.Date(2026, time.November, 11, 21, 5, 0, 0, time.UTC)
 	importFile(t, s, "snapshots.jsonl", snapshotLine(t, at,
 		fixtureAccount(t, individual, `"cusip": "922908769"`, `"cusip": "921937835"`,
@@ -544,6 +554,10 @@ func TestValuationInputJoinsByID(t *testing.T) {
 		if got := in.Instruments[id].Conflict; got != want {
 			t.Errorf("%s's conflict is %q, want %q", id, got, want)
 		}
+	}
+	if got, want := in.Instruments["AAPL"].Worthless, []ValWorthless{{"s:FILE:AAPL@2022-11-01", "2026-11-06"}, {"c:037833100", "2026-11-09"}}; !reflect.DeepEqual(got, want) ||
+		in.Instruments["00507V109"].Worthless != nil {
+		t.Errorf("AAPL is worthless from %+v, want %+v, and 00507V109 from %+v, want none", got, want, in.Instruments["00507V109"].Worthless)
 	}
 
 	positions = map[string]ValPosition{}

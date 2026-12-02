@@ -332,7 +332,10 @@ func TestPairDecisionsAcrossAccounts(t *testing.T) {
 // before the start before, the end first, and a start moves past an end
 // withdrawn with it; a decision withdrawn, auto, leaves the other free.
 // They book nothing otherwise, and the account's detail shows them, named
-// so.
+// so. The day from which a key's security was worth nothing is a day of a
+// key the store holds; recorded and withdrawn, it groups no keys and
+// derives nothing again, books nothing otherwise, and the key's detail
+// shows it, named so.
 func TestDecide(t *testing.T) {
 	t.Parallel()
 	s := newStore(t, Options{})
@@ -356,6 +359,12 @@ func TestDecide(t *testing.T) {
 		{Decision{Kind: "security", Subject: "k:i:5", Value: "auto"}, "no instrument key K:i:5 in the store"},
 		{Decision{Kind: "security", Subject: "k:i:4417302", Value: "join k:i:4417355"}, `a security decision is same K…, differ K… or auto, not "join k:i:4417355"`},
 		{Decision{Kind: "security", Subject: "k:i:4417302", Value: "same k:i:4417302"}, "K:i:4417302 cannot be decided same itself"},
+		{Decision{Kind: "security", Subject: "worthless:k:i:5", Value: "2024-01-02"}, "no instrument key K:i:5 in the store"},
+		{Decision{Kind: "security", Subject: "worthless:i:4417302", Value: "2024-01-02"}, "no instrument key i:4417302 in the store"},
+		{
+			Decision{Kind: "security", Subject: "worthless:k:i:4417302", Value: "same k:i:4417355"},
+			`the day from which K:i:4417302 was worth nothing is a day, YYYY-MM-DD, or auto, not "same k:i:4417355"`,
+		},
 		{Decision{Kind: "account", Subject: "acct:9", Value: "auto"}, "no account acct:9 in the store"},
 		{Decision{Kind: "account", Subject: "acct:1", Value: "kind="}, `an account decision is kind=TEXT or auto, not "kind="`},
 		{Decision{Kind: "account", Subject: "acct:9:start", Value: "2024-01-02"}, "no account acct:9 in the store"},
@@ -367,6 +376,10 @@ func TestDecide(t *testing.T) {
 		{Decision{Kind: "category", Subject: "a:1:73508261946", Value: "12345678"}, `unknown category "...678"; one of`},
 		{Decision{Kind: "count", Subject: "a:1:73508261946", Value: "12345678"}, `a count decision is yes, no or auto, not "...678"`},
 		{Decision{Kind: "security", Subject: "k:i:4417302", Value: "12345678"}, `a security decision is same K…, differ K… or auto, not "...678"`},
+		{
+			Decision{Kind: "security", Subject: "worthless:k:i:4417302", Value: "12345678"},
+			`the day from which K:i:4417302 was worth nothing is a day, YYYY-MM-DD, or auto, not "...678"`,
+		},
 		{Decision{Kind: "account", Subject: "acct:1", Value: "12345678"}, `an account decision is kind=TEXT or auto, not "...678"`},
 		{Decision{Kind: "account", Subject: "acct:12345678:end", Value: "2024-01-02"}, "no account acct:...678 in the store"},
 		{Decision{Kind: "12345678", Subject: "acct:1", Value: "auto"}, `schwabtx takes no decision of kind "...678"`},
@@ -502,12 +515,54 @@ func TestDecide(t *testing.T) {
 	if a, b := securityOf(t, s, "i:4417302"), securityOf(t, s, "i:4417355"); a != b {
 		t.Errorf("keys decided the same are in %s and %s", a, b)
 	}
+	// A key's worthless day, recorded and withdrawn, groups no keys and
+	// derives nothing again: the write that checks it marks nothing to
+	// group or derive, no entry is booked otherwise, and the keys keep
+	// their securities. The key's detail shows it, named so, beside the
+	// decision that names the key.
+	worthless := Decision{Kind: "security", Subject: "worthless:k:i:4417355", Value: "2024-03-01"}
+	if err := s.withWrite(t.Context(), "checking", func(w *wtx) error {
+		_, err := checkDecision(w, worthless)
+		if w.regroup || len(w.touched) > 0 || w.files || w.sessions {
+			t.Errorf("checking a worthless day marks the write to group the keys %v, to derive %v, the files %v and the sessions %v",
+				w.regroup, w.touched, w.files, w.sessions)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	keys := storeStrings(t, s, "SELECT key || ' ' || security_key FROM security_keys ORDER BY key")
+	ledger = storeStrings(t, s, "SELECT ref || ' ' || category || ' ' || coalesce(security_key, '') FROM ledger ORDER BY ref")
+	for _, day := range []string{"2024-03-01", "auto"} {
+		worthless.Value = day
+		if d := decide(t, s, worthless); len(d.Changes) != 0 {
+			t.Errorf("the worthless day %s changed %+v", day, d.Changes)
+		}
+	}
+	if got := storeStrings(t, s, "SELECT key || ' ' || security_key FROM security_keys ORDER BY key"); !slices.Equal(got, keys) {
+		t.Errorf("after a worthless day, the keys' securities are %q, were %q", got, keys)
+	}
+	if got := storeStrings(t, s, "SELECT ref || ' ' || category || ' ' || coalesce(security_key, '') FROM ledger ORDER BY ref"); !slices.Equal(got, ledger) {
+		t.Errorf("a worthless day booked the ledger otherwise: %q, was %q", got, ledger)
+	}
+	detail, err = s.Lookup(t.Context(), "K:i:4417355", "")
+	decided = nil
+	for _, sec := range detail.Sections {
+		for _, line := range sec.Lines {
+			if _, rest, ok := strings.Cut(line, "  "); ok && sec.Title == "Your decisions" {
+				decided = append(decided, rest)
+			}
+		}
+	}
+	if want := []string{"security  same k:i:4417355", "security worthless  2024-03-01", "security worthless  auto"}; err != nil || !slices.Equal(decided, want) {
+		t.Errorf("K:i:4417355's detail shows the decisions %q, %v; want %q", decided, err, want)
+	}
 	decide(t, s, Decision{Kind: "account", Subject: "acct:1", Value: "auto"})
 	if got := storeStrings(t, s, "SELECT coalesce(kind, 'none') FROM accounts WHERE account_id = 1"); !slices.Equal(got, []string{"none"}) {
 		t.Errorf("the account's kind, withdrawn, is %q", got)
 	}
-	if n := storeInt(t, s, "SELECT count(*) FROM decision"); n != 17 {
-		t.Errorf("the log holds %d decisions, want 17", n)
+	if n := storeInt(t, s, "SELECT count(*) FROM decision"); n != 19 {
+		t.Errorf("the log holds %d decisions, want 19", n)
 	}
 }
 

@@ -667,11 +667,11 @@ func TestClassifyOverride(t *testing.T) {
 
 // No output of the store's commands holds a full account number, unless
 // -show-accounts or -raw asks for one: the import's report, status, its
-// review and its details, edit, of an account's kind, start and end too,
-// the exports, Portfolio Performance's and Ghostfolio's too, and the
-// store's own commands. An export with
-// -show-accounts to a file is readable only by you, and says that it holds
-// full numbers.
+// review and its details, edit, of an account's kind, start and end and of
+// a key's worthless day too, which edit says back with what it means, the
+// exports, Portfolio Performance's and Ghostfolio's too, and the store's
+// own commands. An export with -show-accounts to a file is readable only
+// by you, and says that it holds full numbers.
 func TestStoreCommandsMaskNumbers(t *testing.T) {
 	offline(t)
 	store := newStoreFile(t)
@@ -704,6 +704,21 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 		{"export", "-format", "ghostfolio", "-dir", filepath.Join(dir, "ghostfolio")},
 	} {
 		run(args...)
+	}
+	// A key's worthless day, in either form of a date, is said back with
+	// what it means, and auto withdraws it.
+	const key = "K:s:FILE:ABCD@2026-10-01"
+	for _, c := range []struct{ value, said string }{
+		{"09/02/2026", key + " -worthless 2026-09-02: recorded; no transaction is booked otherwise\n  " + key +
+			": its security is worth 0 on each day from 2026-09-02, in every account, unless a mark or a trade's price from that day is not 0\n"},
+		{"auto", key + " -worthless auto: recorded; no transaction is booked otherwise\n  " + key +
+			": your decision of the day from which its security was worth nothing is withdrawn\n"},
+	} {
+		out, _ := mustRun(t, "edit", key, "-worthless", c.value)
+		if out != c.said {
+			t.Errorf("edit %s -worthless %s printed %q, want %q", key, c.value, out, c.said)
+		}
+		outputs = append(outputs, "edit\n"+out)
 	}
 	f := refIn(t, strings.Join(outputs, "\n"), `F[0-9a-f]{8,}`)
 	run("status", f)

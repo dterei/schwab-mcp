@@ -83,9 +83,9 @@ func issuesOf(s *Series) []Issue {
 
 // instrumentCauses are the codes of reasons whose cause is an instrument's
 // price, which a fix, where there is one, acts on: a snapshot of each day,
-// the worthless decision of U5, a read of its prices, or the securities
-// that share its id.
-var instrumentCauses = []string{"zero_mark", "no_candle", "no_price_read", "unpriced", "fund_unverified", "future", "id_conflict"}
+// your decision that it was worth nothing from a day (U5), a read of its
+// prices, or the securities that share its id.
+var instrumentCauses = []string{"zero_mark", "worthless_contradicted", "no_candle", "no_price_read", "unpriced", "fund_unverified", "future", "id_conflict"}
 
 // causeOf returns a key that names r's cause, by which its issue groups
 // the reasons of an account's days (§8.2 step 12 of the design: by code
@@ -256,7 +256,13 @@ func (s *Series) fix(i *Issue) string {
 	case "unpriced", "fund_unverified":
 		return "none for the days past; a snapshot of each day from now on prices it by its mark: schwabtx snapshot, then schwabtx import"
 	case "zero_mark":
-		return "none yet: open question U5, whether a holding that Schwab values at 0 is worth 0"
+		return fmt.Sprintf("schwabtx edit K:… -worthless DATE, of a key of %s, when it was worth nothing from DATE, as a delisted security "+
+			"that Schwab values at 0 may be: DATE on or before %s, the issue's first day; else none: the store holds no other price of it on those days",
+			id, i.Runs[0][0])
+	case "worthless_contradicted":
+		return fmt.Sprintf("schwabtx edit K:… -worthless DATE, of each key of %s whose decision the issue's text names, DATE after the last day "+
+			"on which the snapshots and rows that it names value or move it at other than 0; or schwabtx edit K:… -worthless auto, of each of them, "+
+			"which withdraws your decision", id)
 	case "future":
 		return "none: the series does not value a future, or an option on one"
 	case "no_price_read":

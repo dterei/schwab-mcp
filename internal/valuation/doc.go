@@ -139,8 +139,9 @@
 // a bond, a security known by its CUSIP alone, a fund whose closes nothing
 // has verified, and a stock on a session that its read served no candle
 // of, as of a halt, but within five sessions of a split's credit of it. A
-// market value of 0, as Schwab sent it, is no price, a future is never
-// priced, and no trade's price is ever used.
+// market value of 0, as Schwab sent it, is no price (zero_mark), unless
+// your decision says that the security was worth nothing by then; a future
+// is never priced, and no trade's price is ever used.
 //
 // A close is the price of a share on the basis of its read, which Schwab
 // adjusts for every split it has applied, and a holding is worth its
@@ -271,6 +272,25 @@
 // (D24), which the uniform rule applies to, and whose old CUSIP a path
 // holds below 0. An id that two securities may share, which your decision
 // or two CUSIPs say, is never priced (id_conflict).
+//
+// Your decision that a security was worth nothing from a day (U5, as
+// revision F3 has it: schwabtx edit K:… -worthless DATE), as a delisted
+// one that Schwab values at 0 may be, prices its instrument at 0 on each
+// day from then, in every account: a unit of 0, noted worthless, naming
+// the decision, in place of every other observation and of whatever
+// leaves the basis of its closes in doubt, since a holding of it is then
+// worth 0 whatever its quantity. A decision on any key of a security whose
+// instrument it is applies to the instrument, and of the decisions on two
+// of its keys the earliest day holds, the note naming both. A mark of 0
+// before the day is still no price. An admitted anchor of a market date on
+// or after the day that values a position of it at other than 0, to the
+// cent, or a counted row booked on or after it that moves it at a price
+// other than 0, contradicts the decision: no day from then that holds the
+// instrument is priced (worthless_contradicted), naming them, and the days
+// before are as they were. A close contradicts nothing, since a delisted
+// security's ticker may be another's by then, nor does a row without a
+// day. An id that two securities may share is still never priced, nor is
+// a future.
 //
 // Compute gives, of the set of accounts that the input was read for, every
 // calendar day of each account, with where its holdings come from, their

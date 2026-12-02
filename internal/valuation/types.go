@@ -161,18 +161,22 @@ type Ratio struct {
 type Price struct {
 	// Source is close (the session's close, as a read of daily prices
 	// served it), mark (an anchor's market value of the position, per
-	// unit) or unit (1, a money market fund's).
+	// unit) or unit (1, a money market fund's, or 0, by your decision that
+	// the security was worth nothing from a day on or before the day's).
 	Source string
 	// Session is the session it is of: the day's, or the last before it.
 	Session nytime.Date
 	// PerUnit is the price of a share; of a contract, its multiplier in
-	// it, for a mark; 1 for a unit. A mark's is the nearest float to its
-	// market value, each position's rounded to the cent, over its
+	// it, for a mark; 1 or 0 for a unit. A mark's is the nearest float to
+	// its market value, each position's rounded to the cent, over its
 	// quantity, which values the holding exactly.
 	PerUnit float64
 	// From is where it comes from: a read of prices, P and its number, or
-	// a snapshot, S and its number: the anchor of a mark, or, of a unit,
-	// the first admitted anchor that holds the fund as a MUTUAL_FUND.
+	// a snapshot, S and its number: the anchor of a mark, or, of a unit of
+	// 1, the first admitted anchor that holds the fund as a MUTUAL_FUND;
+	// or, of a unit of 0, K and the key whose decision it is, the earliest
+	// of the instrument's keys' decisions (schwabtx edit K:… -worthless
+	// DATE).
 	From string
 }
 
@@ -394,16 +398,16 @@ type Reason struct {
 // An Issue is one cause of missing days of an account, with the days it
 // makes missing and what fixes it. The cause is a reason's code and what
 // its fix acts on (§8.2 step 12 of the design): of an instrument's price
-// (zero_mark, no_candle, no_price_read, unpriced, fund_unverified, future,
-// id_conflict), the instrument, whichever anchors, reads or sessions its
-// days' reasons name, so that Schwab's marks of 0 of one instrument at
-// each anchor are one issue, as are the sessions of a halt; of a run of
-// days that no carrier covers (not_whole, before_history), the run that
-// the reason's text names, so that two runs are two issues; and of any
-// other, the reason's IDs and Refs, such as the row of unknown_row or of a
-// doubt, the anchor and the row of posting_assumed, the instrument of
-// negative_holding, the anchors of disagrees, the snapshots of no_anchor,
-// or none, of before_calendar.
+// (zero_mark, worthless_contradicted, no_candle, no_price_read, unpriced,
+// fund_unverified, future, id_conflict), the instrument, whichever
+// anchors, reads or sessions its days' reasons name, so that Schwab's
+// marks of 0 of one instrument at each anchor are one issue, as are the
+// sessions of a halt; of a run of days that no carrier covers (not_whole,
+// before_history), the run that the reason's text names, so that two runs
+// are two issues; and of any other, the reason's IDs and Refs, such as the
+// row of unknown_row or of a doubt, the anchor and the row of
+// posting_assumed, the instrument of negative_holding, the anchors of
+// disagrees, the snapshots of no_anchor, or none, of before_calendar.
 type Issue struct {
 	AccountID int64
 	Code      string

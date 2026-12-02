@@ -108,17 +108,44 @@ type instrumentPrices struct {
 	// step reads them, and marking does not.
 	marked bool
 	halts  map[nytime.Date]bool
+	// worthless is the day from which your decision says that it was worth
+	// nothing, "" when none does, and worth its observation of each day
+	// from then, which takes the place of every other, its cuts' too: a
+	// unit of 0, or none when a mark or a trade says otherwise
+	// (worthlessOf).
+	worthless nytime.Date
+	worth     observation
+}
+
+// zeroOn reports whether ip is worth 0 on the day d, by your decision
+// that it was worth nothing from that day or before, which nothing
+// contradicts, so that what a day holds of it does not matter to its
+// value.
+func (ip *instrumentPrices) zeroOn(d nytime.Date) bool {
+	return ip != nil && ip.worthless != "" && d >= ip.worthless && ip.worth.price != nil
 }
 
 // observe returns the observation of a holding of the instrument id in the
 // account of the id account at the end of the day c, whose holdings come
-// from the anchor from, nil for none: none, when its basis (basisOf,
-// check) leaves the day unpriced, with every reason that does; else a
-// mark, a close or a unit, a close with the day's B.
+// from the anchor from, nil for none: from the day from which your
+// decision says that it was worth nothing, a unit of 0, or none when that
+// is contradicted (worthlessOf), whatever its basis; else none, when its
+// basis (basisOf, check) leaves the day unpriced, with every reason that
+// does; else a mark, a close or a unit, a close with the day's B.
 func (p *prices) observe(account int64, id string, c calendarDay, from *anchor) observation {
 	ip := p.ids[id]
 	if ip == nil {
 		return observation{reasons: []Reason{{Code: "unpriced", IDs: []string{id}, Text: "nothing prices " + id}}}
+	}
+	if ip.worthless != "" && c.day >= ip.worthless {
+		o := ip.worth
+		if o.price != nil {
+			price := *o.price
+			price.Session = c.session
+			o.price, o.notes = &price, slices.Concat(o.notes, ip.notes)
+		}
+		o.basis = Ratio{1, 1}
+		return o
 	}
 	b := ip.basis[account]
 	var cuts []Reason
@@ -294,13 +321,14 @@ func (a *account) mark(p place, pr *prices, instruments map[string]history.ValIn
 // share that a later split restates, twice as many at half the price,
 // leaves a path that holds half of them before it. Of an instrument that
 // the day holds, the prices step leaves the holding unpriced for the same
-// reason (observe).
+// reason (observe). Of one worth 0 on the day by your decision (zeroOn),
+// what the day holds of it does not matter.
 func (a *account) restatedIn(p place, pr *prices) []Reason {
 	var out []Reason
 	for _, d := range a.restated {
 		for _, id := range d.r.exact {
 			ip := pr.ids[id]
-			if p.held.micros[id] != 0 || ip == nil || ip.basis[a.ID] == nil {
+			if p.held.micros[id] != 0 || ip == nil || ip.basis[a.ID] == nil || ip.zeroOn(p.day) {
 				continue
 			}
 			for _, k := range ip.basis[a.ID].cuts {
@@ -323,11 +351,13 @@ func (a *account) restatedIn(p place, pr *prices) []Reason {
 // when no row of it is booked between the credit and the day, since it
 // then holds what the account held, or that times the split's ratio, which
 // is 0 only when that is. Of an instrument that the day holds, the prices
-// step leaves the holding unpriced for the same reasons (observe).
+// step leaves the holding unpriced for the same reasons (observe); of one
+// worth 0 on the day by your decision (zeroOn), what the day holds of it
+// does not matter.
 func (a *account) emptyIn(p place, pr *prices) []Reason {
 	var out []Reason
 	for _, l := range pr.lacking[a.ID] {
-		if p.held.micros[l.id] != 0 {
+		if p.held.micros[l.id] != 0 || pr.ids[l.id].zeroOn(p.day) {
 			continue
 		}
 		for _, k := range l.cuts {

@@ -474,6 +474,9 @@ your decision.
 -same K:…            another key of the same security (REF is a key, K:…)
 -differ K:…          another key of a different security
 -auto                withdraw your -same and -differ decisions on a key
+-worthless DATE      the day from which a key's security was worth nothing, as a
+                     delisted one that Schwab values at 0: every day from it is
+                     priced at 0, in every account
 -kind TEXT           an account's kind (taxable, ira, roth, ...)
 -start DATE          the day an account started: it held nothing before it
 -end DATE            the day an account emptied: every day from it is worth 0

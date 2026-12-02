@@ -2,6 +2,7 @@ package valuation
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"math"
 	"reflect"
@@ -784,5 +785,136 @@ func TestIDConflict(t *testing.T) {
 	}
 	if d := dayOf(t, s, "2026-05-04"); !sameCents(d.KnownCents, new(int64(5000))) {
 		t.Errorf("2026-05-04's known part is %s, want 50.00, AAA's", worth(d.KnownCents))
+	}
+}
+
+// Your decision that a security was worth nothing from a day (U5,
+// schwabtx edit K:… -worthless DATE) prices its instrument at 0 on each day
+// from then, in every account, a unit of 0 from the key decided, noted
+// worthless, naming the decision, whatever else would price it or leave
+// it unpriced: 00507V109, known by its CUSIP alone, from 2026-05-06 in
+// account 1, rebuilt and exact, and in account 2, whose anchor S3 is of
+// 2026-05-05. The days before are priced as they were: S1's and S3's marks
+// of 0 leave their days zero_mark, and the day between them and the
+// decision is unpriced, as of no anchor. A decision on any key of an id
+// applies to the id, and of two of its keys' decisions the series takes
+// the earliest and names both: XYZ, a ticker whose read serves closes of
+// 10 on every day, which contradict nothing, since its ticker may be
+// another's by then, is worth 0 from 2026-05-05, the day of the decision
+// on its key s:FILE:XYZ@2022-11-01, not from 2026-05-07, that of the
+// decision on i:1854092; its days are noted joined_by_id too. A mark at 0
+// of a later day, S2's, adds 0 to the closes against Schwab's marks.
+//
+// A mark or a trade's price of a day from the decision's that is not 0
+// contradicts it, in any account: S4, of account 1, values 00507V109 at
+// 12.50 on 2026-05-08, and T1, of account 2, buys one on 2026-05-07 at
+// 0.50. Every day from 2026-05-06 that holds it, in both accounts, is then
+// missing, worthless_contradicted, naming both, one issue of each account
+// with its fix; the days before are as they were, and XYZ is worth 0 still.
+func TestWorthless(t *testing.T) {
+	t.Parallel()
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	instruments := map[string]history.ValInstrument{
+		"00507V109": {
+			ID: "00507V109", Kind: "cusip", Symbol: "00507V109", Keys: []string{"c:00507V109"},
+			Worthless: []history.ValWorthless{{Key: "c:00507V109", Day: "2026-05-06"}},
+		},
+		"XYZ": {
+			ID: "XYZ", Kind: "stock", Symbol: "XYZ", Keys: []string{"i:1854092", "s:FILE:XYZ@2022-11-01"},
+			Worthless: []history.ValWorthless{{Key: "s:FILE:XYZ@2022-11-01", Day: "2026-05-05"}, {Key: "i:1854092", Day: "2026-05-07"}},
+		},
+	}
+	closes := map[nytime.Date]float64{"2026-05-04": 10, "2026-05-05": 10, "2026-05-06": 10, "2026-05-07": 10, "2026-05-08": 10}
+	prices := map[string]*history.ValPrices{"XYZ": readOf(t, "P1", "2026-04-27", "2026-05-08", at("2026-05-09", 7, 0), closes)}
+	input := func(contradicted bool) *history.ValuationInput {
+		snapshots := []history.ValSnapshot{
+			snapshotOf(t, "S1", 1, at("2026-05-04", 16, 5), 100000, held{"00507V109", 10_000_000, 0}, held{"XYZ", 3_000_000, 10}),
+			snapshotOf(t, "S2", 1, at("2026-05-07", 16, 5), 100000, held{"00507V109", 10_000_000, 0}, held{"XYZ", 3_000_000, 0}),
+			snapshotOf(t, "S3", 2, at("2026-05-05", 16, 5), 50000, held{"00507V109", 5_000_000, 0}),
+		}
+		var rows []history.ValRow
+		if contradicted {
+			snapshots = append(snapshots, snapshotOf(t, "S4", 1, at("2026-05-08", 16, 5), 100000, held{"00507V109", 10_000_000, 1.25}, held{"XYZ", 3_000_000, 0}))
+			buy := history.ValMove{Instrument: "00507V109", Micros: new(int64(1_000_000)), Price: new(0.5)}
+			rows = append(rows, ofAccount2(apiRow("T1", "2026-05-07", at("2026-05-07", 10, 0), -50, buy)))
+		}
+		return coveringOf(pricedInput(rows, instruments, prices, snapshots...), 2, "api", dayRun{"2026-04-27", "2026-05-20"})
+	}
+	now := at("2026-05-09", 12, 0)
+
+	s := valued(t, input(false), "2026-05-04", "2026-05-08", now, nil)
+	accountDays(t, "worthless, account 1", s, 1, map[string]string{
+		"2026-05-04": "missing at S1 zero_mark",
+		"2026-05-05": "missing forward S1 unpriced",
+		"2026-05-06": "rebuilt forward S1 worthless worthless joined_by_id",
+		"2026-05-07": "exact at S2 worthless worthless joined_by_id",
+		"2026-05-08": "rebuilt forward S2 one_sided worthless worthless joined_by_id",
+	})
+	accountDays(t, "worthless, account 2", s, 2, map[string]string{
+		"2026-05-04":             "missing back S3 unpriced",
+		"2026-05-05":             "missing at S3 zero_mark",
+		"2026-05-06..2026-05-08": "rebuilt forward S3 one_sided worthless",
+	})
+	cusip := Reason{
+		Code: "worthless", IDs: []string{"00507V109"},
+		Text: "00507V109 was worth nothing from 2026-05-06, by your decision on K:c:00507V109: it is worth 0 on each day from then, in every account",
+	}
+	xyz := Reason{
+		Code: "worthless", IDs: []string{"XYZ"},
+		Text: "XYZ was worth nothing from 2026-05-05, by your decisions on K:s:FILE:XYZ@2022-11-01, from 2026-05-05, and K:i:1854092, " +
+			"from 2026-05-07, of which the series takes the earliest: it is worth 0 on each day from then, in every account",
+	}
+	d := dayOf(t, s, "2026-05-06")
+	if !sameCents(d.Cents, new(int64(100000))) || len(d.Notes) != 3 || !sameReason(d.Notes[0], cusip) || !sameReason(d.Notes[1], xyz) {
+		t.Errorf("account 1's 2026-05-06 is %s, noted %+v; want 1,000.00, noted\n%+v\n%+v", worth(d.Cents), d.Notes, cusip, xyz)
+	}
+	for _, h := range d.Holdings {
+		key := map[string]string{"00507V109": "K:c:00507V109", "XYZ": "K:s:FILE:XYZ@2022-11-01"}[h.ID]
+		if want := (Price{Source: "unit", Session: "2026-05-06", PerUnit: 0, From: key}); h.Price == nil || *h.Price != want || !sameCents(h.Cents, new(int64(0))) {
+			t.Errorf("account 1's holding of %s on 2026-05-06 is priced %+v, worth %s; want %+v, worth 0.00", h.ID, h.Price, worth(h.Cents), want)
+		}
+	}
+	if f := dayOf(t, s, "2026-05-07").Schwab; f == nil || !sameCents(f.DiffCents, new(int64(0))) || f.PriceCents != 0 {
+		t.Errorf("S2's figure beside 2026-05-07 is %+v, want no difference", f)
+	}
+	if d := dayOf(t, s, "2026-05-04"); !sameCents(d.KnownCents, new(int64(103000))) {
+		t.Errorf("account 1's 2026-05-04 knows %s, want 1,030.00, its cash and XYZ at its close", worth(d.KnownCents))
+	}
+
+	s = valued(t, input(true), "2026-05-04", "2026-05-08", now, nil)
+	accountDays(t, "worthless contradicted, account 1", s, 1, map[string]string{
+		"2026-05-04": "missing at S1 zero_mark",
+		"2026-05-05": "missing forward S1 unpriced",
+		"2026-05-06": "missing forward S1 worthless_contradicted",
+		"2026-05-07": "missing at S2 worthless_contradicted",
+		"2026-05-08": "missing at S4 worthless_contradicted",
+	})
+	accountDays(t, "worthless contradicted, account 2", s, 2, map[string]string{
+		"2026-05-04":             "missing back S3 unpriced",
+		"2026-05-05":             "missing at S3 zero_mark",
+		"2026-05-06..2026-05-08": "missing forward S3 worthless_contradicted",
+	})
+	contradicted := Reason{
+		Code: "worthless_contradicted", IDs: []string{"00507V109"}, Refs: []string{"S4", "T1"},
+		Text: "00507V109 was worth nothing from 2026-05-06, by your decision on K:c:00507V109, but S4 of a day from then valued it at other than 0, " +
+			"and T1 booked from then moved it at a price other than 0, the first on 2026-05-07: no day from then that holds it is priced",
+	}
+	if r := reasonOf(t, s, "2026-05-06", "worthless_contradicted"); !sameReason(r, contradicted) {
+		t.Errorf("the reason is\n%+v, want\n%+v", r, contradicted)
+	}
+	if d := dayOf(t, s, "2026-05-06"); !sameCents(d.KnownCents, new(int64(100000))) {
+		t.Errorf("account 1's 2026-05-06 knows %s, want 1,000.00, its cash and XYZ at 0", worth(d.KnownCents))
+	}
+	var issues []string
+	for _, is := range s.Issues {
+		if is.Code == "worthless_contradicted" {
+			issues = append(issues, fmt.Sprintf("A%d %v %d %s", is.AccountID, is.Refs, is.Days, is.Fix))
+		}
+	}
+	fix := "schwabtx edit K:… -worthless DATE, of each key of 00507V109 whose decision the issue's text names, DATE after the last day on which " +
+		"the snapshots and rows that it names value or move it at other than 0; or schwabtx edit K:… -worthless auto, of each of them, " +
+		"which withdraws your decision"
+	if want := []string{"A1 [S4 T1] 3 " + fix, "A2 [S4 T1] 3 " + fix}; !slices.Equal(issues, want) {
+		t.Errorf("the issues of worthless_contradicted are\n%q, want\n%q", issues, want)
 	}
 }

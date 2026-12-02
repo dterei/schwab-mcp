@@ -203,7 +203,8 @@ func demoInput(t *testing.T) *history.ValuationInput {
 //   - ...135 is missing on every day. Its anchors' days, 2026-11-06 to
 //     2026-11-08 at S1 and 2026-11-10 at S7, are zero_mark, since Schwab
 //     values 00507V109 at 0 (U5): one issue of both anchors, since what
-//     would settle it is a decision of the instrument. Each shows its
+//     settles it is a decision of the instrument, that it was worth
+//     nothing from 2026-11-06 or before (TestDemoWorthless). Each shows its
 //     known part, its cash, AAPL and VTI at their closes and SWVXX, a
 //     money market fund, at 1, and Schwab's figure without a difference.
 //     The other days are not_whole: nothing covers 2025-06-02 on,
@@ -233,7 +234,7 @@ func demoInput(t *testing.T) *history.ValuationInput {
 // anchors' days only, which D28 does not check; and no day is rebuilt, nor
 // does a row fall in ...398's unconfirmed window, so no doubt or check of a
 // path applies. The worthless decision (F3), not these commits, is what
-// would make ...135 exact on its anchors' days.
+// makes ...135 exact on its anchors' days (TestDemoWorthless).
 //
 // Left to itself, the series starts on 2026-11-06, the first day that a
 // path reaches.
@@ -373,7 +374,7 @@ func TestDemoGolden(t *testing.T) {
 		{
 			AccountID: 2, Code: "zero_mark", IDs: []string{"00507V109"}, Refs: []string{"S1", "S7"},
 			Runs: [][2]nytime.Date{run("2026-11-06", "2026-11-08"), run("2026-11-10", "2026-11-10")}, Days: 4, Recovers: 4,
-			Text: "S1 and S7 value 00507V109 at 0, which is no price", Fix: "none yet: open question U5, whether a holding that Schwab values at 0 is worth 0",
+			Text: "S1 and S7 value 00507V109 at 0, which is no price", Fix: zeroFix("2026-11-06"),
 		},
 		{
 			AccountID: 3, Code: "no_anchor", Refs: []string{"S3", "S6", "S9"}, Runs: [][2]nytime.Date{run("2026-11-02", "2026-11-10")}, Days: 9, Recovers: 9,
@@ -407,5 +408,90 @@ func TestDemoGolden(t *testing.T) {
 	}
 	if whole.From != "2026-11-06" || whole.To != "2026-11-10" {
 		t.Errorf("the demo's series starts on %s and ends on %s, want 2026-11-06 to 2026-11-10", whole.From, whole.To)
+	}
+}
+
+// With your decision that 00507V109 was worth nothing from 2026-11-06, the
+// day of Schwab's first mark of it at 0, or from any day before (U5, as
+// §12.2 of the design and revision F3 have it), the demo store's ...135 is
+// exact on its anchors' days, as DM's run made it: 2026-11-06 to
+// 2026-11-08 at S1, as ...398 is at S2, and 2026-11-10 at S7, unconfirmed,
+// each noted worthless, and joined_by_id of AAPL and of VTI, which are
+// each of two keys. Each is worth what TestDemoGolden shows known of it,
+// its cash, AAPL and VTI at their closes, SWVXX at 1 and 00507V109 at 0
+// from the key decided, and Schwab's figure beside it has a difference,
+// the closes of AAPL and VTI against Schwab's marks, since the anchors'
+// mark of 00507V109 at 0 adds nothing. The days that no path reaches,
+// ...398's and ...783's days, and the other issues are as they were; the
+// zero_mark issue is gone, and the total is missing for ...783 alone on
+// the days that ...398 is exact.
+func TestDemoWorthless(t *testing.T) {
+	t.Parallel()
+	now := nyAt(t, "2026-11-11", 12, 0)
+	golden, err := Compute(demoInput(t), Options{From: "2026-11-02", Now: now, Holdings: []nytime.Date{"2026-11-06"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, day := range []nytime.Date{"2026-11-06", "2026-11-02"} {
+		in := demoInput(t)
+		v := in.Instruments["00507V109"]
+		v.Worthless = []history.ValWorthless{{Key: "c:00507V109", Day: day}}
+		in.Instruments["00507V109"] = v
+		s, err := Compute(in, Options{From: "2026-11-02", Now: now, Holdings: []nytime.Date{"2026-11-06"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		what := "...135, worthless from " + string(day)
+		accountDays(t, what, s, 2, map[string]string{
+			"2026-11-02..2026-11-05": "missing not_whole",
+			"2026-11-06..2026-11-08": "exact at S1 worthless joined_by_id joined_by_id",
+			"2026-11-09":             "missing not_whole",
+			"2026-11-10":             "exact at S7 unconfirmed worthless joined_by_id joined_by_id",
+		})
+		for _, c := range []struct {
+			day                         nytime.Date
+			value, diff, price, initial string
+		}{
+			{"2026-11-06", "6993.83", "-3.85", "-3.85", "6975.01"},
+			{"2026-11-08", "6993.83", "-3.85", "-3.85", "6975.01"},
+			{"2026-11-10", "7004.76", "7.08", "7.08", "nothing"},
+		} {
+			d := s.Accounts[1].Days[slices.IndexFunc(s.Accounts[1].Days, func(x Day) bool { return x.Day == c.day })]
+			diff, price, initial := "nothing", "0.00", "nothing"
+			if f := d.Schwab; f != nil {
+				diff, price, initial = worth(f.DiffCents), formatCents(f.PriceCents), worth(f.NextInitialCents)
+			}
+			if worth(d.Cents) != c.value || worth(d.KnownCents) != "nothing" || diff != c.diff || price != c.price || initial != c.initial {
+				t.Errorf("%s: %s is worth %s, known %s, Schwab's difference %s, of prices %s, next initial %s; want %s, nothing, %s, %s, %s",
+					what, c.day, worth(d.Cents), worth(d.KnownCents), diff, price, initial, c.value, c.diff, c.price, c.initial)
+			}
+		}
+		friday := s.Accounts[1].Days[slices.IndexFunc(s.Accounts[1].Days, func(x Day) bool { return x.Day == "2026-11-06" })]
+		i := slices.IndexFunc(friday.Holdings, func(h Holding) bool { return h.ID == "00507V109" })
+		if h := friday.Holdings[i]; h.Price == nil || *h.Price != (Price{Source: "unit", Session: "2026-11-06", From: "K:c:00507V109"}) ||
+			!sameCents(h.Cents, new(int64(0))) || !sameCents(h.SchwabCents, new(int64(0))) {
+			t.Errorf("%s: 00507V109 on 2026-11-06 is priced %+v, worth %s, Schwab's %s; want a unit of 0 from K:c:00507V109, 0.00 and 0.00",
+				what, h.Price, worth(h.Cents), worth(h.SchwabCents))
+		}
+		for _, k := range []int{0, 2} {
+			if !reflect.DeepEqual(s.Accounts[k], golden.Accounts[k]) {
+				t.Errorf("%s: %s's days differ from the demo's without the decision", what, s.Accounts[k].Label)
+			}
+		}
+		want := slices.DeleteFunc(slices.Clone(golden.Issues), func(is Issue) bool { return is.Code == "zero_mark" })
+		if len(want) != len(golden.Issues)-1 || !reflect.DeepEqual(s.Issues, want) {
+			t.Errorf("%s: the issues are %+v, want the demo's but its zero_mark, %+v", what, s.Issues, want)
+		}
+		sameTotal(t, what, s, map[nytime.Date]string{
+			"2026-11-02": "missing known nothing account_missing A1 A2 A3",
+			"2026-11-03": "missing known nothing account_missing A1 A2 A3",
+			"2026-11-04": "missing known nothing account_missing A1 A2 A3",
+			"2026-11-05": "missing known nothing account_missing A1 A2 A3",
+			"2026-11-06": "missing known nothing account_missing A3",
+			"2026-11-07": "missing known nothing account_missing A3",
+			"2026-11-08": "missing known nothing account_missing A3",
+			"2026-11-09": "missing known nothing account_missing A1 A2 A3",
+			"2026-11-10": "missing known nothing account_missing A3",
+		})
 	}
 }

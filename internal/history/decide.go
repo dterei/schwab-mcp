@@ -36,7 +36,11 @@ type Decision struct {
 	//	                coverage holds out count: count, hold or auto
 	//	entry_security  an entry's security: k:<key>, or auto
 	//	security        that two keys name one security or two: same k:<key>,
-	//	                differ k:<key>, or auto
+	//	                differ k:<key>, or auto. On worthless:k:<key>, the
+	//	                day from which the key's security was worth nothing,
+	//	                as a delisted one that Schwab values at 0 may be, a
+	//	                New York date (YYYY-MM-DD), or auto; the derivation
+	//	                does not read it, and the valuation does
 	//	account         an account's kind: kind=<text>, the text kept masked
 	//	                (mask.Text); or auto. On acct:<account>:start, the
 	//	                day it started, before which it held nothing, and on
@@ -55,10 +59,11 @@ type Decision struct {
 	// ID>, or a:<account>:~<time>.<digest> for one without an activity ID),
 	// a row of a History file (c:<sha256 hex>:<ordinal>), which stands for
 	// the file transaction that holds it, a file's (f:<sha256 hex>), a key's
-	// (k:<key>), an account's (acct:<account>, or acct:<account>:start
-	// and acct:<account>:end for its start and end) or an action's
-	// (action:<the action as a file writes it>, kept as its letters and
-	// digits in lower case).
+	// (k:<key>, or worthless:k:<key> for the day from which its security
+	// was worth nothing), an account's (acct:<account>, or
+	// acct:<account>:start and acct:<account>:end for its start and end)
+	// or an action's (action:<the action as a file writes it>, kept as its
+	// letters and digits in lower case).
 	Subject string
 	Value   string
 	// Note is yours to say why. It is kept masked (mask.Text), as all free
@@ -241,6 +246,12 @@ func checkDecision(w *wtx, d Decision) (sql.NullString, error) {
 	}
 	switch d.Kind {
 	case "security":
+		if subject, ok := strings.CutPrefix(d.Subject, worthlessPrefix); ok {
+			// The derivation does not read the day from which a key's
+			// security was worth nothing, so the decision groups no keys
+			// and derives nothing again.
+			return basis, checkWorthless(w, subject, d.Value)
+		}
 		key, _ := strings.CutPrefix(d.Subject, "k:")
 		if ok, err := keyExists(w, key); err != nil || !ok || !strings.HasPrefix(d.Subject, "k:") {
 			return refuseOr(err, "no instrument key %s in the store", keyRef(d.Subject))
@@ -386,6 +397,31 @@ func checkAccountLife(w *wtx, id int64, side, value string) error {
 		return fmt.Errorf("%s ended on %s, by your decision, so it started before that day, not on %s", label, then, value)
 	}
 	return fmt.Errorf("%s started on %s, by your decision, so it ended after that day, not on %s", label, then, value)
+}
+
+// worthlessPrefix starts the subject of your decision that a key's
+// security was worth nothing from a day: worthless:k:<key>. It comes
+// before the key's own subject, k:<key>, not after it: a key may hold
+// colons, as s:EQUITY:XYZ does, after a symbol that is Schwab's, so that
+// k:<key>:worthless could be the subject of another key, <key>:worthless,
+// on which a same or differ decision may be. Every same or differ decision
+// is on a subject that starts k:, as checkDecision requires and
+// loadKeyLinks reads, and none of these does.
+const worthlessPrefix = "worthless:"
+
+// checkWorthless checks your decision on subject, a key's, k:<key>, that
+// the key's security was worth nothing from the day value, or that
+// withdraws it (auto): the store holds the key, and value is a New York
+// date, YYYY-MM-DD.
+func checkWorthless(w *wtx, subject, value string) error {
+	key, isKey := strings.CutPrefix(subject, "k:")
+	if ok, err := keyExists(w, key); err != nil || !ok || !isKey {
+		return cmp.Or(err, fmt.Errorf("no instrument key %s in the store", keyRef(subject)))
+	}
+	if value != "auto" && !isDay(value) {
+		return fmt.Errorf("the day from which %s was worth nothing is a day, YYYY-MM-DD, or auto, not %q", keyRef(subject), mask.Text(value))
+	}
+	return nil
 }
 
 // lifeSubject returns the subject of your decision of the start or the end,
