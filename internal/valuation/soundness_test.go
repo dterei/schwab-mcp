@@ -68,6 +68,8 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	D21 basis          B of a split                             drawn: splits credited before, on and after the ex-date
 //	D22 splits         split_without_row                        dropCredit, and of a store whose last snapshot of the
 //	                                                            account may lack the credit
+//	                   split_without_row of another account's   undated (TestSplitWithoutRow)
+//	                   credit of no day
 //	                   split_without_row of a day that holds    dropCredit, of a path that takes the stock to none
 //	                   none of the stock (emptyIn)              (TestSplitWithoutRow, TestHeldNone)
 //	                   split_not_in_prices                      beforeOnly, undoSplit
@@ -75,6 +77,8 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                                                            anchors that place a row of the stock by assumption;
 //	                                                            dropInside, heldOut, flagged, of rows in doubt that the
 //	                                                            rows from every anchor rest on (TestCreditRatio)
+//	                   split_ratio_unknown of a credit whose    none: the truth books no row of the split's stock from
+//	                   day books other rows of the stock        its credit to its ex-date (TestCreditRatio)
 //	                   adjustment_unknown, a ratio between      adjusted, of 6 for 5 that no row credits; with a credit,
 //	                   0.8 and 1.25 that no row credits         none (TestBasis)
 //	D23 share events   share_event of the account's days        shareEvent, whose closes the truth never adjusts, so that
@@ -3388,27 +3392,56 @@ func (tr *truth) observed(id string) bool {
 // unexplained reports whether what ta's account, a as the engine works it
 // out, its counted rows by ref rows, held of the truth's split's stock
 // before and after the History row that credited the split is not known
-// by the rows from an anchor: none of a's anchors places the row with
-// certainty, its fetch outside the row's posting window, while what the
-// rows from it give of the stock rests on no row in doubt that no stretch
-// settles (account.heldInDoubt), as a row of it that the anchor places by
-// assumption; or of those that do, the latest of a market date on or
-// before the credit's day and the first after it, the rows between them
-// do not explain what they held of the stock.
+// by the rows from an anchor: another counted row of the stock is booked
+// on the credit's day, which may come before it or after it; none of a's
+// anchors places the row with certainty, its fetch outside the row's
+// posting window, while what the rows from it give of the stock rests on
+// no row in doubt that no stretch settles, as the stretches and the rows
+// say (stretchSettled), and on no counted row of an unknown quantity of
+// it, as account.heldInDoubt takes them: a row of it that the anchor
+// places by assumption, or one in doubt that may enter the credit's day by
+// the anchor's path; or of those that do, the latest of a market date on
+// or before the credit's day and the first after it, the rows between them
+// do not explain what they held of the stock. It takes no doubt as settled
+// because the engine says so, which would let a doubt that the engine
+// wrongly leaves unsettled explain the ratio as unknown.
 func (tr *truth) unexplained(ta *trueAccount, a *account, rows map[string]*row) bool {
 	i := slices.IndexFunc(ta.events, func(e *event) bool { return e.day == ta.credit && e.moved.micros[tr.split.id] != 0 && !e.api })
-	r := rows[ta.events[i].ref]
+	r, id := rows[ta.events[i].ref], tr.split.id
+	settled := stretchSettled(a)
+	// doubted reports whether what the rows from x give of the stock on the
+	// credit's day rests on a row in doubt that no stretch settles, or on
+	// one of an unknown quantity of it.
+	doubted := func(x *anchor) bool {
+		for _, d := range x.doubts {
+			if !settled[d] && (d.r.moved.micros[id] != 0 || slices.Contains(d.r.idsUnknown, id)) {
+				return true
+			}
+		}
+		for _, d := range a.doubts {
+			if !settled[d] && (d.r.moved.micros[id] != 0 || d.alt.micros[id] != 0 || slices.Contains(d.r.idsUnknown, id)) && d.r.mayEnter(x, ta.credit) {
+				return true
+			}
+		}
+		return slices.ContainsFunc(a.unknown, func(u *row) bool { return slices.Contains(u.idsUnknown, id) && u.mayEnter(x, ta.credit) })
+	}
+	// A row of the stock booked on the credit's day besides it may come
+	// before it or after it, since a History row has no time, which leaves
+	// what the account held just before it and just after it not known.
+	if slices.ContainsFunc(a.rows, func(o *row) bool { return o != r && o.Day == ta.credit && o.moved.micros[id] != 0 }) {
+		return true
+	}
 	var before, after *anchor
 	for _, x := range a.chain {
 		switch {
-		case slices.Contains(x.assumed, r) || len(a.heldInDoubt(x, ta.credit, tr.split.id)) > 0:
+		case slices.Contains(x.assumed, r) || doubted(x):
 		case x.MarketDate <= ta.credit:
 			before = x
 		case after == nil:
 			after = x
 		}
 	}
-	return before == nil && after == nil || before != nil && after != nil && !a.explains(before, after, tr.split.id)
+	return before == nil && after == nil || before != nil && after != nil && !a.explains(before, after, id)
 }
 
 // rebased counts the exact and rebuilt days of o that hold a stock priced
@@ -5486,15 +5519,16 @@ func refuseSnapshot(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) (refuse
 // the days: no day is wrong; every stretch of its account is uncrossable,
 // does not agree and names it a candidate, unknown_row; every day of its
 // account is missing, and each that was valued names it, unknown_row; and
-// no day of another account changes, but, of a row that is a split's
-// credit or a share event, one that is or was missing split_without_row or
-// share_event of a stock that it moved, and of no other: a row of no day
-// neither places a split nor is a share event (D22, D23), so that a split
-// that the closes show is known only from them, from the older read's last
-// close to the newer read's answer, and another account that holds the
-// stock then, and holds no credit of it, holds it across the split
-// (split_without_row), and the split or share event that the row told the
-// other accounts of is gone. It returns how many days become missing.
+// no day of another account changes, but, of a split's credit, one that
+// becomes missing split_without_row of a stock that the credit moved, and
+// of no other: a credit of no day tells of a split of a day and a ratio not
+// known, which another account that holds the stock may have held across
+// without a row of it (split_without_row), and it no longer narrows a split
+// that the closes show to its window. A share event of no day would leave
+// such days missing share_event alike (TestShareEvents), but no truth
+// draws a share event as it is: only shareEvent books one, and undated
+// draws its row from the truth as it is. It returns how many days become
+// missing.
 func undated(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	in := tr.render(t)
@@ -5503,17 +5537,17 @@ func undated(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	}
 	x := &in.Rows[rnd.IntN(len(in.Rows))]
 	var told []string
-	if x.Source == "file" && slices.Contains(splitActions, strings.ToLower(x.Kind)) || isShareEvent(x) {
+	if x.Source == "file" && slices.Contains(splitActions, strings.ToLower(x.Kind)) {
 		for _, m := range x.Moves {
 			told = append(told, m.Instrument)
 		}
 	}
-	// basis reports whether d is missing split_without_row or share_event of
-	// a stock that the row told the other accounts of, and of no other.
+	// basis reports whether d is missing split_without_row of a stock that
+	// the credit moved, and of no other.
 	basis := func(d Day) bool {
 		return d.Mark == Missing && slices.ContainsFunc(told, func(id string) bool {
 			return len(d.Reasons) > 0 && !slices.ContainsFunc(d.Reasons, func(r Reason) bool {
-				return r.Code != "split_without_row" && r.Code != "share_event" || !slices.Equal(r.IDs, []string{id})
+				return r.Code != "split_without_row" || !slices.Equal(r.IDs, []string{id})
 			})
 		})
 	}
@@ -5535,7 +5569,7 @@ func undated(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 			d := now.Days[k]
 			switch {
 			case as.AccountID != account:
-				if (d.Mark != was.Mark || !sameCents(d.Cents, was.Cents)) && !basis(d) && !basis(was) {
+				if (d.Mark != was.Mark || !sameCents(d.Cents, was.Cents)) && !basis(d) {
 					t.Errorf("%s: account %d's %s is %s %v %v, was %s %v %v", what, as.AccountID, d.Day, d.Mark, d.Cents, d.Reasons, was.Mark, was.Cents,
 						was.Reasons)
 				}

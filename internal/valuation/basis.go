@@ -57,6 +57,11 @@ const (
 	lieuSessions = 10
 	// maxRatio is the largest p and q of a split of p for q (RP §4.4).
 	maxRatio = 50
+	// maxSameDay is the most rows of an instrument, booked on the day of a
+	// credit or a share event of it in an order with its row that the store
+	// does not know, whose every order with the row, each before it or after
+	// it, credit.orders tries: up to 2 to the power of it orders.
+	maxSameDay = 8
 )
 
 var (
@@ -96,6 +101,11 @@ type credit struct {
 	// lieu says that a Cash In Lieu row of the instrument is within
 	// lieuSessions sessions of its day.
 	lieu bool
+	// sameDay are the account's counted rows of the instrument besides r
+	// booked on r's day whose order with r the store does not know, as a
+	// History row's, which has no time, in order: each may come before r or
+	// after it, and rebuilds take them before it.
+	sameDay []*row
 	// ratio is the split's ratio, r of D21, {0, 0} when not known, and
 	// unknown the reason split_ratio_unknown when not; doubts are, when it
 	// is not known since every rebuild rests on rows in doubt, the reasons
@@ -143,6 +153,16 @@ type rebuild struct {
 	anchor        *anchor
 	before, after int64
 	rows          int
+}
+
+// An order is a rebuild of a credit, or of a share event, taken with later,
+// the rows of its sameDay that come after its row, the rest before it:
+// what the account held just before the row and just after it, each less
+// what later moved of the instrument, shift.
+type order struct {
+	rebuild
+	later []*row
+	shift int64
 }
 
 // A revision is a change of every close of an instrument before a day by
@@ -538,7 +558,10 @@ func (f *facts) sessionOf(d nytime.Date) (nytime.Date, bool) {
 //     few percent is. A share event that nothing settles, of another
 //     account, leaves such an account's days of the instrument before the
 //     end of its window unpriced, since the closes before it may be on the
-//     basis after it (share_event).
+//     basis after it (share_event). A credit or a share event of another
+//     account whose day the store could not read leaves every day of the
+//     instrument in an account that holds it unpriced, whatever credits of
+//     it the account holds, since they may be of other splits.
 func (f *facts) basisOf(ip *instrumentPrices, id string, accounts []*account) {
 	changes := f.revisions(ip, id)
 	splits := slices.DeleteFunc(slices.Clone(changes), func(v *revision) bool { return !v.split() })
@@ -889,7 +912,10 @@ func (v *revision) describe(id string) string {
 // explain what they held of id (explains), no ratio is known: the rows may
 // lack one, or hold one too many, which leaves what the account held off
 // by as much, and some ratio of p and q up to 50 may fit that within
-// History's places by chance.
+// History's places by chance. Nor is one known when the rows of id booked
+// on r's day whose order with it the store does not know, which may come
+// before it or after it, give another ratio, or none, in some order of
+// them (fitOrders).
 func (f *facts) creditOf(a *account, r *row, id string) *credit {
 	c := &credit{r: r, added: r.moved.micros[id]}
 	c.from, _ = session(r.Day, -splitSessions)
@@ -904,7 +930,7 @@ func (f *facts) creditOf(a *account, r *row, id string) *credit {
 		return c
 	}
 	for i, b := range c.rebuilds {
-		ratio, why := c.fit(b)
+		ratio, why := c.fitOrders(b, id)
 		if why == "" {
 			c.ratio, c.unknown = ratio, Reason{}
 			break
@@ -929,10 +955,13 @@ func (f *facts) creditOf(a *account, r *row, id string) *credit {
 // a 3-for-2 split of 100 when a sale of 50 held out leaves the rebuild at
 // 150 before it; and one within the band of the split's own, as 4/3 is of
 // 3/2, leaves every day before the credit mispriced, which no check of a
-// price sees. It returns why there are none, "" when there are: no anchor
-// of a, none that places the row with certainty and whose rebuild rests
-// on no doubt, or two either side of it whose rows do not explain what
-// they held of id.
+// price sees. Each rebuild takes the rows of id booked on the row's day
+// that come after it, by their times and its, after it, and the others
+// before it, c.sameDay among them, whose order with it the store does not
+// know. It returns why there are none, "" when there are: no anchor of a,
+// none that places the row with certainty and whose rebuild rests on no
+// doubt, or two either side of it whose rows do not explain what they held
+// of id.
 func (c *credit) rebuild(a *account, id string) string {
 	r := c.r
 	if len(a.chain) == 0 {
@@ -978,13 +1007,26 @@ func (c *credit) rebuild(a *account, id string) string {
 		return fmt.Sprintf("the rows between %s and %s, either side of it, do not explain what they held of it, "+
 			"so that what the account held before and after it is not known", before.Snapshot, after.Snapshot)
 	}
+	// later is what the rows of id booked on r's day that come after it, by
+	// their times and its, moved of it.
+	var later int64
+	for _, o := range a.rows {
+		timed := !r.Time.IsZero() && !o.Time.IsZero() && !o.Time.Equal(r.Time)
+		switch {
+		case o == r || o.Day != r.Day || o.moved.micros[id] == 0:
+		case timed && o.Time.After(r.Time):
+			later += o.moved.micros[id]
+		case !timed:
+			c.sameDay = append(c.sameDay, o)
+		}
+	}
 	for _, x := range []*anchor{before, after} {
 		if x == nil {
 			continue
 		}
 		h := x.open.clone()
 		h.add(a.sums.at(r.Day), 1)
-		b := rebuild{anchor: x, after: h.micros[id], rows: a.historyRows(x, r.Day, id)}
+		b := rebuild{anchor: x, after: h.micros[id] - later, rows: a.historyRows(x, r.Day, id)}
 		b.before = b.after - c.added
 		if !r.enters(x, r.Day) {
 			// The anchor holds the credit, whose quantity H_before then takes.
@@ -1002,6 +1044,9 @@ func (c *credit) rebuild(a *account, id string) string {
 // 1 (R1); else with rho, what it took the holding from and to, and its
 // ratio, the one split of p for q, each from 1 to maxRatio, that does so
 // within History's places, {0, 0} when there is none or more than one.
+// When rows of id booked on r's day whose order with it the store does not
+// know (credit.sameDay) leave what it took the holding from and to
+// otherwise in some order of them (credit.orders), neither is known.
 // Whether the closes before it are on the basis before it or after it is
 // for the checks to settle (decide); unknown says why nothing does yet.
 func (f *facts) eventOf(a *account, r *row, id string) *credit {
@@ -1013,6 +1058,10 @@ func (f *facts) eventOf(a *account, r *row, id string) *credit {
 		return c
 	}
 	b := c.rebuilds[0]
+	if orders, all := c.orders(b, id); !all || len(orders) > 1 {
+		c.unknown = c.shareEvent(id, c.unordered(b, orders, all, nil))
+		return c
+	}
 	if abs(b.before) <= historyTolerance*int64(b.rows) {
 		c.empty, c.held = true, readLacks
 		return c
@@ -1240,6 +1289,113 @@ func (c *credit) fit(b rebuild) (Ratio, string) {
 	}
 	return Ratio{}, fmt.Sprintf("%s, which no split of p for q, each from 1 to %d, does within History's places, "+
 		"and no Cash In Lieu row of it within %d sessions pays a fraction of a share", held, maxRatio, lieuSessions)
+}
+
+// orders returns b, one of c's rebuilds, of the instrument id, in each
+// order of c's row and its sameDay rows, each of which may come before the
+// row or after it, that gives what the account held just before the row
+// and just after it otherwise: first with every one before it, as b takes
+// them; then with some after it, each of a sum of what they moved that no
+// earlier order has. all reports whether they are every such order: not
+// when the row has more than maxSameDay such rows, of which it returns b
+// alone.
+func (c *credit) orders(b rebuild, id string) (out []order, all bool) {
+	out = []order{{rebuild: b}}
+	if len(c.sameDay) > maxSameDay {
+		return out, false
+	}
+	shifts := map[int64]bool{0: true}
+	for _, o := range c.sameDay {
+		m := o.moved.micros[id]
+		for _, x := range slices.Clone(out) {
+			if s := x.shift + m; !shifts[s] {
+				shifts[s] = true
+				out = append(out, order{
+					rebuild: rebuild{anchor: b.anchor, before: b.before - s, after: b.after - s, rows: b.rows},
+					later:   append(slices.Clone(x.later), o), shift: s,
+				})
+			}
+		}
+	}
+	return out, true
+}
+
+// fitOrders returns c's ratio by b, one of its rebuilds, of the instrument
+// id (fit), when every order of its row and the rows booked on its day
+// whose order with it the store does not know (orders) gives the same: a
+// ratio that one such order gives and another does not may be wrong. Else
+// it returns why none is taken.
+func (c *credit) fitOrders(b rebuild, id string) (Ratio, string) {
+	ratio, why := c.fit(b)
+	orders, all := c.orders(b, id)
+	if all && len(orders) == 1 {
+		return ratio, why
+	}
+	// words says what fit makes of one order.
+	words := func(o rebuild) string {
+		if r, why := c.fit(o); why == "" {
+			return fmt.Sprintf(", which a %s split does,", splitWords(r))
+		}
+		return ", which no one split does,"
+	}
+	if !all {
+		return Ratio{}, c.unordered(b, orders, all, words)
+	}
+	for k, o := range orders[1:] {
+		if r, _ := c.fit(o.rebuild); r != ratio {
+			return Ratio{}, c.unordered(b, []order{orders[0], orders[k+1]}, all, words)
+		}
+	}
+	if ratio.Num == 0 {
+		return Ratio{}, c.unordered(b, orders[:2], all, words)
+	}
+	return ratio, ""
+}
+
+// unordered says why the rows booked on c's day whose order with its row
+// the store does not know, c.sameDay, leave what b, one of its
+// rebuilds, takes the account's holding from and to not known: that they
+// are more than maxSameDay, when all says that orders are not every order;
+// else what the first two of orders, with every one before it and another,
+// take it from and to, each with what words, nil for nothing, says of it.
+func (c *credit) unordered(b rebuild, orders []order, all bool, words func(rebuild) string) string {
+	refs := make([]string, len(c.sameDay))
+	for i, o := range c.sameDay {
+		refs[i] = o.Ref
+	}
+	if !all {
+		return fmt.Sprintf("%d rows of it booked on its day too, more than %d, may each come before it or after it, since the store does not know their order, "+
+			"so that what the account held of it just before it and just after it, by the rows from %s, is not known", len(refs), maxSameDay,
+			b.anchor.Snapshot)
+	}
+	// place says which of the rows o takes to come after c's row.
+	place := func(o order) string {
+		var before, after []string
+		for _, x := range c.sameDay {
+			if slices.Contains(o.later, x) {
+				after = append(after, x.Ref)
+			} else {
+				before = append(before, x.Ref)
+			}
+		}
+		switch {
+		case len(after) == 0:
+			return "with " + joinAnd(before) + " before it"
+		case len(before) == 0:
+			return "with " + joinAnd(after) + " after it"
+		}
+		return "with " + joinAnd(after) + " after it and " + joinAnd(before) + " before it"
+	}
+	took := make([]string, 2)
+	for i, o := range orders[:2] {
+		w := ""
+		if words != nil {
+			w = words(o.rebuild)
+		}
+		took[i] = fmt.Sprintf("from %s to %s%s %s", formatMicros(o.before), formatMicros(o.after), w, place(o))
+	}
+	return fmt.Sprintf("%s, booked on its day too, may come before it or after it, since the store does not know their order, and the rows from %s take what "+
+		"the account held of it just before it and just after it %s, and %s", joinAnd(refs), b.anchor.Snapshot, took[0], took[1])
 }
 
 // likely reports whether a split of p for q, each from 1 to maxRatio, is a
@@ -1512,7 +1668,14 @@ type knownSplit struct {
 // that holds id and holds no such credit of it within its window, the days
 // of it before the end of its window (share_event): what the account held
 // then may be on the basis before it, and the closes on the basis after
-// it.
+// it. A counted row of another account that would be a credit of id, or a
+// share event of it, had it a day (facts.undated) tells of a split, or an
+// event, of a day and a ratio not known, which any account that holds id
+// may have held it across without a row of it, its own credits being of
+// other splits for all that the series knows: every day of id in such an
+// account is unpriced (split_without_row, or share_event), and, of a
+// credit, every day whose path holds none of it that cut.heldNone leaves
+// in doubt.
 func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account, revisions []*revision, credits, events []*credit) {
 	var known []knownSplit
 	for _, v := range revisions {
@@ -1582,6 +1745,36 @@ func (f *facts) withoutRows(ip *instrumentPrices, id string, accounts []*account
 					"on the basis before it and the closes on the basis after it, so that those days of %s are not priced", c.r.Ref, c.r.Kind, id,
 					c.r.Day, c.r.AccountID, end, id),
 			}})
+		}
+		for _, x := range f.undated[id] {
+			if x.AccountID == a.ID {
+				continue
+			}
+			if sharesOnly(x) {
+				b.cuts = append(b.cuts, cut{before: everyDay, reason: Reason{
+					Code: "share_event", IDs: []string{id}, Refs: []string{x.Ref},
+					Text: fmt.Sprintf("%s, a %s of %s in A%d, moved its shares without cash, but the store could not read its day, so that its first "+
+						"session on the basis after it may be any day's, and whether the closes before it are on the basis of the shares before it or "+
+						"after it is not known: were it a distribution to every holder, whose closes before it Schwab adjusted, what the account held "+
+						"on a day before it would be on the basis before it and the closes on the basis after it, so that its days of %s are not priced",
+						x.Ref, x.Kind, id, x.AccountID, id),
+				}})
+				continue
+			}
+			var moved int64
+			for _, m := range x.Moves {
+				if m.Instrument == id && m.Micros != nil {
+					moved += *m.Micros
+				}
+			}
+			b.cuts = append(b.cuts, cut{before: everyDay, lacked: mayLack(Ratio{}, moved, "", everyDay), reason: Reason{
+				Code: "split_without_row", IDs: []string{id}, Refs: []string{x.Ref},
+				Text: fmt.Sprintf("%s, a %s of %s in A%d, credited a split, but the store could not read its day, so that the split may have taken "+
+					"effect on any day, by a ratio not known, and no row of the account is known to credit its shares of %s on it: what the account "+
+					"held of %s on any day, and what any anchor of it held, may be on another basis than the closes, so that its days of %s are not "+
+					"priced", x.Ref, x.Kind, id, x.AccountID, id, id, id),
+			}})
+			b.splits = append(b.splits, Split{ID: id, From: "credit", Refs: []string{x.Ref}})
 		}
 	}
 }

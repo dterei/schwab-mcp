@@ -176,17 +176,17 @@ func splitInDoubt(what, change, is string, refs ...string) Reason {
 	}
 }
 
-// accountDay returns the day d of the account of the id in s.
-func accountDay(t *testing.T, s *Series, id int64, d nytime.Date) Day {
+// secondDay returns the day d of account 2 in s.
+func secondDay(t *testing.T, s *Series, d nytime.Date) Day {
 	t.Helper()
 	for _, as := range s.Accounts {
 		for _, x := range as.Days {
-			if as.AccountID == id && x.Day == d {
+			if as.AccountID == 2 && x.Day == d {
 				return x
 			}
 		}
 	}
-	t.Fatalf("the series holds no day %s of account %d", d, id)
+	t.Fatalf("the series holds no day %s of account 2", d)
 	return Day{}
 }
 
@@ -813,12 +813,22 @@ func TestBasisRead(t *testing.T) {
 // it holds, which the posting rule takes as posted after it, counts the
 // purchase twice in the rows from it, 200 shares before a credit of 75,
 // which 11/8 takes to 275; the ratio comes from the anchor before it
-// instead, 3/2 of 150 shares. A credit of 200 on 100 shares, 3 for 1 by
-// the rows, whose window meets a split of the closes of 2 for 1, has no
-// ratio known, and whether the read holds the
-// split is not known either, though the read was answered after the fifth
-// session after the credit: the rows and the closes contradict each other,
-// which no later read of the prices settles, so that the reason says so
+// instead, 3/2 of 150 shares. So it does from an anchor that places such a
+// purchase by assumption, a doubt that the stretch from it settles, when
+// the anchor after the credit places the credit by assumption. A sale of
+// 30 shares booked on the day of a credit of 50 of a split of 3 for 2 of
+// 100 may come before it or after it, since a History row has no time:
+// the rows take what the account held from 70 to 120 with the sale before
+// it, which 12/7 does, and from 100 to 150 with it after, which 3/2 does,
+// so that no ratio is known, and the days before the credit are not
+// priced: by 12/7, whose close of 102.86 a share the anchor's mark of 90.00
+// passes the check of, the days from the anchor to it would be worth
+// 10,285.71 of the 9,000.00 that the account held. A credit of 200 on 100
+// shares, 3 for 1 by the rows, whose window meets a split of the closes of
+// 2 for 1, has no ratio known, and whether the read holds the split is not
+// known either, though the read was answered after the fifth session after
+// the credit: the rows and the closes contradict each other, which no
+// later read of the prices settles, so that the reason says so
 // and the issue's fix is none yet, a decision of the split. A credit that
 // joins a split of the closes whose first day on the new basis is known
 // only to lie from 2026-06-08 to the day that its newer read was answered
@@ -910,6 +920,42 @@ func TestCreditRatio(t *testing.T) {
 		t.Errorf("a purchase that an anchor fetched inside its posting window holds: the splits are %+v, want %+v", got, want)
 	}
 
+	// S0, fetched at 13:00 on 2026-06-01, inside the posting window of a
+	// purchase of 50 shares that day, places it by assumption, a doubt that
+	// the stretch to S1 settles; S1, fetched at 13:00 on 2026-06-05, places
+	// the credit of that day by assumption.
+	buy = fileRow("C1.2", "2026-06-01", "2026-06-01", -450_000, abc(50_000_000))
+	in = basisInput([]history.ValRow{splitRow("2026-06-05", "ABC", 75_000_000), buy}, nil, map[string]*history.ValPrices{"ABC": flatRead(t, 60)},
+		snapshotOf(t, "S0", 1, at("2026-06-01", 13, 0), 1_000_000, held{"ABC", 100_000_000, 90}),
+		snapshotOf(t, "S1", 1, at("2026-06-05", 13, 0), 550_000, held{"ABC", 150_000_000, 90}))
+	s = valued(t, in, "2026-06-01", "2026-06-09", now, nil)
+	want = []Split{{ID: "ABC", Credit: "2026-06-05", Ratio: Ratio{3, 2}, From: "credit", Refs: []string{"C1.1"}, Applied: true}}
+	if got := s.Accounts[0].Splits; !reflect.DeepEqual(got, want) {
+		t.Errorf("a doubt of the anchor before the credit that a stretch settles: the splits are %+v, want %+v", got, want)
+	}
+
+	// A sale of 30 shares booked on the day of a credit of 50 of a split of
+	// 3 for 2 of 100.
+	sale = fileRow("C1.2", "2026-06-05", "2026-06-05", 180_000, abc(-30_000_000))
+	sale.Kind, sale.Category = "Sell", "sell"
+	in = basisInput([]history.ValRow{splitRow("2026-06-05", "ABC", 50_000_000), sale}, nil, map[string]*history.ValPrices{"ABC": flatRead(t, 60)},
+		snapshotOf(t, "S1", 1, at("2026-06-01", 16, 5), 0, held{"ABC", 100_000_000, 90}))
+	s = valued(t, in, "2026-06-01", "2026-06-09", now, nil)
+	sameDays(t, "a sale on the credit's day", s, map[string]string{
+		"2026-06-01": "missing at S1 split_ratio_unknown", "2026-06-02..2026-06-04": "missing forward S1 split_ratio_unknown",
+		"2026-06-05..2026-06-09": "rebuilt forward S1 one_sided",
+	})
+	unordered := Reason{
+		Code: "split_ratio_unknown", IDs: []string{"ABC"}, Refs: []string{"C1.1"},
+		Text: "C1.1, a Stock Split of ABC on 2026-06-05, credited a split whose ratio is not known: C1.2, booked on its day too, may come before it or " +
+			"after it, since the store does not know their order, and the rows from S1 take what the account held of it just before it and just after it " +
+			"from 70 to 120, which a 12-for-7 split does, with C1.2 before it, and from 100 to 150, which a 3-for-2 split does, with C1.2 after it; " +
+			"its days of ABC before then are not priced",
+	}
+	if r := reasonOf(t, s, "2026-06-02", "split_ratio_unknown"); !sameReason(r, unordered) {
+		t.Errorf("a sale on the credit's day: the reason is\n%+v, want\n%+v", r, unordered)
+	}
+
 	// A credit of 200 on 100 shares, and a split of the closes of 2 for 1.
 	in = basisInput([]history.ValRow{splitRow("2026-06-05", "VTI", 200_000_000)}, nil,
 		map[string]*history.ValPrices{"VTI": revised(splitRead(t, "P1", saturday), splitRead(t, "P2", at("2026-06-15", 7, 0)))},
@@ -987,7 +1033,7 @@ func TestCreditRatio(t *testing.T) {
 				"session after 2026-06-08, and posted on 2026-06-16, the session after it: what it held before 2026-06-15, and what an anchor of the " +
 				"account fetched before the end of 2026-06-16 held, may be on the old basis, so that those days of VTI are not priced",
 		}
-		d := accountDay(t, s, 2, "2026-06-04")
+		d := secondDay(t, s, "2026-06-04")
 		if i := slices.IndexFunc(d.Reasons, func(r Reason) bool { return r.Code == "split_without_row" }); d.Mark != Missing || i < 0 || !sameReason(d.Reasons[i], without) {
 			t.Errorf("%s: account 2's 2026-06-04 is %s %+v; want missing\n%+v", c.what, d.Mark, d.Reasons, without)
 		}
@@ -1039,9 +1085,17 @@ func TestCreditRatio(t *testing.T) {
 // whose fifth session after it is 2026-06-22, so that a path back from an
 // anchor fetched at 00:05 on 2026-06-24, after the session after that, of
 // 100 shares bought on 2026-06-15, prices the days from 2026-06-22 on;
-// without its day it is no credit (D22), and narrows nothing, so that the
-// split may have taken effect as late as 2026-06-23 and none of the days
-// that held the shares is priced.
+// without its day it narrows nothing, so that the split may have taken
+// effect as late as 2026-06-23, and it tells of a split of a day and a
+// ratio not known, which leaves none of the days that held the shares
+// priced. So it does with one read and no split of the closes, of an
+// account that held 100 shares from 2026-05-15, which the closes adjusted
+// for the split would make worth half what it held, and of an account that
+// holds a credit of its own, which may be of another split. An anchor of
+// none fetched at 16:05 on 2026-06-15, after a sale of 100 of the new
+// shares that morning, leaves its days unpriced too: a credit booked as of
+// the session before and posted after the fetch would have left the
+// account holding the other 100.
 //
 // A split of the closes of 5 for 4 or of 4 for 5, the band's edges, with no
 // credit row, is such a split too; one of 6 for 5, inside the band, is
@@ -1088,6 +1142,13 @@ func TestSplitWithoutRow(t *testing.T) {
 	lateBuy := apiRow("T7", "2026-06-15", at("2026-06-15", 10, 0), -1_045_000, vtiMove(100_000_000))
 	undatedOther := other
 	undatedOther.Day, undatedOther.PostedDay = "", ""
+	own := splitRow("2026-06-05", "VTI", 100_000_000)
+	undatedCredit := Reason{
+		Code: "split_without_row", IDs: []string{"VTI"}, Refs: []string{"C2.1"},
+		Text: "C2.1, a Stock Split of VTI in A2, credited a split, but the store could not read its day, so that the split may have taken effect on any " +
+			"day, by a ratio not known, and no row of the account is known to credit its shares of VTI on it: what the account held of VTI on any day, " +
+			"and what any anchor of it held, may be on another basis than the closes, so that its days of VTI are not priced",
+	}
 	for _, c := range []struct {
 		what      string
 		rows      []history.ValRow
@@ -1191,9 +1252,33 @@ func TestSplitWithoutRow(t *testing.T) {
 			prices:    revised(splitRead(t, "P1", saturday), splitRead(t, "P2", at("2026-06-24", 7, 0))),
 			snapshots: []history.ValSnapshot{snapshotOf(t, "S2", 1, at("2026-06-24", 0, 5), 0, held{"VTI", 100_000_000, 107})}, from: "2026-06-12", to: "2026-06-23",
 			want: map[string]string{
-				"2026-06-12..2026-06-14": "rebuilt back S2 one_sided", "2026-06-15..2026-06-22": "missing back S2 split_without_row",
-				"2026-06-23": "missing at S2 split_without_row",
+				"2026-06-12..2026-06-14": "rebuilt back S2 one_sided", "2026-06-15..2026-06-22": "missing back S2 split_without_row split_without_row",
+				"2026-06-23": "missing at S2 split_without_row split_without_row",
 			},
+		},
+		{
+			what: "another account's credit without its day, with one read and no split of the closes", rows: []history.ValRow{undatedOther},
+			prices: splitRead(t, "P1", at("2026-06-15", 7, 0)),
+			snapshots: []history.ValSnapshot{
+				snapshotOf(t, "S1", 1, at("2026-05-15", 16, 5), 0, held{"VTI", 100_000_000, 190}),
+				snapshotOf(t, "S3", 2, at("2026-06-03", 16, 5), 0, held{"VTI", 100_000_000, 199.5}),
+				snapshotOf(t, "S4", 2, at("2026-06-10", 16, 5), 0, held{"VTI", 200_000_000, 103}),
+			},
+			from: "2026-05-18", to: "2026-06-12", want: map[string]string{"2026-05-18..2026-06-12": "missing forward S1 split_without_row"},
+			reason: undatedCredit,
+		},
+		{
+			what: "another account's credit without its day, of an account that holds a credit of its own", rows: []history.ValRow{undatedOther, own},
+			prices:    splitRead(t, "P1", at("2026-06-15", 7, 0)),
+			snapshots: []history.ValSnapshot{snapshotOf(t, "S1", 1, at("2026-05-15", 16, 5), 0, held{"VTI", 100_000_000, 190})},
+			from:      "2026-05-18", to: "2026-06-12", want: map[string]string{"2026-05-18..2026-06-12": "missing forward S1 split_without_row"},
+			reason: undatedCredit,
+		},
+		{
+			what: "an anchor of none fetched on the day of a sale of the new shares, before History posts a credit booked as of the day before",
+			rows: []history.ValRow{sale}, prices: byCloses, snapshots: []history.ValSnapshot{snapshotOf(t, "S2", 1, at("2026-06-15", 16, 5), 1_045_000)},
+			from: "2026-06-15", to: "2026-06-23",
+			want: map[string]string{"2026-06-15": "missing at S2 split_without_row", "2026-06-16..2026-06-23": "missing forward S2 split_without_row"},
 		},
 		{
 			what: "a credit two weeks before the split", rows: []history.ValRow{early}, prices: byCloses,
@@ -1739,7 +1824,15 @@ func TestFundVerification(t *testing.T) {
 // that account's days of it before the end of its window unpriced too
 // (share_event), though that account receives shares inside the window
 // into its holding of 0, a share event that credits none of the shares
-// that it held before.
+// that it held before. One whose day the store could not read tells of an
+// event of a day not known, which leaves every day of that account that
+// holds the stock unpriced, after the window too. Nor is one settled when a
+// sale of 10 shares booked on the day of a stock dividend of 100 shares to
+// the 100 of an anchor may come before it or after it, since a History row
+// has no time, so that it took what the account held from 90 to 190 or
+// from 100 to 200: by 19/9, which the checks would settle on the basis
+// after it, the days from the anchor to it would be worth 21,111.11 of the
+// 20,000.00 that the account held.
 func TestShareEvents(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
@@ -1762,6 +1855,9 @@ func TestShareEvents(t *testing.T) {
 	memo := probe
 	memo.Kind = "MEMORANDUM"
 	sold := apiRow("T0", "2026-05-27", at("2026-05-27", 10, 0), 2_000_000, vtiMove(-100_000_000))
+	sale := fileRow("C1.2", "2026-06-05", "2026-06-05", 100_000, vtiMove(-10_000_000))
+	sale.Kind, sale.Category = "Sell", "sell"
+	apiSale := apiRow("T4", "2026-06-05", at("2026-06-05", 14, 0), 100_000, vtiMove(-10_000_000))
 	s0 := func(micros int64, price float64) history.ValSnapshot {
 		return snapshotOf(t, "S0", 1, at("2026-05-20", 16, 5), 0, held{"VTI", micros, price})
 	}
@@ -1858,6 +1954,29 @@ func TestShareEvents(t *testing.T) {
 			},
 		},
 		{
+			what: "a stock dividend of 100%, which the closes hold, and a sale of 10 shares booked on its day", rows: []history.ValRow{dividend(100_000_000), sale},
+			prices: flatRead(t, 100), snapshots: []history.ValSnapshot{s0(100_000_000, 200), snapshotOf(t, "S1", 1, at("2026-06-16", 16, 5), 100_000, held{"VTI", 190_000_000, 100})},
+			want: map[string]string{
+				"2026-05-20": "missing at S0 share_event", "2026-05-21..2026-06-14": "missing forward S0 share_event",
+				"2026-06-15": "rebuilt forward S0", "2026-06-16": "exact at S1", "2026-06-17..2026-06-23": "rebuilt forward S1 one_sided",
+			},
+			reason: Reason{
+				Code: "share_event", IDs: []string{"VTI"}, Refs: []string{"C1.1"},
+				Text: "C1.1, a Stock Div Dist of VTI on 2026-06-05, moved its shares without cash, so that the closes before its first session on the " +
+					"basis after it, which may be any of the five either side of it, may be on the basis of the shares before it or after it: C1.2, booked " +
+					"on its day too, may come before it or after it, since the store does not know their order, and the rows from S0 take what the account " +
+					"held of it just before it and just after it from 90 to 190 with C1.2 before it, and from 100 to 200 with C1.2 after it; its days of " +
+					"VTI before 2026-06-15 are not priced",
+			},
+		},
+		{
+			what: "a row of shares that the probes have not settled, which the closes hold, and a sale of 10 shares after it on its day", rows: []history.ValRow{probe, apiSale},
+			prices: flatRead(t, 100), snapshots: []history.ValSnapshot{s0(100_000_000, 200), snapshotOf(t, "S1", 1, at("2026-06-16", 16, 5), 100_000, held{"VTI", 190_000_000, 100})},
+			want:   map[string]string{"2026-05-20": "exact at S0", "2026-05-21..2026-06-15": "rebuilt forward S0", "2026-06-16": "exact at S1", "2026-06-17..2026-06-23": "rebuilt forward S1 one_sided"},
+			values: map[string]string{"2026-05-20..2026-06-23": "20000.00"},
+			basis:  map[nytime.Date]Ratio{"2026-05-20": {2, 1}, "2026-06-04": {2, 1}, "2026-06-05": {1, 1}},
+		},
+		{
 			what: "a stock dividend of a small holding, of a ratio that more than one split fits", rows: []history.ValRow{dividend(1_100)},
 			prices: flatRead(t, 10000), snapshots: []history.ValSnapshot{s0(1_000, 21000)}, to: "2026-06-04",
 			want: map[string]string{"2026-05-20": "missing at S0 share_event", "2026-05-21..2026-06-04": "missing forward S0 share_event"},
@@ -1949,36 +2068,57 @@ func TestShareEvents(t *testing.T) {
 	into.AccountID, into.Kind, into.Category, into.Rule, into.Flags = 2, probe.Kind, probe.Category, probe.Rule, probe.Flags
 	for _, c := range []struct {
 		what      string
+		undated   bool
 		snapshots []history.ValSnapshot
 		want      Reason
+		// late is account 2's 2026-06-22 when it receives the shares.
+		late string
 	}{
-		{"a stock dividend that the checks settle", []history.ValSnapshot{s0(100_000_000, 200), snapshotOf(t, "S1", 1, at("2026-06-16", 16, 5), 0, held{"VTI", 200_000_000, 100})}, Reason{
+		{"a stock dividend that the checks settle", false, []history.ValSnapshot{s0(100_000_000, 200), snapshotOf(t, "S1", 1, at("2026-06-16", 16, 5), 0, held{"VTI", 200_000_000, 100})}, Reason{
 			Code: "split_without_row", IDs: []string{"VTI"}, Refs: []string{"C1.1"},
 			Text: "C1.1, a Stock Div Dist of VTI on 2026-06-05 in A1, moved its shares without cash, and the checks of prices before it show the closes " +
 				"before it on the basis of the shares after it, as of a 2-for-1 split, and the account holds no row that credits its shares of VTI on it, " +
 				"which may be booked as late as 2026-06-22, the fifth session after 2026-06-12, and posted on 2026-06-23, the session after it: what it held " +
 				"before 2026-06-22, and what an anchor of the account fetched before the end of 2026-06-23 held, may be on the old basis, so that those days " +
 				"of VTI are not priced",
-		}},
-		{"a stock dividend that nothing settles", []history.ValSnapshot{snapshotOf(t, "S1", 1, at("2026-06-16", 16, 5), 0, held{"VTI", 200_000_000, 100})}, Reason{
+		}, "missing forward S2 split_without_row"},
+		{"a stock dividend that nothing settles", false, []history.ValSnapshot{snapshotOf(t, "S1", 1, at("2026-06-16", 16, 5), 0, held{"VTI", 200_000_000, 100})}, Reason{
 			Code: "share_event", IDs: []string{"VTI"}, Refs: []string{"C1.1"},
 			Text: "C1.1, a Stock Div Dist of VTI on 2026-06-05 in A1, moved its shares without cash, and whether the closes before its first session " +
 				"on the basis after it, which may be any of the five either side of it, are on the basis of the shares before it or after it is not " +
 				"known: were it a distribution to every holder, whose closes before it Schwab adjusted, what the account held before 2026-06-15 would " +
 				"be on the basis before it and the closes on the basis after it, so that those days of VTI are not priced",
-		}},
+		}, "rebuilt forward S2 one_sided"},
+		{"a stock dividend of no day", true, []history.ValSnapshot{snapshotOf(t, "S1", 1, at("2026-06-16", 16, 5), 0, held{"VTI", 200_000_000, 100})}, Reason{
+			Code: "share_event", IDs: []string{"VTI"}, Refs: []string{"C1.1"},
+			Text: "C1.1, a Stock Div Dist of VTI in A1, moved its shares without cash, but the store could not read its day, so that its first session " +
+				"on the basis after it may be any day's, and whether the closes before it are on the basis of the shares before it or after it is not " +
+				"known: were it a distribution to every holder, whose closes before it Schwab adjusted, what the account held on a day before it would " +
+				"be on the basis before it and the closes on the basis after it, so that its days of VTI are not priced",
+		}, "missing forward S2 share_event"},
 	} {
 		for _, received := range []bool{false, true} {
-			what, rows, s2 := c.what, []history.ValRow{dividend(100_000_000), out}, snapshotOf(t, "S2", 2, at("2026-06-16", 16, 5), 0)
+			event := dividend(100_000_000)
+			if c.undated {
+				event.Day, event.PostedDay = "", ""
+			}
+			what, rows, s2 := c.what, []history.ValRow{event, out}, snapshotOf(t, "S2", 2, at("2026-06-16", 16, 5), 0)
 			if received {
 				what, rows = what+", account 2 receiving shares into its holding of 0", append(rows, into)
 				s2 = snapshotOf(t, "S2", 2, at("2026-06-16", 16, 5), 0, held{"VTI", 50_000_000, 100})
 			}
 			in := coveringOf(basisInput(rows, nil, map[string]*history.ValPrices{"VTI": flatRead(t, 100)}, append(slices.Clone(c.snapshots), s2)...),
 				2, "api", dayRun{"2026-05-01", "2026-06-30"})
-			s := valued(t, in, "2026-05-20", "2026-06-10", now, nil)
+			s := valued(t, in, "2026-05-20", "2026-06-23", now, nil)
+			late := "rebuilt forward S2 one_sided"
+			if received {
+				late = c.late
+			}
+			if day := secondDay(t, s, "2026-06-22"); summary(day) != late {
+				t.Errorf("%s: account 2's 2026-06-22 is %q, want %q", what, summary(day), late)
+			}
 			for d := nytime.Date("2026-05-20"); d <= "2026-06-10"; d = mustDays(t, d, 1) {
-				day, want := accountDay(t, s, 2, d), "rebuilt back S2 one_sided"
+				day, want := secondDay(t, s, d), "rebuilt back S2 one_sided"
 				if d < "2026-06-01" || received && d >= "2026-06-09" {
 					want = "missing back S2 " + c.want.Code
 				}
@@ -1986,7 +2126,7 @@ func TestShareEvents(t *testing.T) {
 					t.Errorf("%s: account 2's %s is %q, want %q", what, d, summary(day), want)
 				}
 			}
-			if day := accountDay(t, s, 2, "2026-05-29"); len(day.Reasons) != 1 || !sameReason(day.Reasons[0], c.want) {
+			if day := secondDay(t, s, "2026-05-29"); len(day.Reasons) != 1 || !sameReason(day.Reasons[0], c.want) {
 				t.Errorf("%s: account 2's 2026-05-29 is missing for\n%+v, want\n%+v", what, day.Reasons, c.want)
 			}
 		}
@@ -2005,7 +2145,11 @@ func TestShareEvents(t *testing.T) {
 // the rows from the latest anchor before the spin-off give none of is a
 // parent all the same when they rest on a row of it in doubt: of 20 MMM,
 // the 10 left after a morning's sale that the anchor, fetched at noon,
-// holds and takes as posted after it, so that the rows sell them twice.
+// holds and takes as posted after it, so that the rows sell them twice;
+// and so it is when the rows from the first anchor after the spin-off hold
+// it the day before: 20 MMM bought on a day that no carrier covers, after
+// an anchor of cash alone, whose row the store lacks, and whose days
+// before the spin-off a path back from the anchor after it reaches.
 func TestSpinOffs(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	spin := fileRow("C1.1", "2026-06-05", "2026-06-05", 0, history.ValMove{Instrument: "SOLV", Micros: new(int64(2_500_000))})
@@ -2070,6 +2214,25 @@ func TestSpinOffs(t *testing.T) {
 	})
 	if r := reasonOf(t, s, "2026-05-18", "spin_off_parent"); !sameReason(r, parent) {
 		t.Errorf("a parent that the rows from an anchor fetched inside a sale's posting window sell twice: the reason is\n%+v, want\n%+v", r, parent)
+	}
+
+	// S0, fetched at 16:05 on 2026-05-18, holds cash only, and S1, fetched
+	// at 16:05 on 2026-06-10, the 20 MMM bought on a day that no carrier
+	// covers, whose row the store lacks, and the 2.5 SOLV spun off them.
+	in = basisInput([]history.ValRow{spin}, nil, map[string]*history.ValPrices{"MMM": flatRead(t, 100), "SOLV": flatRead(t, 20)},
+		snapshotOf(t, "S0", 1, at("2026-05-18", 16, 5), 200_000),
+		snapshotOf(t, "S1", 1, at("2026-06-10", 16, 5), 0, held{"MMM", 20_000_000, 100}, held{"SOLV", 2_500_000, 20}))
+	in.Coverage = nil
+	covering(in, "api", dayRun{"2026-05-01", "2026-05-25"}, dayRun{"2026-05-29", "2026-06-30"})
+	s = valued(t, in, "2026-05-18", "2026-06-15", at("2026-06-24", 12, 0), nil)
+	sameDays(t, "a parent that the rows from the anchor before the spin-off give none of", s, map[string]string{
+		"2026-05-18": "exact at S0", "2026-05-19..2026-05-25": "rebuilt forward S0 one_sided", "2026-05-26..2026-05-27": "missing not_whole",
+		"2026-05-28..2026-06-04": "missing back S1 spin_off_parent", "2026-06-05..2026-06-09": "missing back S1 spin_off_window",
+		"2026-06-10": "missing at S1 spin_off_window", "2026-06-11..2026-06-14": "missing forward S1 spin_off_window",
+		"2026-06-15": "rebuilt forward S1 one_sided",
+	})
+	if r := reasonOf(t, s, "2026-05-28", "spin_off_parent"); !sameReason(r, parent) {
+		t.Errorf("a parent that the rows from the anchor before the spin-off give none of: the reason is\n%+v, want\n%+v", r, parent)
 	}
 }
 

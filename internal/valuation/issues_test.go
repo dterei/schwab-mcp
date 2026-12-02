@@ -416,7 +416,8 @@ func TestIssueFixes(t *testing.T) {
 			Issue{Code: "split_without_row", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"}},
 			"export the account's History of the days around the split on schwab.com, of every type and no symbol, then " +
 				"schwabtx import -all-types FILE, which holds the row that credits the account's shares; none yet when the account held none of it " +
-				"across the split, as when it sold it before",
+				"across the split, as when it sold it before, or when the store could not read the day of the row that tells of the split, " +
+				"as the issue's text says",
 		},
 		{
 			Issue{Code: "adjustment_unknown", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"}},

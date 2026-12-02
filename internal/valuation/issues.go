@@ -314,7 +314,8 @@ func (s *Series) fix(i *Issue) string {
 	case "split_without_row":
 		return "export the account's History of the days around the split on schwab.com, of every type and no symbol, then " +
 			"schwabtx import -all-types FILE, which holds the row that credits the account's shares; none yet when the account held none of it " +
-			"across the split, as when it sold it before"
+			"across the split, as when it sold it before, or when the store could not read the day of the row that tells of the split, " +
+			"as the issue's text says"
 	case "adjustment_unknown":
 		return "none yet: open question Q8, whether Schwab adjusts its daily closes for anything but a split; a split's ratio strictly between " +
 			"0.8 and 1.25 is taken for a split once a row of the store credits it, as an imported History export's Stock Split row does"

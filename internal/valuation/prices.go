@@ -49,18 +49,25 @@ const spinOff = "spin-off"
 // before the spin-off (spin_off_parent, R6).
 const spinOffParentsUnadjusted = false
 
-// isShareEvent reports whether x, a counted row, is a share event (D23): a
-// History row of shareActions, or an API row of a kind that the probes
-// have not settled (probeKinds), that has a day, moves shares, by a
-// quantity known or not, and moved no cash, unless you booked it a trade, a
-// transfer or a journal. It is decided by the row itself, whatever rule
-// booked it: setting any other category answers nothing of the basis of
-// the closes before it, and drops the flag awaits_probe, which says only
-// that no category is set. Whatever its kind, a row that moves shares
-// without cash and that is no trade, transfer or journal leaves the basis
-// of the closes before it in doubt, so that every such kind is one.
+// isShareEvent reports whether x, a counted row, is a share event (D23):
+// one that has a day and that sharesOnly says moves shares onto what may
+// be another basis.
 func isShareEvent(x *history.ValRow) bool {
-	if x.Day == "" || x.AmountCents == nil || *x.AmountCents != 0 || slices.Contains(tradeCategories, x.Category) ||
+	return x.Day != "" && sharesOnly(x)
+}
+
+// sharesOnly reports whether x, a counted row, whatever its day, is a
+// History row of shareActions, or an API row of a kind that the probes
+// have not settled (probeKinds), that moves shares, by a quantity known or
+// not, and moved no cash, unless you booked it a trade, a transfer or a
+// journal. It is decided by the row itself, whatever rule booked it:
+// setting any other category answers nothing of the basis of the closes
+// before it, and drops the flag awaits_probe, which says only that no
+// category is set. Whatever its kind, a row that moves shares without cash
+// and that is no trade, transfer or journal leaves the basis of the closes
+// before it in doubt, so that every such kind is one.
+func sharesOnly(x *history.ValRow) bool {
+	if x.AmountCents == nil || *x.AmountCents != 0 || slices.Contains(tradeCategories, x.Category) ||
 		!slices.ContainsFunc(x.Moves, func(m history.ValMove) bool { return m.Instrument != "" && (m.Micros == nil || *m.Micros != 0) }) {
 		return false
 	}
@@ -301,14 +308,17 @@ func markOf(x *anchor, id string, c calendarDay) (observation, bool) {
 
 // facts are what the prices step reads of the input besides its reads of
 // prices, by instrument id: the positions of its admitted anchors, the
-// prices that its counted rows moved it at, and its events of a basis,
-// share events and spin-offs; and, of each account, its counted rows that
-// have a day by each instrument that they move, and its Cash In Lieu rows.
+// prices that its counted rows moved it at, its events of a basis, share
+// events and spin-offs, and its counted rows of no day that would credit a
+// split of it or be a share event of it had they one; and, of each
+// account, its counted rows that have a day by each instrument that they
+// move, and its Cash In Lieu rows.
 type facts struct {
 	in        *history.ValuationInput
 	positions map[string][]position
 	trades    map[string][]trade
 	events    map[string][]basisEvent
+	undated   map[string][]*history.ValRow
 	// byID are, by account id and then by instrument id, the account's
 	// counted rows that have a day and move the instrument, in order; lieus
 	// are, by account id, its counted Cash In Lieu rows that have a day,
@@ -362,7 +372,7 @@ type basisEvent struct {
 // accounts.
 func factsOf(in *history.ValuationInput, accounts []*account) *facts {
 	f := &facts{
-		in: in, positions: map[string][]position{}, trades: map[string][]trade{}, events: map[string][]basisEvent{},
+		in: in, positions: map[string][]position{}, trades: map[string][]trade{}, events: map[string][]basisEvent{}, undated: map[string][]*history.ValRow{},
 		byID: map[int64]map[string][]*row{}, lieus: map[int64][]*row{}, sightings: map[accountID][]sighting{}, sessions: map[nytime.Date]nytime.Date{},
 	}
 	byID := map[int64]*account{}
@@ -394,6 +404,7 @@ func factsOf(in *history.ValuationInput, accounts []*account) *facts {
 	for i := range in.Rows {
 		r := &in.Rows[i]
 		event := isShareEvent(r)
+		credit, shares := r.Day == "" && r.Source == "file" && slices.Contains(splitActions, strings.ToLower(r.Kind)), r.Day == "" && sharesOnly(r)
 		for _, m := range r.Moves {
 			if m.Instrument == "" {
 				continue
@@ -403,6 +414,9 @@ func factsOf(in *history.ValuationInput, accounts []*account) *facts {
 			}
 			if event {
 				f.event(m.Instrument, basisEvent{day: r.Day, account: r.AccountID, kind: eventShares, r: r})
+			}
+			if (credit && m.Micros != nil || shares && m.Micros != nil && *m.Micros != 0) && !slices.Contains(f.undated[m.Instrument], r) {
+				f.undated[m.Instrument] = append(f.undated[m.Instrument], r)
 			}
 		}
 		if r.Day != "" && r.Source == "file" && strings.ToLower(r.Kind) == spinOff {
@@ -415,13 +429,17 @@ func factsOf(in *history.ValuationInput, accounts []*account) *facts {
 // parents adds the events of r, a counted History row of a spin-off of the
 // account a (R6): of each instrument that it moves, the new shares; and of
 // each other instrument that a held at the end of the day before r's, by
-// the rows from its latest anchor of a market date on or before that day,
-// or else its first, a parent that it may be; and so of each that those
-// rows give none of but rest on a row in doubt of (heldInDoubt), as a sale
-// of the anchor's day that the anchor holds and takes as posted after it,
-// which the rows then count twice. r names only the new security, and
-// which of the account's holdings it was spun off is not known, nor
-// whether Schwab adjusts the parent's closes for it (S6).
+// the rows from the latest anchor of a market date on or before that day,
+// or from the first of a market date after it, a parent that it may be:
+// a path reaches that day only forward from the one or back from the
+// other, and the rows from the one may give none of an instrument that
+// those from the other hold, as when the store lacks a purchase of it
+// between them, on days that no carrier covers. So it is of each that the
+// rows from either give none of but rest on a row in doubt of
+// (heldInDoubt), as a sale of the anchor's day that the anchor holds and
+// takes as posted after it, which the rows then count twice. r names only
+// the new security, and which of the account's holdings it was spun off is
+// not known, nor whether Schwab adjusts the parent's closes for it (S6).
 func (f *facts) parents(a *account, r *history.ValRow) {
 	for _, m := range r.Moves {
 		if m.Instrument != "" {
@@ -432,27 +450,46 @@ func (f *facts) parents(a *account, r *history.ValRow) {
 	if a == nil || len(a.chain) == 0 || !ok {
 		return
 	}
-	x := a.chain[0]
-	for _, y := range a.chain {
-		if y.MarketDate <= before {
-			x = y
+	// anchors are the latest anchor of a market date on or before the day
+	// before r's, and the first of a market date after it, of those there
+	// are.
+	var anchors []*anchor
+	for k, x := range a.chain {
+		if x.MarketDate > before {
+			if k > 0 {
+				anchors = append(anchors, a.chain[k-1])
+			}
+			anchors = append(anchors, x)
+			break
+		}
+		if k == len(a.chain)-1 {
+			anchors = append(anchors, x)
 		}
 	}
-	held, _ := a.heldAt(x, before)
-	ids := slices.Collect(maps.Keys(held.micros))
-	doubted := func(id string) {
-		if _, ok := f.in.Instruments[id]; ok && !slices.Contains(ids, id) && len(a.heldInDoubt(x, before, id)) > 0 {
-			ids = append(ids, id)
+	var ids []string
+	for _, x := range anchors {
+		held, _ := a.heldAt(x, before)
+		for id := range held.micros {
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
 		}
 	}
-	for _, d := range slices.Concat(x.doubts, a.doubts) {
-		for _, id := range slices.Concat(slices.Collect(maps.Keys(d.r.moved.micros)), slices.Collect(maps.Keys(d.alt.micros)), d.r.idsUnknown) {
-			doubted(id)
+	for _, x := range anchors {
+		doubted := func(id string) {
+			if _, ok := f.in.Instruments[id]; ok && !slices.Contains(ids, id) && len(a.heldInDoubt(x, before, id)) > 0 {
+				ids = append(ids, id)
+			}
 		}
-	}
-	for _, u := range a.unknown {
-		for _, id := range u.idsUnknown {
-			doubted(id)
+		for _, d := range slices.Concat(x.doubts, a.doubts) {
+			for _, id := range slices.Concat(slices.Collect(maps.Keys(d.r.moved.micros)), slices.Collect(maps.Keys(d.alt.micros)), d.r.idsUnknown) {
+				doubted(id)
+			}
+		}
+		for _, u := range a.unknown {
+			for _, id := range u.idsUnknown {
+				doubted(id)
+			}
 		}
 	}
 	slices.Sort(ids)

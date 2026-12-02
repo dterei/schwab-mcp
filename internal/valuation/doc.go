@@ -121,7 +121,10 @@
 // an anchor that places the credit with certainty and whose rows rest on
 // no row in doubt of the instrument that no stretch settles, a ratio of p
 // and q up to 50, or, with a Cash In Lieu row, the one likely split that
-// falls short of it by less than a share. A change of the closes about
+// falls short of it by less than a share; a History row has no time, so
+// that another row of the instrument booked on the credit's day may come
+// before it or after it, and the rows give a ratio only when every order
+// of up to eight such rows gives the same one. A change of the closes about
 // the credit's day other than the split of them that shows it, if one
 // does, whether from earlier reads or later ones, and so a split of them
 // whose ratio the credit's rows do not fit, leaves whether the read holds
@@ -162,7 +165,14 @@
 // the credit; and of a ratio not known, either. A path that holds none of
 // the instrument on every day that the credit may be booked on before the
 // day holds none on the day as the account did, since a split credits none
-// to a holding of none.
+// to a holding of none. A split's credit, or a share event, whose day the
+// store could not read breaks every path of its account (unknown_row), and
+// tells the other accounts of a split, or an event, of a day and a ratio
+// not known: in each that holds the instrument, whatever credits of it the
+// account holds, which may be of other splits, every day of it is unpriced
+// (split_without_row, or share_event), and, of a credit, a day whose path
+// holds none of it as above, the credit being one that may be booked on
+// any day.
 //
 // A share event (D23), a History Stock Div Dist row or an API row of a kind
 // that the probes have not settled, RECEIVE_AND_DELIVER, MEMORANDUM,
@@ -170,7 +180,9 @@
 // and that you booked no trade, transfer or journal, whatever its flags,
 // moves what an account holds without cash, and the closes before it may be
 // on the basis of the shares before it, B 1, or after it, B its ratio, what
-// it took the holding from and to. A check of a price before it settles
+// it took the holding from and to, which another row of the instrument
+// booked on its day whose order with it the store does not know leaves
+// not known, so that nothing settles it. A check of a price before it settles
 // which, when exactly one of the two puts it in the band and they are
 // farther apart than the band is wide, below 16/25 or above 25/16 (R8); else
 // its days of the instrument before the end of its window are unpriced
@@ -191,9 +203,11 @@
 // bases, or neither by a day's move, so that such an event is never settled,
 // and a split of such a ratio that the store holds no row of passes every
 // check. A History Spin-off row names only the new security (R6): every
-// holding that takes closes and that the account held across its day, or
-// may have held when rows in doubt leave what it held so, may be its
-// parent, whose closes Schwab may adjust for it by a factor that the
+// holding that takes closes and that the account held across its day, by
+// the rows from the anchor before it or from the one after it, either of
+// which a path to the day before it may come from, or may have held when
+// rows in doubt leave what it held so, may be its parent, whose closes
+// Schwab may adjust for it by a factor that the
 // store cannot measure (S6), so that its days before it are unpriced
 // (spin_off_parent); and the new shares' days within five sessions either
 // side of it, where the parent's drop and their arrival may fall on
