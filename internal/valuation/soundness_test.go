@@ -82,11 +82,10 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                   split_ratio_unknown                      drawn: credits of less than a share, and of rows from
 //	                                                            anchors that place a row of the stock by assumption;
 //	                                                            dropInside, heldOut, flagged, of rows in doubt that the
-//	                                                            rows from every anchor rest on; restatedRow, of a row
-//	                                                            of the split's stock before its credit whose quantity
-//	                                                            may be restated, which leaves the days that the ratio
-//	                                                            or whether the read holds the split decides missing,
-//	                                                            as it is too (TestCreditRatio)
+//	                                                            rows from every anchor rest on; restatedCredit, of a
+//	                                                            purchase before the credit, with no anchor after it,
+//	                                                            restated so that the rows from every anchor fit
+//	                                                            another ratio within the band (TestCreditRatio)
 //	                   split_ratio_unknown of a credit whose    none: the truth books no row of the split's stock from
 //	                   day books other rows of the stock        its credit to its ex-date; nor a split of the closes
 //	                                                            that they fit in one order alone (TestCreditRatio)
@@ -99,8 +98,9 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                   a share event into a holding of 0, R1    none (TestShareEvents)
 //	D23, R6 spin-offs  spin_off_parent, spin_off_window         spunOff, whose parent's closes the truth never adjusts
 //	D23 restated       quantity_basis_unknown                   restatedRow, of a stock, and of the split's stock before
-//	                                                            its credit, as the split restates it too; restatedFund,
-//	                                                            of the money market fund, whose unit settles it
+//	                                                            its credit, as the split restates it too; restatedCredit,
+//	                                                            of a purchase of it before its credit; restatedFund, of
+//	                                                            the money market fund, whose unit settles it
 //	D24 identity       negative_holding, disagrees, unpriced    renamed
 //	D25 observations   no_candle, a halt's mark                 dropCandle
 //	                   a candle of a session not closed when    beforeOnly, liveness (TestCloses)
@@ -142,7 +142,10 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	D31 total          account_missing                          checkSeries, of every series
 //	R8 small ratios    share_event unsettled                    none: no check lies within a day's move of the band's
 //	                                                            edge (TestChecks); a missing row of a ratio below 1.25
-//	                                                            is a limit of the band, which no check sees
+//	                                                            is a limit of the band, which no check sees, as is a
+//	                                                            quantity restated by a factor within it, whose own
+//	                                                            price passes its check: restatedRow and restatedCredit
+//	                                                            restate by factors beyond it
 //
 // R1 refuses returns over flows that are not classified, which this
 // package's series does not give yet (§14 commit 11 of the design); D18,
@@ -2002,7 +2005,10 @@ var perturbations = []perturbation{
 // every other that holds the stock across it, makes no day right that
 // would be wrong, nor does a check lie within a day's move of the edge of
 // R8's band, where one candidate basis of a share event fits it and the
-// other does not: TestShareEvents and TestChecks hold those rules.
+// other does not: TestShareEvents and TestChecks hold those rules. Nor is a
+// row's quantity restated by a factor within the band other than 1, whose
+// own price would pass its check and settle a quantity that is not the
+// truth's: restatedRow and restatedCredit restate by factors beyond it.
 func TestSoundness(t *testing.T) {
 	made := make([]atomic.Int64, len(perturbations))
 	var misplaced, clean, rounded, joined atomic.Int64
@@ -2013,7 +2019,7 @@ func TestSoundness(t *testing.T) {
 	var doubted, settled, phantom, heldOutDays, signed, forwardEnd, backEnd, shareDays, parentDays, windowDays, conflicted atomic.Int64
 	var unanchoredDays, sweepDays, assignedDays, filteredFile atomic.Int64
 	var refused, undatedDays, unconfirmedDays, adjustedDays, restatedDays, endSign, unitDays, soldDays, renamedDays atomic.Int64
-	var noAnchorDays, smallSplitDays, fundWrong, symbolWrong, valuedOff, typedOff, unseenDays, restatedFunds atomic.Int64
+	var noAnchorDays, smallSplitDays, fundWrong, symbolWrong, valuedOff, typedOff, unseenDays, restatedFunds, restatedCredits atomic.Int64
 	kinds := []string{"etf", "fund", "money market fund", "option", "bond", "cusip"}
 	kindDays := map[string]*atomic.Int64{}
 	for _, k := range kinds {
@@ -2058,6 +2064,7 @@ func TestSoundness(t *testing.T) {
 					typedOff.Add(int64(to))
 					unseenDays.Add(int64(unseenFund(t, tr, o)))
 					restatedFunds.Add(int64(restatedFund(t, tr, o)))
+					restatedCredits.Add(int64(restatedCredit(t, tr)))
 				}, func() {
 					sm, nm, is, ws := checkSeries(t, o, "")
 					summed.Add(int64(sm))
@@ -2174,6 +2181,7 @@ func TestSoundness(t *testing.T) {
 		{smallSplitDays.Load(), "days missing for a split of the closes of 6 for 5 that no row credits"},
 		{restatedDays.Load(), "days missing for a restated quantity"},
 		{restatedFunds.Load(), "days valued from a purchase of the money market fund flagged restated_quantity, which its unit settles"},
+		{restatedCredits.Load(), "days missing for a purchase before a credit flagged restated_quantity at a quantity that the credit's rows fit to another ratio"},
 		{endSign.Load(), "days missing option_end_sign"},
 		{unitDays.Load(), "days missing for a money market fund traded at 1.01"},
 		{valuedOff.Load(), "days missing for a money market fund that every snapshot values at more than its quantity"},
@@ -5937,12 +5945,16 @@ func sessionAfterAt(t *testing.T, at time.Time) nyse.Session {
 // its own, so that rnd draws for each perturbation after it what it drew
 // before, each in turn as above, and once as the split itself restates it,
 // its quantity times the split's ratio at its price over that, when that
-// is a whole number of millionths; but its own price, which settles it
-// only once B is known, settles none of what the account held when its
-// credit's ratio is worked out from the rows (account.heldInDoubt), so that
-// each day that becomes missing, as it is too, may be so for the split's
-// ratio or for whether the read holds the split (split_ratio_unknown,
-// split_not_in_prices). It returns how many days become missing.
+// is a whole number of millionths; and each day that becomes missing, as it
+// is too, may be so for the split's ratio or for whether the read holds the
+// split (split_ratio_unknown, split_not_in_prices), since what the rows
+// give its credit may rest on it (account.heldInDoubt). That rule changes
+// what the rows give only of a trade after the last anchor before the
+// credit, which such a trade seldom is; and the rows would give a wrong
+// ratio without it only with no anchor after the credit to give one, and
+// only were the quantity that the trade leaves them to fit another ratio,
+// which it seldom does: restatedCredit draws a trade that does. It returns
+// how many days become missing.
 func restatedRow(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	plain := tr.plain()
@@ -6048,6 +6060,109 @@ func restate(t *testing.T, tr *truth, o *outcome, i int, x history.ValRow) int {
 		})
 	}
 	return n
+}
+
+// restatedCredit adds to a copy of tr, when an account of it holds a credit
+// of tr's split, drawn from a stream of its own, a History purchase of the
+// split's stock at its close, booked on the first session after the
+// account's last snapshot whose first session after it is before both the
+// credit and the ex-date, of a whole number of shares more than twenty
+// times what the account held of the stock just before the credit, which
+// the credit then multiplies by the split's ratio too; and takes the
+// account's snapshots after the purchase away, so that only the rows from
+// the anchors before it tell what the account held around the credit. It
+// flags the purchase restated_quantity (D23), as a later split would
+// restate it: at the quantity, to four places, at which those rows take
+// what the account held from just before the credit to just after it by
+// another ratio than the split's, within the band of a check of it, 7/4 of
+// a split of 2 for 1, 5/2 of 3 for 1, 5/3 of 3 for 2 and 10/3 of 4 for 1;
+// at its price over that quantity's factor; and at its amount as it was.
+// That factor is beyond the band, so that the purchase's own price,
+// checked against its close times the split's B, fails and does not settle
+// its quantity, as it would were the factor within the band, where no
+// check can tell the restated price from a true one. Were the credit's
+// ratio worked out from those rows, every check of a price before the
+// credit would pass at that ratio, the purchase's own among them, which
+// would settle its quantity; and every day of the stock before the credit,
+// and after it by the path that takes the purchase, would be priced at
+// another basis than the truth's. What the rows give rests on the
+// purchase, which leaves the ratio not known (account.heldInDoubt). It
+// checks the days of the copy against the copy, as it is and as the
+// purchase is restated: no day is wrong; and each day that the restatement
+// makes missing is so for the purchase, quantity_basis_unknown naming it,
+// for the split's ratio or whether the read holds the split, or for the
+// failed check of the purchase's price. It returns how many days become
+// missing.
+func restatedCredit(t *testing.T, tr *truth) int {
+	t.Helper()
+	sp := tr.split
+	if sp == nil {
+		return 0
+	}
+	var credited []*trueAccount
+	for _, ta := range tr.accounts {
+		if ta.credit != "" {
+			credited = append(credited, ta)
+		}
+	}
+	if len(credited) == 0 {
+		return 0
+	}
+	first, _ := time.Parse(time.DateOnly, string(tr.from))
+	rnd := rand.New(rand.NewPCG(uint64(first.Unix()), 53))
+	ta := credited[rnd.IntN(len(credited))]
+	// kept is how many of the account's snapshots the copy keeps, and s the
+	// session that the purchase is booked on: no row of the stock is booked
+	// from the credit to the ex-date, or from the ex-date to the credit.
+	kept := len(ta.snapshots)
+	var s nyse.Session
+	for ; kept > 0; kept-- {
+		if s = sessionAfterAt(t, ta.snapshots[kept-1].at); s.Date < min(ta.credit, sp.ex) {
+			break
+		}
+	}
+	if kept == 0 {
+		return 0
+	}
+	id, ratio := sp.id, sp.ratio
+	before := ta.endOf(mustDays(t, ta.credit, -1)).micros[id]
+	bought := (before*20/1_000_000 + 1) * 1_000_000
+	c := tr.copied()
+	ca := c.byID(ta.id)
+	ca.snapshots = ca.snapshots[:kept]
+	k := slices.IndexFunc(ca.events, func(e *event) bool { return e.kind == "Stock Split" && e.day == ta.credit })
+	credit := *ca.events[k]
+	credit.moved = credit.moved.clone()
+	credit.moved.addMicros(id, bought*(ratio.Num-ratio.Den)/ratio.Den)
+	ca.events[k] = &credit
+	price := tr.closes[id][s.Date]
+	cents, _ := holdingCents(bought, price, Ratio{1, 1})
+	moved := holdings{cash: -cents}
+	moved.addMicros(id, bought)
+	e := ca.appendEvent("Buy", s.Date, s.Open.Add(time.Duration(1+rnd.IntN(120))*time.Minute), moved, price, false, false)
+	slices.SortStableFunc(ca.events, func(x, y *event) int { return cmp.Compare(x.day, y.day) })
+	what := fmt.Sprintf("%s, a purchase of %s %s in account %d before its credit of the split, with no snapshot after it", e.ref, formatMicros(bought), id, ta.id)
+	o := outcomeOf(t, c, c.render(t))
+	checkTruth(t, c, o, what)
+
+	// other is the ratio that the restated purchase gives the credit by the
+	// rows, which take what the account held just before the credit, as
+	// History writes the credit, to it over other less 1.
+	other := map[Ratio]Ratio{{2, 1}: {7, 4}, {3, 1}: {5, 2}, {3, 2}: {5, 3}, {4, 1}: {10, 3}}[ratio]
+	in := c.render(t)
+	x := &in.Rows[slices.IndexFunc(in.Rows, func(x history.ValRow) bool { return x.AccountID == ta.id && x.Ref == e.ref })]
+	added := *in.Rows[slices.IndexFunc(in.Rows, func(x history.ValRow) bool { return x.AccountID == ta.id && x.Ref == credit.ref })].Moves[0].Micros
+	restated := (added*other.Den/(other.Num-other.Den) - before + 50) / 100 * 100
+	m := x.Moves[0]
+	m.Micros, m.Price = new(restated), new(price*float64(bought)/float64(restated))
+	x.Moves, x.Flags = []history.ValMove{m}, append(slices.Clone(x.Flags), "restated_quantity")
+	what += fmt.Sprintf(", flagged restated_quantity at %s, which the rows take to a ratio of %s", formatMicros(restated), formatRatio(other))
+	after := outcomeOf(t, c, in)
+	checkTruth(t, c, after, what)
+	return changedFor(t, o, after, what, func(r Reason) bool {
+		codes := []string{"split_ratio_unknown", "split_not_in_prices", "basis_mismatch", "price_check_failed"}
+		return naming(e.ref, "quantity_basis_unknown")(r) || slices.Contains(codes, r.Code) && slices.Equal(r.IDs, []string{id})
+	})
 }
 
 // restatedFund adds to a copy of tr, when an anchor holds tr's money market

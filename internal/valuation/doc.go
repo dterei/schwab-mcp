@@ -209,16 +209,18 @@
 // or a stock dividend of a few percent is: a check of a price fits both
 // bases, or neither by a day's move, so that such an event is never settled,
 // and a split of such a ratio that the store holds no row of passes every
-// check. A History Spin-off row names only the new security (R6): every
-// holding that takes closes and that the account held across its day, by
-// the rows from the anchor before it or from the one after it, either of
-// which a path to the day before it may come from, or may have held when
-// rows in doubt, or rows whose quantity may be restated, leave what it held
-// so, may be its parent, whose closes Schwab may adjust for it by a factor
-// that the store cannot measure (S6), so that its days before it are
-// unpriced (spin_off_parent); and the new shares' days within five
-// sessions either side of it, where the parent's drop and their arrival
-// may fall on different days (spin_off_window). A counted row whose
+// check, as does the price of a counted row whose quantity a later split of
+// such a ratio restates, which then settles that quantity. A History
+// Spin-off row names only the new security (R6): every holding that takes
+// closes and that the account held across its day, by the rows from the
+// anchor before it or from the one after it, either of which a path to the
+// day before it may come from, or may have held when rows in doubt, or
+// rows whose quantity may be restated, leave what it held so, may be its
+// parent, whose closes Schwab may adjust for it by a factor that the store
+// cannot measure (S6), so that its days before it are unpriced
+// (spin_off_parent); and the new shares' days within five sessions either
+// side of it, where the parent's drop and their arrival may fall on
+// different days (spin_off_window). A counted row whose
 // quantity another export gives otherwise may be on the basis of a later
 // split (quantity_basis_unknown): its own price, checked against its day's
 // close times B, settles it, or a stretch whose snapshots agree, and else

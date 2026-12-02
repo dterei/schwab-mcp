@@ -325,19 +325,36 @@ func mayLack(ratio Ratio, moved int64, first, fifth nytime.Date) *lackedCredit {
 // that day, so that from may hold it; so that a row booked after d and on or
 // before both leaves it in doubt. A path that holds more than the account
 // did holds none only when the account held none too.
+//
+// rows are in order of day, so that a search finds the rows that matter
+// once for each day, whatever their number: of those booked from the first
+// day to d, the first and the last, since the end of the day that History
+// posts a row booked as of a day on is no earlier for a later day where the
+// calendar holds the session after each, and the zero time where it does
+// not, before the calendar's first days or after its last, which only the
+// first or the last of them can be; and of those booked after d, the
+// first.
 func (k cut) heldNone(d nytime.Date, from *anchor, rows []*row) bool {
 	c := k.lacked
 	if c == nil {
 		return false
 	}
-	return slices.ContainsFunc(rows, func(r *row) bool {
-		if c.adds && r.Day >= c.first && r.Day <= d {
+	// rows[i:] are booked after d, and rows[j:i] from c.first to d.
+	i, _ := slices.BinarySearchFunc(rows, d, func(r *row, d nytime.Date) int {
+		if r.Day > d {
+			return 1
+		}
+		return -1
+	})
+	j, _ := slices.BinarySearchFunc(rows[:i], c.first, func(r *row, d nytime.Date) int { return cmp.Compare(r.Day, d) })
+	if c.adds && j < i {
+		for _, r := range []*row{rows[j], rows[i-1]} {
 			if end := c.postedEnd(min(r.Day, c.last)); end.IsZero() || from.FetchedAt.Before(end) {
 				return true
 			}
 		}
-		return c.takes && r.Day > d && r.Day <= c.last && r.Day <= from.MarketDate
-	})
+	}
+	return c.takes && i < len(rows) && rows[i].Day <= c.last && rows[i].Day <= from.MarketDate
 }
 
 // at returns B of the day d (D21), and whether it is known: the ratios of

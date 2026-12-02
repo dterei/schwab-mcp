@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strings"
@@ -836,12 +837,14 @@ func TestBasisRead(t *testing.T) {
 // which no order fits, no day is priced (split_not_in_prices), and the
 // reason says so. A row of 100 millionths of a share on the credit's day,
 // or two, gives 3/2 in every order, so that the ratio is known and the days
-// before the credit are priced; nine, more than eight, give none. Of two
-// sales on the credit's day, of 30 and of 10 shares, the reason names
-// orders that give two ratios, one with both before the credit and one
-// with the first after it and the second before it; and of a credit of
-// 1.234567 shares and a sale of 10 on its day, it says that no one split
-// does what either order does. A credit of 200 on 100
+// before the credit are priced; nine, more than eight, give none, and of a
+// split of the closes of 2 for 1, which they do not fit with each before the
+// credit, no day is priced, and the reason says that their other orders are
+// not tried. Of two sales on the credit's day, of 30 and of 10 shares, the
+// reason names orders that give two ratios, one with both before the
+// credit and one with the first after it and the second before it; and of
+// a credit of 1.234567 shares and a sale of 10 on its day, it says that no
+// one split does what either order does. A credit of 200 on 100
 // shares, 3 for 1 by the rows, whose window meets a split of the closes of
 // 2 for 1, has no ratio known, and whether the read holds the split is not
 // known either, though the read was answered after the fifth session after
@@ -1081,6 +1084,22 @@ func TestCreditRatio(t *testing.T) {
 			},
 		},
 		{
+			what: "nine rows of a few millionths of a share on the credit's day, and a split of the closes that they do not fit", credit: 50_000_000,
+			rows: sameDay(9, 100, 0), prices: split(2, 1), want: map[string]string{
+				"2026-06-01":             "missing at S1 split_ratio_unknown split_not_in_prices",
+				"2026-06-02..2026-06-04": "missing forward S1 split_ratio_unknown split_not_in_prices",
+				"2026-06-05..2026-06-09": "missing forward S1 split_not_in_prices",
+			},
+			reason: Reason{
+				Code: "split_not_in_prices", IDs: []string{"ABC"}, Refs: []string{"C1.1", "P1", "P2"},
+				Text: "C1.1, a Stock Split of ABC on 2026-06-05, credited a split; but P2's closes of ABC before 2026-06-08 are P1's times 1/2, as of a 2-for-1 " +
+					"split, one that may take effect within five sessions of it and whose ratio does not take what the account held of it before the credit " +
+					"to what it held after, with each of the 9 rows of it booked on the credit's day too before it, more than 8, whose other orders are not " +
+					"tried, so that whether P2, the basis read of its prices, holds the credit's split is not known, and no later read of its prices can show " +
+					"it, since the store keeps both reads of that change: its days of ABC are not priced",
+			},
+		},
+		{
 			what: "two sales on the credit's day", credit: 50_000_000, rows: []history.ValRow{sameDay(1, -30_000_000, 180_000)[0], sameDay(2, -10_000_000, 60_000)[1]},
 			prices: flatRead(t, 60), want: map[string]string{
 				"2026-06-01": "missing at S1 split_ratio_unknown", "2026-06-02..2026-06-04": "missing forward S1 split_ratio_unknown",
@@ -1302,7 +1321,11 @@ func TestCreditRatio(t *testing.T) {
 // held after a split of 2 for 1, nor are the days that a sale of 100 of the
 // new shares on 2026-06-17 takes to none, of the 100 that the account still
 // held; one of the new shares fetched at 00:05 on 2026-06-17 prices its
-// days from 2026-06-15 on.
+// days from 2026-06-15 on. So the closes of a fund that they do not price,
+// since nothing verifies them, as an anchor's mark of the old shares 3
+// cents a share above them does not, tell of each split all the same: the
+// days that the sale takes to none are unpriced, though the anchor's mark
+// prices the day that it stands for.
 func TestSplitWithoutRow(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
@@ -1648,6 +1671,20 @@ func TestSplitWithoutRow(t *testing.T) {
 			s := valued(t, basisInput(x.rows, nil, map[string]*history.ValPrices{"GHI": pinned}, x.snapshot), "2026-06-08", "2026-06-23", now, nil)
 			sameDays(t, fmt.Sprintf("a split of the closes of %v for %v from the ex-date with no row, %s", c.p, c.q, x.what), s, x.want)
 		}
+
+		// GHI as a fund whose closes its anchor's mark of the old shares, 3
+		// cents a share above them, does not verify.
+		in := basisInput([]history.ValRow{sold}, nil, map[string]*history.ValPrices{"GHI": pinned},
+			typed(snapshotOf(t, "S2", 1, at("2026-06-16", 0, 5), 0, held{"GHI", 100_000_000, oldShares.price + 0.03}), "GHI", mutualFund))
+		v := in.Instruments["GHI"]
+		v.AssetType = mutualFund
+		in.Instruments["GHI"] = v
+		s := valued(t, in, "2026-06-08", "2026-06-23", now, nil)
+		sameDays(t, fmt.Sprintf("a split of the closes of %v for %v from the ex-date with no row, of a fund whose closes nothing verifies", c.p, c.q), s,
+			map[string]string{
+				"2026-06-08..2026-06-14": "missing back S2 fund_unverified", "2026-06-15": "exact at S2", "2026-06-16": "missing forward S2 fund_unverified",
+				"2026-06-17..2026-06-23": "missing forward S2 " + c.code,
+			})
 	}
 }
 
@@ -1674,6 +1711,13 @@ func TestSplitWithoutRow(t *testing.T) {
 // 2026-06-17 leaves the day before in doubt, of a split that takes shares
 // away, and one on 2026-06-18 does not; nor does one after the market date
 // of an anchor fetched at 16:05 on 2026-06-16, though one on it does.
+// Another account's credit of no day, told by a row that added shares, may
+// be booked on any day: a row before the calendar, whose session after it
+// the calendar does not hold, leaves the day in doubt however late the
+// anchor was fetched, beside a later row whose credit the anchor holds as
+// well, which alone does not. Of many rows, drawn on the days around the
+// split and before the calendar, a day is in doubt exactly when it is by
+// one of them alone.
 func TestHeldNone(t *testing.T) {
 	at := func(d nytime.Date, hour, minute int) *anchor {
 		x := &anchor{Anchor: Anchor{FetchedAt: nyAt(t, d, hour, minute)}}
@@ -1749,6 +1793,61 @@ func TestHeldNone(t *testing.T) {
 		if got := k.heldNone(c.day, c.from, rows); got != c.want {
 			t.Errorf("%s: %s from %s fetched at %s, a row on %q: held none in doubt %v, want %v", c.what, c.day, c.from.MarketDate, c.from.FetchedAt, c.row,
 				got, c.want)
+		}
+	}
+
+	// A credit of another account of no day, told by a row that added
+	// shares, of a split of a ratio not known.
+	undated := cut{lacked: mayLack(Ratio{}, 100_000_000, "", everyDay)}
+	for _, c := range []struct {
+		what string
+		rows []nytime.Date
+		want bool
+	}{
+		{"a row before the calendar", []nytime.Date{"1999-06-01"}, true},
+		{"a row before the calendar, and one whose credit the anchor holds", []nytime.Date{"1999-06-01", "2026-06-10"}, true},
+		{"a row whose credit the anchor holds", []nytime.Date{"2026-06-10"}, false},
+	} {
+		var rows []*row
+		for _, d := range c.rows {
+			rows = append(rows, &row{ValRow: &history.ValRow{Day: d}})
+		}
+		if got := undated.heldNone("2026-06-15", at("2026-06-12", 16, 5), rows); got != c.want {
+			t.Errorf("of a credit of no day, %s: held none in doubt %v, want %v", c.what, got, c.want)
+		}
+	}
+
+	// Rows drawn on the days from 2026-05-25 to 2026-06-25, and before the
+	// calendar, in order of day.
+	rnd := rand.New(rand.NewPCG(1, 2))
+	froms := []*anchor{at("2026-06-03", 16, 5), at("2026-06-12", 16, 5), at("2026-06-16", 23, 55), at("2026-06-23", 16, 5)}
+	for range 50 {
+		var rows []*row
+		for range rnd.IntN(7) {
+			d := mustDays(t, "2026-05-25", rnd.IntN(32))
+			if rnd.IntN(10) == 0 {
+				d = "1999-06-01"
+			}
+			rows = append(rows, &row{ValRow: &history.ValRow{Day: d}})
+		}
+		slices.SortStableFunc(rows, func(x, y *row) int { return cmp.Compare(x.Day, y.Day) })
+		for _, s := range []*split{adds, takes, unknown, added, taken} {
+			k := cut{lacked: mayLack(s.ratio, s.moved, "2026-06-08", "2026-06-17")}
+			for _, k := range []cut{k, undated} {
+				for _, from := range froms {
+					for d := nytime.Date("2026-05-28"); d <= "2026-06-25"; d = mustDays(t, d, 1) {
+						alone := slices.ContainsFunc(rows, func(r *row) bool { return k.heldNone(d, from, []*row{r}) })
+						if got := k.heldNone(d, from, rows); got != alone {
+							var days []nytime.Date
+							for _, r := range rows {
+								days = append(days, r.Day)
+							}
+							t.Fatalf("%s from %s fetched at %s, rows on %v: held none in doubt %v, but by one row alone %v", d, from.MarketDate, from.FetchedAt,
+								days, got, alone)
+						}
+					}
+				}
+			}
 		}
 	}
 }
