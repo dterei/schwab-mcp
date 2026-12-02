@@ -53,6 +53,7 @@ func sameMarks(t *testing.T, what string, in *history.ValuationInput, now time.T
 // -5, explains nothing; and a short covered and sold again by a sale that
 // opens nothing runs below 0 again on no anchor's market date.
 func TestNegativeHolding(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-22", 12, 0)
 	xyz := func(micros int64) history.ValMove {
@@ -153,6 +154,7 @@ func TestNegativeHolding(t *testing.T) {
 // change of identity; and the anchor's mark, half the close, fails its
 // check near 1/2, so that its own day is not priced either.
 func TestReverseSplitRows(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	reverse := fileRow("C1.1", "2026-06-05", "2026-06-05", 0, history.ValMove{Instrument: "XYZ", Micros: new(int64(50_000_000))})
 	old := fileRow("C1.2", "2026-06-05", "2026-06-05", 0, history.ValMove{Instrument: "123456789", Micros: new(int64(-100_000_000))})
@@ -204,6 +206,7 @@ func TestReverseSplitRows(t *testing.T) {
 // to close missing, whether History's Buy to Open, which no flag marks, or
 // the API's OPENING says that it opens.
 func TestOptionWithoutEnd(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
 	const call, put = "XYZ260508C00050000", "XYZ260508P00045000"
@@ -315,6 +318,7 @@ func TestOptionWithoutEnd(t *testing.T) {
 // nor does a buy of 100 at the strike follow an Expired row, which ends the
 // put with no trade: the days between are rebuilt.
 func TestAssignmentWindow(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	const put = "XYZ220218P00045000"
 	// input returns the put, its end of the kind, and the buy of micros of
@@ -378,6 +382,7 @@ func TestAssignmentWindow(t *testing.T) {
 // Wednesday's, which agree with it and not without it, is settled, and
 // Tuesday is rebuilt forward from Monday's anchor at 1,000.00.
 func TestSweepSplit(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	out := apiRow("T1", "2026-05-04", at("2026-05-04", 10, 0), -50000)
 	back := apiRow("T2", "2026-05-05", at("2026-05-05", 10, 0), 50000)
@@ -414,6 +419,7 @@ func TestSweepSplit(t *testing.T) {
 // leaves Monday's cash at -100.00, noted, and a MARGIN account's at the same
 // is not.
 func TestNegativeCash(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	rows := []history.ValRow{
 		apiRow("T1", "2026-05-04", at("2026-05-04", 10, 0), -20000, history.ValMove{Instrument: "AAA", Micros: new(int64(2_000_000)), Price: new(100.0)}),

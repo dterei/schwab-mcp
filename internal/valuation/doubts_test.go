@@ -30,6 +30,7 @@ import (
 // known, which nothing settles. A row waiting for you, which more than one
 // API row may be, is in doubt as one held out is.
 func TestHeldOutDeposit(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
 	deposit := func(cents int64) history.ValRow {
@@ -156,6 +157,7 @@ func liquid(v history.ValSnapshot) history.ValSnapshot {
 // shares and no cash, flagged near_duplicate, moved nothing and is no
 // doubt.
 func TestDoubtfulRows(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
 	file := func(ref string, cents int64, moves ...history.ValMove) history.ValRow {
@@ -305,6 +307,7 @@ func TestDoubtfulRows(t *testing.T) {
 // purchase of a money market fund and its sale (S8); and a counted deposit
 // of 500.00 on Monday flagged near_duplicate and one held out on Tuesday.
 func TestOffsettingDoubts(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
 	api := func(ref string, day nytime.Date, cents int64, kind string, flags ...string) history.ValRow {
@@ -391,6 +394,7 @@ func TestOffsettingDoubts(t *testing.T) {
 // stretch the other's, whether that anchor is Friday's, before them, or
 // Wednesday's, after them, so that every day has a path.
 func TestPostingAssumed(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
 	interest := fileRow("C1.1", "2026-05-04", "2026-05-05", 1234)
@@ -529,6 +533,7 @@ func TestPostingAssumed(t *testing.T) {
 // before the expiration that holds none of it, or one after the expiration
 // that holds it, settles nothing.
 func TestOptionEndSign(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-21", 12, 0)
 	const call = "XYZ260508C00050000"

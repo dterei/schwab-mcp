@@ -147,6 +147,7 @@ func reasonOf(t *testing.T, s *Series, d nytime.Date, code string) Reason {
 // amount that Friday's anchor does not hold, and Monday not covered, names
 // both, and has Friday's anchor's figure beside it, without a difference.
 func TestPaths(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	s1 := snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 100000)
 	s2 := snapshotOf(t, "S2", 1, at("2026-05-15", 20, 30), 100000)
@@ -345,6 +346,7 @@ func TestPaths(t *testing.T) {
 // missing too, since such a row would be what the rows do not explain. Not
 // covered, S1 stands for Friday to Sunday.
 func TestFailingStretch(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	snapshots := []history.ValSnapshot{
 		snapshotOf(t, "S0", 1, at("2026-04-24", 20, 30), 754821, held{"VTI", 110_000_000, 250}),
@@ -491,6 +493,7 @@ func TestFailingStretch(t *testing.T) {
 // newest anchor's days, the days that coverage leaves out, and the
 // weekend when S3 holds a dollar more than S2.
 func TestConfirmation(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	friday := snapshotOf(t, "S1", 1, at("2026-05-01", 20, 30), 100000)
 	saturday := snapshotOf(t, "S2", 1, at("2026-05-02", 0, 5), 100000)
@@ -547,6 +550,7 @@ func TestConfirmation(t *testing.T) {
 // the run of coverage that holds an anchor's market date. A series needs
 // Now, dates, and a first day not after its last.
 func TestCalendarDays(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	for _, c := range []struct {
 		what     string
@@ -643,6 +647,7 @@ func TestCalendarDays(t *testing.T) {
 // stretch that agrees either way settles, though Schwab may have posted the
 // journal before the fetch, so that the account held them.
 func TestBeforeHistory(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	rows := []history.ValRow{
 		apiRow("T1", "2026-04-28", at("2026-04-28", 10, 0), 500000),

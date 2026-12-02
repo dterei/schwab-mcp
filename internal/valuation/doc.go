@@ -74,9 +74,9 @@
 // and 0 (account_end), and else missing (end_not_empty), saying what keeps
 // it from standing: what the day itself held at its end, the rows and
 // snapshots after it, or that the day is missing, beside its reasons, so
-// that what fills that day fills them too. The two days are placed, and priced,
-// whatever days the series asks for. Neither decision changes how a row
-// counts, and Schwab's figure is beside no day that one gives.
+// that what fills that day fills them too. The two days are placed, and
+// priced, whatever days the series asks for. Neither decision changes how a
+// row counts, and Schwab's figure is beside no day that one gives.
 //
 // A row that the store counts one way and that may be the other is a doubt
 // (D27): a row held out, or waiting for you, that may count (waiting_row),

@@ -21,6 +21,7 @@ import (
 // 48.21 short: the interest and the dividend undone from a snapshot that
 // never held them.
 func TestTimeRule(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	vti := func(shares int64) history.ValMove { return vtiMove(shares * 1_000_000) }
 	rows := []history.ValRow{
@@ -83,6 +84,7 @@ func sameMicros(a, b map[string]int64) bool { return holdings{micros: a}.equal(h
 // is posted at no time the store knows, and is kept out of the rows that
 // are summed.
 func TestPosting(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	interest := fileRow("C1.1", "2026-04-30", "2026-05-01", 321)
 	sameDay := fileRow("C1.2", "2026-04-30", "2026-04-30", 100000)

@@ -38,8 +38,14 @@ import (
 // crosses it, so that it is rebuilt back and not covered, and the stretch
 // from A2:start is not crossable; and a day before the start that api_file
 // alone covers is no longer one, so that the paths from the zero anchor
-// are not noted history_not_established.
+// are not noted history_not_established. When the store lacks account 2's
+// deposit, the stretch from A2:start does not agree, so that the days
+// before the start, from the zero anchor's market date, are missing
+// (disagrees), as are the days after it, and the total of each of them is
+// missing, naming account 2, as before the eve of a young account's
+// history with no decision.
 func TestAccountStart(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	rows := []history.ValRow{
 		ofAccount2(apiRow("T21", "2026-05-04", at("2026-05-04", 10, 0), 200000)),
@@ -174,6 +180,19 @@ func TestAccountStart(t *testing.T) {
 	s = valued(t, input(nil, slices.Concat(account2("api_file", dayRun{"2026-04-27", "2026-05-03"}), account2("api", dayRun{"2026-05-04", "2026-05-10"}))),
 		"2026-05-01", "2026-05-06", now, nil)
 	accountDays(t, "api_file before the start", s, 2, started)
+
+	in := input(nil, nil)
+	in.Rows = slices.DeleteFunc(in.Rows, func(r history.ValRow) bool { return r.Ref == "T21" })
+	s = valued(t, in, "2026-05-01", "2026-05-06", now, nil)
+	accountDays(t, "the deposit not in the store", s, 2, map[string]string{
+		"2026-05-01..2026-05-05": "missing disagrees",
+		"2026-05-06":             "exact at S7",
+	})
+	sameTotal(t, "the deposit not in the store", s, map[nytime.Date]string{
+		"2026-05-01": "missing known nothing account_missing A2", "2026-05-02": "missing known nothing account_missing A2",
+		"2026-05-03": "missing known nothing account_missing A2", "2026-05-04": "missing known nothing account_missing A2",
+		"2026-05-05": "missing known nothing account_missing A2", "2026-05-06": "exact 37315.00",
+	})
 }
 
 // A start whose stretch to the next anchor, crossable, does not agree,
@@ -190,6 +209,7 @@ func TestAccountStart(t *testing.T) {
 // taken at 09:00, before the session opened, which may hold the day's
 // rows, does not, but leaves Monday, the zero anchor's day, in doubt.
 func TestStartInDoubt(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	// input returns account 1's input, started on start, S1 fetched at.
 	input := func(start nytime.Date, fetched time.Time) *history.ValuationInput {
@@ -273,6 +293,7 @@ func TestStartInDoubt(t *testing.T) {
 // priced as when the series holds them, whether or not a row moves what
 // they hold.
 func TestAccountEnd(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	// T1 sells account 1's 10 VTI on 2026-05-05, and withdraw withdraws
 	// cents that day.

@@ -107,6 +107,7 @@ func demoSnapshots() []history.ValSnapshot {
 // instant that hold the same, of which one is refused, are both refused
 // (A5).
 func TestAnchorAdmission(t *testing.T) {
+	t.Parallel()
 	demo := demoSnapshots()
 	as := accounts(t, inputOf(nil, nil, demo...))
 	s1, s2, s3 := anchorOf(t, as[2], "S1"), anchorOf(t, as[1], "S2"), anchorOf(t, as[3], "S3")

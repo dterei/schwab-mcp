@@ -32,6 +32,7 @@ import (
 // them, then by the days of their cause alone, most first, then by the
 // days, then by their first day; a day that is not missing is in none.
 func TestIssues(t *testing.T) {
+	t.Parallel()
 	gapA := Reason{Code: "not_whole", Text: "no carrier covers 2026-05-02 to 2026-05-04, so no path crosses it"}
 	gapB := Reason{Code: "not_whole", Text: "no carrier covers 2026-05-08 to 2026-05-10, so no path crosses it"}
 	option := Reason{Code: "unpriced", IDs: []string{"OPT"}, Text: "OPT is an option"}
@@ -185,6 +186,7 @@ func TestIssues(t *testing.T) {
 // ten anchors, whose texts name how many anchors and the first and the
 // last, not each anchor's sentence.
 func TestIssuesOfDailySnapshots(t *testing.T) {
+	t.Parallel()
 	instruments := map[string]history.ValInstrument{
 		"OPT":       {ID: "OPT", Kind: "option", Symbol: "XYZ   260619P00045000", Multiplier: 100},
 		"00507V109": {ID: "00507V109", Kind: "cusip", Symbol: "00507V109"},
@@ -274,6 +276,7 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 // does not stand by the issues beside it, an end on the day the account
 // emptied, or none.
 func TestIssueFixes(t *testing.T) {
+	t.Parallel()
 	anchor := func(ref string, market nytime.Date, admitted bool) Anchor {
 		return Anchor{Snapshot: ref, MarketDate: market, Admitted: admitted}
 	}

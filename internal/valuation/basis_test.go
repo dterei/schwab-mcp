@@ -258,6 +258,7 @@ func secondDay(t *testing.T, s *Series, d nytime.Date) Day {
 // unpriced, 1.07 named as raising the closes, as no adjustment that Schwab
 // is known to make does; a split of 6 for 5 with its credit row is a split.
 func TestBasis(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
 	vti := map[string]string{"2026-06-04": "20000.00", "2026-06-05..2026-06-07": "20200.00", "2026-06-08": "20300.00", "2026-06-09": "20400.00"}
@@ -632,6 +633,7 @@ func TestBasis(t *testing.T) {
 // the credit's split in doubt: every day is unpriced (split_not_in_prices),
 // and the reason says that the change is no split.
 func TestBasisRead(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
 	s0 := snapshotOf(t, "S0", 1, at("2026-05-20", 16, 5), 0, held{"VTI", 100_000_000, 192})
@@ -859,6 +861,7 @@ func TestBasisRead(t *testing.T) {
 // that never holds the stock lists no split of it, whether the split is
 // known from the closes or from another account's credit alone.
 func TestCreditRatio(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
 	saturday := at("2026-06-06", 7, 0)
@@ -1327,6 +1330,7 @@ func TestCreditRatio(t *testing.T) {
 // days that the sale takes to none are unpriced, though the anchor's mark
 // prices the day that it stands for.
 func TestSplitWithoutRow(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
 	saturday, wednesday := at("2026-06-06", 7, 0), at("2026-06-10", 7, 0)
@@ -1719,6 +1723,7 @@ func TestSplitWithoutRow(t *testing.T) {
 // split and before the calendar, a day is in doubt exactly when it is by
 // one of them alone.
 func TestHeldNone(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) *anchor {
 		x := &anchor{Anchor: Anchor{FetchedAt: nyAt(t, d, hour, minute)}}
 		s, err := nyse.LastClosed(x.FetchedAt)
@@ -1883,6 +1888,7 @@ func TestHeldNone(t *testing.T) {
 // share to the cent of its market value, passes against a close of 100.00
 // by the room of its rounding.
 func TestChecks(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
 	s1 := snapshotOf(t, "S1", 1, at("2026-06-03", 16, 5), 0, held{"AAA", 100_000_000, 100})
@@ -2064,6 +2070,7 @@ func TestChecks(t *testing.T) {
 // where the first day on the new basis may lie either side of it, is not
 // checked.
 func TestFundVerification(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
 	fund := func(v history.ValSnapshot) history.ValSnapshot { return typed(v, "FND", mutualFund) }
@@ -2206,6 +2213,7 @@ func TestFundVerification(t *testing.T) {
 // after it, the days from the anchor to it would be worth 21,111.11 of the
 // 20,000.00 that the account held.
 func TestShareEvents(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-06-24", 12, 0)
 	dividend := func(micros int64) history.ValRow {
@@ -2529,6 +2537,7 @@ func TestShareEvents(t *testing.T) {
 // on a sale of 10 of 20 MMM before the spin-off, with no anchor after it,
 // that another export gives as 20, flagged restated_quantity.
 func TestSpinOffs(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	spin := fileRow("C1.1", "2026-06-05", "2026-06-05", 0, history.ValMove{Instrument: "SOLV", Micros: new(int64(2_500_000))})
 	spin.Kind, spin.Category = "Spin-off", "other"
@@ -2663,6 +2672,7 @@ func TestSpinOffs(t *testing.T) {
 // priced (quantity_basis_unknown): of a buy without a price, the days
 // before it, by the path back from an anchor after it.
 func TestRestatedQuantity(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	buy := func(price float64) history.ValRow {
 		m := vtiMove(10_000_000)
@@ -2743,6 +2753,7 @@ func TestRestatedQuantity(t *testing.T) {
 // unit, which checks a sale at 1.00 as a close would, so that every day is
 // rebuilt; but not one of no price, whose days from it on are missing.
 func TestRestatedToNone(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	for _, c := range []struct {
 		what string

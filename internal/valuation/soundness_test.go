@@ -146,7 +146,9 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                   disagrees, of the zero anchor's stretch  firstDropped, of an account's first row, which leaves
 //	                                                            the days before its start that the stretch has missing
 //	D30, F2 end        account_end                              drawn: an account that ends holding nothing, on the day
-//	                                                            whose rows emptied it, or the next day
+//	                                                            whose rows emptied it, or the next day; endUncovered, of
+//	                                                            an end the next day that no carrier covers, which rests
+//	                                                            on the day before
 //	                   cash_rounding                            drawn: of an anchor whose cash is its liquidation value
 //	                                                            less its positions' market values (follows)
 //	                   end_not_empty                            refuseSnapshot, and of any perturbation that leaves the
@@ -1971,14 +1973,18 @@ var perturbations = []perturbation{
 // for the rounding of its anchor's cash, else missing, end_not_empty,
 // beside the reasons of the day itself when it is missing, so that a
 // perturbation that changes those days changes the days from the end so,
-// and they are held to them. A copy of the truth that a perturbation
-// changes so that the account holds something before its start, or at the
-// end of the day it ended, or books an event after that day, keeps neither
-// decision, as you would make neither. A start set after an account's
-// first event, which a row booked before it contradicts, leaves every day
-// before it missing, start_contradicted alone, naming the row, in an issue
-// whose fix edits the start, and changes no other day, nor any stretch
-// (lateStart).
+// and they are held to them. An end moved to the day after the account
+// emptied, with no carrier covering the account from it, as when its
+// history stops, can rest only on the day before, which the truth says
+// held nothing, and every day from it is as follows says, an exact one
+// covered, whichever day the truth drew the end on (endUncovered). A copy
+// of the truth that a perturbation changes so that the account holds
+// something before its start, or at the end of the day it ended, or books
+// an event after that day, keeps neither decision, as you would make
+// neither. A start set after an account's first event, which a row booked
+// before it contradicts, leaves every day before it missing,
+// start_contradicted alone, naming the row, in an issue whose fix edits
+// the start, and changes no other day, nor any stretch (lateStart).
 //
 // Each perturbation, made at a row posted between the anchors of a
 // crossable stretch that agrees, and placed by neither by assumption,
@@ -2183,6 +2189,7 @@ var perturbations = []perturbation{
 // own price would pass its check and settle a quantity that is not the
 // truth's: restatedRow and restatedCredit restate by factors beyond it.
 func TestSoundness(t *testing.T) {
+	t.Parallel()
 	made := make([]atomic.Int64, len(perturbations))
 	var misplaced, clean, rounded, joined atomic.Int64
 	var held, empty, later, cut, unknownFile, voided, unknownRows atomic.Int64
@@ -2193,7 +2200,7 @@ func TestSoundness(t *testing.T) {
 	var unanchoredDays, sweepDays, assignedDays, filteredFile atomic.Int64
 	var refused, undatedDays, unconfirmedDays, adjustedDays, restatedDays, endSign, unitDays, soldDays, renamedDays atomic.Int64
 	var noAnchorDays, smallSplitDays, fundWrong, symbolWrong, valuedOff, typedOff, unseenDays, restatedFunds, restatedCredits atomic.Int64
-	var startedDays, endedDays, emptiedDays, contradictedDays, firstDays atomic.Int64
+	var startedDays, endedDays, emptiedDays, uncoveredDays, contradictedDays, firstDays atomic.Int64
 	kinds := []string{"etf", "fund", "money market fund", "option", "bond", "cusip"}
 	kindDays := map[string]*atomic.Int64{}
 	for _, k := range kinds {
@@ -2241,6 +2248,7 @@ func TestSoundness(t *testing.T) {
 					restatedCredits.Add(int64(restatedCredit(t, tr)))
 					contradictedDays.Add(int64(lateStart(t, rand.New(rand.NewPCG(seed, 61)), tr, o)))
 					firstDays.Add(int64(firstDropped(t, tr, o)))
+					uncoveredDays.Add(int64(endUncovered(t, tr, o)))
 				}, func() {
 					sm, nm, is, ws := checkSeries(t, o, "")
 					summed.Add(int64(sm))
@@ -2324,6 +2332,7 @@ func TestSoundness(t *testing.T) {
 		{startedDays.Load(), "days before an account's start, by your decision, exact and 0"},
 		{endedDays.Load(), "days from an account's end, by your decision, exact and 0"},
 		{emptiedDays.Load(), "days from an account's end, by your decision, on the day whose rows emptied it, exact and 0"},
+		{uncoveredDays.Load(), "days from an account's end, by your decision, that no carrier covers, resting on the day before, exact and 0"},
 		{contradictedDays.Load(), "days missing start_contradicted for a start after an account's first event"},
 		{firstDays.Load(), "days before an account's start, by your decision, missing for its first row dropped"},
 		{later.Load(), "days held to the truth whose anchor holds a row booked after its market date"},
@@ -2442,6 +2451,7 @@ func logTruth(t testing.TB, tr *truth, failures bool) {
 // and the checks apart then take a while, as slow ones would: a seed that
 // did not wait for them would end within it.
 func TestBeside(t *testing.T) {
+	t.Parallel()
 	stopped := make(chan struct{})
 	var ended atomic.Bool
 	t.Run("seed", func(t *testing.T) {
@@ -2468,6 +2478,7 @@ func TestBeside(t *testing.T) {
 // fail, since the seed that their failure fails logs it then. A seed that
 // passes logs nothing.
 func TestLogTruth(t *testing.T) {
+	t.Parallel()
 	tr := &truth{from: "2026-06-01", to: "2026-06-30"}
 	for _, c := range []struct {
 		what                             string
@@ -2935,6 +2946,57 @@ func firstDropped(t *testing.T, tr *truth, o *outcome) int {
 	return n
 }
 
+// endUncovered values tr rendered again, for each account that your
+// decision says ended, with its end on the day after the day whose rows
+// emptied it, and no carrier covering the account from the end, as when
+// its history stops once it has emptied (D30, as revision F2 has it). No
+// path then gives the day itself, which is missing, so that the end may
+// rest only on the day before, its eve, which the truth says held nothing
+// and from which nothing is booked. Every day from the end is as follows
+// says, and one that is exact rests on the eve and is covered, its flows
+// known, beyond every carrier. It is valued until the day after the end,
+// so that the series holds the end's day, whatever day tr drew. It returns
+// how many days from such an end are exact.
+func endUncovered(t *testing.T, tr *truth, o *outcome) int {
+	t.Helper()
+	n := 0
+	for _, ta := range tr.accounts {
+		if o.accounts[ta.id].End == "" {
+			continue
+		}
+		end := ta.end
+		if !ta.endOf(mustDays(t, end, -1)).equal(holdings{}) {
+			end = mustDays(t, end, 1)
+		}
+		in := tr.render(t)
+		in.Accounts[ta.id-1].End = end
+		in.Coverage = uncover(t, in.Coverage, ta.id, dayRun{end, "9999-12-31"})
+		valued := *tr
+		valued.now = later(tr.now, nyAt(t, mustDays(t, end, 1), 12, 0))
+		after := outcomeOf(t, &valued, in)
+		what := fmt.Sprintf("account %d ended on %s, the day after it emptied, which no carrier covers", ta.id, end)
+		a := after.accounts[ta.id]
+		if len(a.ends) != 2 || a.ends[1].Mark != Missing {
+			t.Errorf("%s: the day before and the day itself are %s; want the day itself missing", what, endsText(a))
+			continue
+		}
+		for _, d := range seriesOf(t, after, ta.id).Days {
+			switch {
+			case d.Day < end:
+			case !follows(t, after, ta.id, d):
+				t.Errorf("%s: its %s is %s %s %v; the day before and the day itself are %s", what, d.Day, d.Mark, d.Path, d.Reasons, endsText(a))
+			case d.Mark != Exact:
+			case a.endRest != 0 || !d.Covered:
+				t.Errorf("%s: its %s is exact, covered %v, the end resting on %s; want it resting on %s, the day before, and covered",
+					what, d.Day, d.Covered, a.ends[a.endRest].Day, a.ends[0].Day)
+			default:
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // sessionOf returns the last session on or before d of those tr prices.
 func (tr *truth) sessionOf(t *testing.T, d nytime.Date) nytime.Date {
 	i, found := slices.BinarySearch(tr.priced, d)
@@ -3165,9 +3227,13 @@ func checkTruthBut(t *testing.T, tr *truth, o *outcome, what string, skip func(i
 			// price is what each stock is worth a share at the end of the day:
 			// the anchor's mark of it, when that prices the holding, else the
 			// truth's close of the day's last session as the basis read would
-			// serve it, times B of the truth.
+			// serve it, times B of the truth, which closeOf works out of a
+			// stock when the day needs it, and not again.
 			price, basis := map[string]*big.Rat{}, map[string]Ratio{}
-			for _, id := range tr.ids {
+			closeOf := func(id string) {
+				if _, ok := price[id]; ok || !slices.Contains(tr.ids, id) {
+					return
+				}
 				read := o.input.Prices[id].Basis
 				holds := tr.holds(read.Ref, read.AnsweredAt)
 				basis[id] = tr.basis(t, ta, id, day.Day, holds)
@@ -3179,6 +3245,7 @@ func checkTruthBut(t *testing.T, tr *truth, o *outcome, what string, skip func(i
 				case p == nil:
 					t.Errorf("%saccount %d's %s, %s, holds %s unpriced", what, ta.id, day.Day, day.Mark, h.ID)
 				case p.Source == priceClose:
+					closeOf(h.ID)
 					read := o.input.Prices[h.ID].Basis
 					want := tr.served(h.ID, session, tr.holds(read.Ref, read.AnsweredAt))
 					if p.Session != session || p.PerUnit != want || p.From != read.Ref || h.Basis != basis[h.ID] {
@@ -3235,6 +3302,7 @@ func checkTruthBut(t *testing.T, tr *truth, o *outcome, what string, skip func(i
 						what, ta.id, day.Day, formatMicros(m), id, day.Path, day.Anchor, r.Text, formatMicros(historyTolerance*onPath), onPath)
 				}
 				got.addMicros(id, m)
+				closeOf(id)
 				dust, _ := valueCents(got.micros[id], price[id], Ratio{1, 1})
 				cents += dust
 			}
@@ -3256,6 +3324,12 @@ func checkTruthBut(t *testing.T, tr *truth, o *outcome, what string, skip func(i
 					t.Errorf("%saccount %d holds %s %s at the end of %s, %s from %s; want %s within %s",
 						what, ta.id, formatMicros(got.micros[id]), id, day.Day, day.Path, day.Anchor, formatMicros(want.micros[id]), formatMicros(bound))
 				}
+				// A stock that neither holds, of no row on the path, adds
+				// nothing to the value or its slack, whatever its price.
+				if got.micros[id] == 0 && want.micros[id] == 0 && bound == 0 {
+					continue
+				}
+				closeOf(id)
 				if price[id] == nil {
 					if got.micros[id] != 0 {
 						t.Errorf("%saccount %d holds %s %s at the end of %s, %s from %s, which nothing prices",
@@ -4440,17 +4514,17 @@ func cutRun(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, ta *trueAccount
 // the paths from them missing, posting_assumed, or to another anchor or
 // path, held to the truth; and when the stretch shows it, every day from
 // the first anchor's market date, a zero anchor's among them, whose days
-// before the account's start your decision does not take from the
-// stretch, to the day before the last day whose rows the second may hold, the day it was taken when that was from 04:00 before
-// a session opened, and, when the first was taken outside a session, every
-// day that it would stand for, which, when the two anchors are of one
-// market date, as one taken at 16:05 on Friday and one at 00:05 on
-// Saturday, the second would stand for too, is missing, disagrees, naming
-// the stretch among any others that do not agree, and no day is wrong. A
-// drop that leaves what the stretch's rows do not explain within its
-// tolerance, as of a few millionths, shows nowhere, and leaves its days off
-// by as much, which alone are not held to the truth. It returns how many
-// days the drops make missing.
+// before the account's start your decision does not take from the stretch,
+// to the day before the last day whose rows the second may hold, the day it
+// was taken when that was from 04:00 before a session opened, and, when the
+// first was taken outside a session, every day that it would stand for,
+// which, when the two anchors are of one market date, as one taken at 16:05
+// on Friday and one at 00:05 on Saturday, the second would stand for too,
+// is missing, disagrees, naming the stretch among any others that do not
+// agree, and no day is wrong. A drop that leaves what the stretch's rows do
+// not explain within its tolerance, as of a few millionths, shows nowhere,
+// and leaves its days off by as much, which alone are not held to the
+// truth. It returns how many days the drops make missing.
 func dropInside(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	type target struct {

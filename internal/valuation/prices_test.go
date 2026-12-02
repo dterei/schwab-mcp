@@ -102,6 +102,7 @@ func typed(v history.ValSnapshot, id, asset string) history.ValSnapshot {
 // it as an EQUITY, its unit from that anchor; once Schwab's answer of that
 // anchor is refused, no admitted anchor does, and it is not.
 func TestPrices(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	now := at("2026-05-11", 12, 0)
 	const opt = "XYZ260619P00045000"
@@ -366,6 +367,7 @@ func TestPrices(t *testing.T) {
 // answered empty, or refused, after it does not take its place, and the
 // days after the basis's last are no_price_read, naming it.
 func TestCloses(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	week := map[nytime.Date]float64{"2026-05-04": 250, "2026-05-05": 251, "2026-05-06": 252, "2026-05-07": 253, "2026-05-08": 254}
 	// days returns the days from Monday, 2026-05-04, to Sunday of an account
@@ -514,6 +516,7 @@ func TestCloses(t *testing.T) {
 // values, and its cashBalance and the lots, which may be a cent a position
 // off that value, when its cash is its cashBalance (D14).
 func TestBondByMark(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	const bond = "91282CJN6"
 	rows := []history.ValRow{apiRow("T1", "2026-05-05", at("2026-05-05", 17, 0), 495000, history.ValMove{Instrument: bond, Micros: new(int64(-5_000_000_000))})}
@@ -579,6 +582,7 @@ func TestBondByMark(t *testing.T) {
 // that an anchor holding it stands for: what it is worth to the account is
 // its open profit or loss (future).
 func TestFutures(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	instruments := map[string]history.ValInstrument{
 		"/ESM26":       {ID: "/ESM26", Kind: "future", Symbol: "/ESM26"},
@@ -603,6 +607,7 @@ func TestFutures(t *testing.T) {
 // (D35), so that a share at 2.125 is worth 2.13, a short one -2.13, and
 // two such holdings 4.26, not the 4.25 of their sum rounded.
 func TestHoldingValues(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	instruments, prices := map[string]history.ValInstrument{}, map[string]*history.ValPrices{}
 	for id, c := range map[string]float64{"AAA": 2.125, "BBB": 2.125, "CCC": 2.125, "VTI": 250.125} {
@@ -633,6 +638,7 @@ func TestHoldingValues(t *testing.T) {
 // its quantity, which may differ from day to day, so that the days' issue
 // says it once.
 func TestDayValueFits(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	instruments, prices := map[string]history.ValInstrument{}, map[string]*history.ValPrices{}
 	for _, id := range []string{"AAA", "BBB", "CCC", "DDD"} {
@@ -706,6 +712,7 @@ func TestDayValueFits(t *testing.T) {
 // them (D12); a day that leaves it unpriced is not, nor is a day that
 // holds only an instrument of one security.
 func TestJoinedByID(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	instruments := map[string]history.ValInstrument{
 		"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI", Keys: []string{"c:922908769", "s:FILE:VTI@2022-11-01"}},
@@ -746,6 +753,7 @@ func TestJoinedByID(t *testing.T) {
 // the days that hold it are one issue of the instrument; a day that does
 // not hold it is priced.
 func TestIDConflict(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	conflict := "your decision says that K:c:922908769 and K:s:FILE:VTI@2022-11-01 are two securities"
 	instruments := map[string]history.ValInstrument{

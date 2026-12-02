@@ -27,6 +27,7 @@ import (
 // with their symbols and kinds, on the days asked for only, and on an exact
 // day with Schwab's market value of each.
 func TestMarks(t *testing.T) {
+	t.Parallel()
 	s1 := snapshotOf(t, "S1", 1, nyAt(t, "2026-05-01", 20, 30), 100000, held{"VTI", 10_000_000, 250}, held{"OPT", -2_000_000, 155})
 	s2 := snapshotOf(t, "S2", 2, nyAt(t, "2026-05-01", 20, 30), 100000, held{"VTI", 10_000_000, 250})
 	in := covering(inputOf(nil, nil, s1, s2), "api", dayRun{"2026-04-27", "2026-05-10"})
@@ -119,6 +120,7 @@ func TestMarks(t *testing.T) {
 // with a stock of no read, has Schwab's figure and no difference, nor its
 // parts; a day that is no anchor's own, as Monday, has none.
 func TestSchwabFigure(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	const opt = "XYZ260619P00045000"
 	instruments := map[string]history.ValInstrument{
@@ -222,6 +224,7 @@ func TestSchwabFigure(t *testing.T) {
 // machine, at any speed. Each day's window names the row of its last
 // session posted after its anchor's fetch.
 func TestWindowsOfDailySnapshots(t *testing.T) {
+	t.Parallel()
 	sessions, err := nyse.Between("2024-01-02", "2025-12-31")
 	if err != nil {
 		t.Fatal(err)
@@ -279,6 +282,7 @@ func TestWindowsOfDailySnapshots(t *testing.T) {
 // and Saturday does not, T3, and a row of Saturday, T4; and Sunday at S1
 // T2 and T4 again.
 func TestWindowFetchedEarlier(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	in := inputOf([]history.ValRow{
 		apiRow("T1", "2026-05-01", at("2026-05-01", 15, 0), 100),

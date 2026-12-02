@@ -19,6 +19,7 @@ import (
 // alone, and dollars as Schwab sent them with two places or the places
 // they need; a quantity as units with the places it needs.
 func TestCents(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		r    *big.Rat
 		want int64
@@ -104,6 +105,7 @@ func TestCents(t *testing.T) {
 // just outside each edge of the band, and anywhere else, is within the
 // band exactly when the exact test finds it so.
 func TestFastPaths(t *testing.T) {
+	t.Parallel()
 	rnd := rand.New(rand.NewPCG(1, 2))
 	offsets := []float64{0, 0.5, 0.5 - 1e-9, 0.5 + 1e-9, 0.4999, 0.5001, 0.999999, 0.000001}
 	for range 1_000 {

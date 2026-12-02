@@ -238,6 +238,7 @@ func demoInput(t *testing.T) *history.ValuationInput {
 // Left to itself, the series starts on 2026-11-06, the first day that a
 // path reaches.
 func TestDemoGolden(t *testing.T) {
+	t.Parallel()
 	in := demoInput(t)
 	now := nyAt(t, "2026-11-11", 12, 0)
 	s, err := Compute(in, Options{From: "2026-11-02", Now: now})

@@ -20,7 +20,12 @@ import (
 //
 // So the total is missing on every day before the eve of its youngest
 // account's history, as that account is, unless your decision says when
-// that account started (D30): a day before it is exact and 0. Its cash is
+// that account started (D30), which makes each day before it exact and 0
+// for the account, but for the days that the account is missing on still,
+// as the total is: every day before the start, when something before it
+// contradicts the decision (start_contradicted), and those from the zero
+// anchor's market date, the session before the start, when the stretch
+// from the zero anchor, crossable, does not agree (disagrees). Its cash is
 // the accounts' cash, when every one's is known, and a carrier covers its
 // day when one covers every account's. A set of no account has no total:
 // each of its days is missing, no_account. A sum that does not fit in

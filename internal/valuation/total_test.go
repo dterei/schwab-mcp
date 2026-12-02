@@ -72,6 +72,7 @@ func accountDays(t *testing.T, what string, s *Series, id int64, want map[string
 // set of no account has no total, and a total that does not fit in cents
 // is missing, unpriced.
 func TestTotal(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	vti := readOf(t, "P1", "2026-04-27", "2026-05-06", at("2026-05-07", 7, 0), map[nytime.Date]float64{
 		"2026-04-30": 249, "2026-05-01": 250, "2026-05-04": 251, "2026-05-05": 252, "2026-05-06": 253,
@@ -180,6 +181,7 @@ func TestTotal(t *testing.T) {
 // first day is no flow of it. The series carries the version of its rules
 // and its days, To being the last day ended at Now.
 func TestCompute(t *testing.T) {
+	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
 	rows := []history.ValRow{
 		apiRow("T1", "2026-05-04", at("2026-05-04", 10, 0), 100000),

@@ -26,6 +26,7 @@ import (
 // edit; once the file is said complete, which makes its coverage file, a
 // path crosses them.
 func TestCarriers(t *testing.T) {
+	t.Parallel()
 	coverage := []history.ExportCoverage{
 		{AccountID: 1, Source: "api", From: "2026-01-01", To: "2026-01-10"},
 		{AccountID: 1, Source: "api_file", From: "2026-01-08", To: "2026-01-20"},
@@ -111,6 +112,7 @@ func TestCarriers(t *testing.T) {
 // and the ends of months among them, by steps within a month and across
 // months and years; and it reads as a date only what time.Parse does.
 func TestAddDays(t *testing.T) {
+	t.Parallel()
 	for _, first := range []string{"1999-01-01", "2099-01-01"} {
 		start, _ := time.Parse(time.DateOnly, first)
 		for day := start; day.Year() < start.Year()+3; day = day.AddDate(0, 0, 1) {

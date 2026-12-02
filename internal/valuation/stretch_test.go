@@ -28,6 +28,7 @@ func stretchOf(t *testing.T, cov []dayRun, rows, uncounted []history.ValRow, sna
 // can be crossed when its days are covered and no row of unknown amount or
 // quantity was posted inside it.
 func TestStretch(t *testing.T) {
+	t.Parallel()
 	t.Run("RM's example 2", testStretchRM2)
 	t.Run("History's places", testStretchHistoryPlaces)
 	t.Run("cash rounding", testStretchCashRounding)

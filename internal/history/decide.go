@@ -116,9 +116,9 @@ func (s *Store) Decide(ctx context.Context, d Decision) (Decided, error) {
 // as Decide records it: checked against the store as the ones before it
 // left it, and derived before the next is checked; but an account's start
 // and its end are each checked against the other as ds leave it, so that a
-// pair of them, as both moved past the end before, holds in either order.
-// When one is refused, none is recorded. Each Decided says what its
-// decision changed after the ones before it.
+// pair of them holds in either order, as both moved past the end before,
+// or both before the start before. When one is refused, none is recorded.
+// Each Decided says what its decision changed after the ones before it.
 func (s *Store) DecideAll(ctx context.Context, ds []Decision) ([]Decided, error) {
 	ds = slices.Clone(ds)
 	for i, d := range ds {
