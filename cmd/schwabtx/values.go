@@ -289,10 +289,11 @@ func totalWanting(s *valuation.Series) int {
 }
 
 // writeValuesOn writes the one day of s in full: of each account, its
-// value and mark, the anchor its holdings come from with the path and its
-// confirmation, its cash, each holding with its price and Schwab's market
-// value, Schwab's own figure beside the day and what the difference from
-// it is made of, and the reasons and notes; then the total.
+// value and mark, the anchor its holdings come from with the path and, on
+// an exact or rebuilt day, what confirms it (pathText), its cash, each
+// holding with its price and Schwab's market value, Schwab's own figure
+// beside the day and what the difference from it is made of, and the
+// reasons and notes; then the total.
 func writeValuesOn(b *strings.Builder, s *valuation.Series) {
 	fmt.Fprintf(b, "%s\n", s.From)
 	for _, as := range s.Accounts {

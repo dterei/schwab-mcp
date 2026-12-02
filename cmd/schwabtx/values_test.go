@@ -1395,9 +1395,11 @@ func TestPriceText(t *testing.T) {
 // part, its reasons and a split of no known ratio; a stretch that does not
 // agree, of cash and VTI, with its candidate; and an issue whose fix ends
 // in schwabtx import. Read from a store that is not the default, each
-// command in a fix or a settle names it, in the text and in -json.
+// command in a fix or a settle names it, in the text and in -json; its
+// path holds a space, so that it is quoted on every system, and in -json
+// it is written as a JSON string writes it, escapes and all.
 func TestValuesWriters(t *testing.T) {
-	def, other := filepath.Join(t.TempDir(), "history.db"), filepath.Join(t.TempDir(), "other.db")
+	def, other := filepath.Join(t.TempDir(), "history.db"), filepath.Join(t.TempDir(), "other store.db")
 	t.Setenv("SCHWAB_STORE_FILE", def)
 	one, two := valuation.Ratio{Num: 1, Den: 1}, valuation.Ratio{Num: 2, Den: 1}
 	const opt = "XYZ260619P00045000"
@@ -1562,12 +1564,24 @@ Schwab ...398: S3, fetched 2026-06-03 16:05 New York
 	if err := writeValuesJSON(&b, other, in, s); err != nil {
 		t.Fatal(err)
 	}
-	// The JSON writes the path as a JSON string does.
-	path, err := json.Marshal(quoteArg(other))
-	if err != nil {
-		t.Fatal(err)
+	// inJSON is s as the JSON writes it in a string, without the string's
+	// own quotes, which are cut rather than trimmed: a path quoted for the
+	// shells of Windows ends in a quote, which JSON writes \", and the
+	// escape stays whole.
+	inJSON := func(s string) string {
+		var j bytes.Buffer
+		enc := json.NewEncoder(&j)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(s); err != nil {
+			t.Fatal(err)
+		}
+		text := strings.TrimSuffix(j.String(), "\n")
+		return text[1 : len(text)-1]
 	}
-	if got, want := strings.ReplaceAll(b.String(), strings.Trim(string(path), `"`), "OTHER"), strings.TrimPrefix(`
+	if got, want := inJSON(quoteWord(`C:\Temp\Store.db`, true)), `\"C:\\Temp\\Store.db\"`; got != want {
+		t.Errorf("a path quoted for Windows is %s in JSON, want %s", got, want)
+	}
+	if got, want := strings.ReplaceAll(b.String(), inJSON(quoteArg(other)), "OTHER"), strings.TrimPrefix(`
 {
   "rules": 1,
   "from": "2026-06-03",
