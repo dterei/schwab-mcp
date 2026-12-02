@@ -5435,8 +5435,15 @@ func refuseSnapshot(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) (refuse
 // the days: no day is wrong; every stretch of its account is uncrossable,
 // does not agree and names it a candidate, unknown_row; every day of its
 // account is missing, and each that was valued names it, unknown_row; and
-// no day of another account changes. It returns how many days become
-// missing.
+// no day of another account changes, but, of a row that is a split's
+// credit or a share event, one that is or was missing split_without_row or
+// share_event of a stock that it moved, and of no other: a row of no day
+// neither places a split nor is a share event (D22, D23), so that a split
+// that the closes show is known only from them, from the older read's last
+// close to the newer read's answer, and another account that holds the
+// stock then, and holds no credit of it, holds it across the split
+// (split_without_row), and the split or share event that the row told the
+// other accounts of is gone. It returns how many days become missing.
 func undated(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	in := tr.render(t)
@@ -5444,6 +5451,21 @@ func undated(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 		return 0
 	}
 	x := &in.Rows[rnd.IntN(len(in.Rows))]
+	var told []string
+	if x.Source == "file" && slices.Contains(splitActions, strings.ToLower(x.Kind)) || isShareEvent(x) {
+		for _, m := range x.Moves {
+			told = append(told, m.Instrument)
+		}
+	}
+	// basis reports whether d is missing split_without_row or share_event of
+	// a stock that the row told the other accounts of, and of no other.
+	basis := func(d Day) bool {
+		return d.Mark == Missing && slices.ContainsFunc(told, func(id string) bool {
+			return len(d.Reasons) > 0 && !slices.ContainsFunc(d.Reasons, func(r Reason) bool {
+				return r.Code != "split_without_row" && r.Code != "share_event" || !slices.Equal(r.IDs, []string{id})
+			})
+		})
+	}
 	x.Day, x.PostedDay = "", ""
 	ref, account := x.Ref, x.AccountID
 	after := outcomeOf(t, tr, in)
@@ -5462,8 +5484,9 @@ func undated(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 			d := now.Days[k]
 			switch {
 			case as.AccountID != account:
-				if d.Mark != was.Mark || !sameCents(d.Cents, was.Cents) {
-					t.Errorf("%s: account %d's %s is %s %v, was %s %v", what, as.AccountID, d.Day, d.Mark, d.Cents, was.Mark, was.Cents)
+				if (d.Mark != was.Mark || !sameCents(d.Cents, was.Cents)) && !basis(d) && !basis(was) {
+					t.Errorf("%s: account %d's %s is %s %v %v, was %s %v %v", what, as.AccountID, d.Day, d.Mark, d.Cents, d.Reasons, was.Mark, was.Cents,
+						was.Reasons)
 				}
 			case d.Mark != Missing:
 				t.Errorf("%s: account %d's %s is %s, %s from %s", what, account, d.Day, d.Mark, d.Path, d.Anchor)

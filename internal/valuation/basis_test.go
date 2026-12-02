@@ -985,7 +985,14 @@ func TestCreditRatio(t *testing.T) {
 // its rows give 105 shares, 10,972.50 on 2026-06-15, of the 210 that the
 // account held. Another account's credit, with one read and no split of the
 // closes, is such a split; and a credit of the account two weeks before a
-// split of the closes is no credit of it.
+// split of the closes is no credit of it. Another account's credit narrows
+// a split of the closes read on 2026-06-06 and 2026-06-24 to its window,
+// whose fifth session after it is 2026-06-22, so that a path back from an
+// anchor fetched at 00:05 on 2026-06-24, after the session after that, of
+// 100 shares bought on 2026-06-15, prices the days from 2026-06-22 on;
+// without its day it is no credit (D22), and narrows nothing, so that the
+// split may have taken effect as late as 2026-06-23 and none of the days
+// that held the shares is priced.
 //
 // A split of the closes of 5 for 4 or of 4 for 5, the band's edges, with no
 // credit row, is such a split too; one of 6 for 5, inside the band, is
@@ -1029,6 +1036,9 @@ func TestSplitWithoutRow(t *testing.T) {
 	early100 := apiRow("T4", "2026-05-20", at("2026-05-20", 10, 0), 1_920_000, vtiMove(-100_000_000))
 	bought := apiRow("T5", "2026-06-22", at("2026-06-22", 10, 0), -2_130_000, vtiMove(200_000_000))
 	firstBuy := apiRow("T6", "2026-06-10", at("2026-06-10", 10, 0), -1_040_000, vtiMove(100_000_000))
+	lateBuy := apiRow("T7", "2026-06-15", at("2026-06-15", 10, 0), -1_045_000, vtiMove(100_000_000))
+	undatedOther := other
+	undatedOther.Day, undatedOther.PostedDay = "", ""
 	for _, c := range []struct {
 		what      string
 		rows      []history.ValRow
@@ -1116,6 +1126,24 @@ func TestSplitWithoutRow(t *testing.T) {
 					"which may be booked as late as 2026-06-22, the fifth session after 2026-06-12, and posted on 2026-06-23, the session after it: what it held " +
 					"before 2026-06-22, and what an anchor of the account fetched before the end of 2026-06-23 held, may be on the old basis, so that those days " +
 					"of VTI are not priced",
+			},
+		},
+		{
+			what: "another account's credit, which narrows the split of the closes to its window", rows: []history.ValRow{other, lateBuy},
+			prices:    revised(splitRead(t, "P1", saturday), splitRead(t, "P2", at("2026-06-24", 7, 0))),
+			snapshots: []history.ValSnapshot{snapshotOf(t, "S2", 1, at("2026-06-24", 0, 5), 0, held{"VTI", 100_000_000, 107})}, from: "2026-06-12", to: "2026-06-23",
+			want: map[string]string{
+				"2026-06-12..2026-06-14": "rebuilt back S2 one_sided", "2026-06-15..2026-06-21": "missing back S2 split_without_row",
+				"2026-06-22": "rebuilt back S2 one_sided", "2026-06-23": "exact at S2",
+			},
+		},
+		{
+			what: "another account's credit without its day, which narrows no split", rows: []history.ValRow{undatedOther, lateBuy},
+			prices:    revised(splitRead(t, "P1", saturday), splitRead(t, "P2", at("2026-06-24", 7, 0))),
+			snapshots: []history.ValSnapshot{snapshotOf(t, "S2", 1, at("2026-06-24", 0, 5), 0, held{"VTI", 100_000_000, 107})}, from: "2026-06-12", to: "2026-06-23",
+			want: map[string]string{
+				"2026-06-12..2026-06-14": "rebuilt back S2 one_sided", "2026-06-15..2026-06-22": "missing back S2 split_without_row",
+				"2026-06-23": "missing at S2 split_without_row",
 			},
 		},
 		{
