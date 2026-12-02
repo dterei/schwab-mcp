@@ -366,6 +366,8 @@ schwabtx export > ledger.csv       # the counted transactions, as a calculator r
 schwabtx export -format pp -dir pp # the ledger for Portfolio Performance; see pp/pp-setup.txt
 schwabtx export -format ghostfolio > ghostfolio.json
 schwabtx prices                    # Schwab's daily prices of what your accounts held (logs in)
+schwabtx values                    # what each account was worth at the end of each day
+schwabtx values -gaps              # why a day has no value, each with the command that fills it
 schwabtx store backup ~/history-backup.db
 ```
 
@@ -575,6 +577,50 @@ API nor a complete History file covers.
 -json             print the flows and the warnings as JSON
 ```
 
+### schwabtx values
+
+```
+schwabtx values [-store PATH] [-account ACCOUNTS] [-from DATE] [-to DATE]
+                [-every day|week|month | -gaps | -json]
+schwabtx values [-store PATH] [-account ACCOUNTS] -on DATE [-json]
+```
+
+Prints what each of your accounts was worth at the end of each day, and
+their total, worked out from the store each time it runs and never stored,
+offline. A day is exact when a snapshot taken after its close stands for
+it, each holding at the close of the day's last session, or, of what has
+no close, such as an option, at Schwab's mark in the snapshot; rebuilt when
+the rows rebuild its holdings from a snapshot before or after it, across
+days that Schwab's rows or a complete History export cover, each holding
+at its close; and missing otherwise, written `-`, never 0. The table has a
+row for each day of up to 62 days, else for each month's last day, and
+both ends always; then each account's runs of marks, and how many gaps
+there are. The total has a value only on a day that every account has one:
+`-account` values fewer. `-on` prints one day in full: where each account's
+holdings come from, each holding with its quantity, price and value beside
+Schwab's market value, and, on a snapshot's own day, Schwab's liquidation
+value and what our value less it is made of, the closes against Schwab's
+marks and the rows posted after the snapshot, which add up to the cent.
+`-gaps` prints what keeps days missing, each cause with its days and the
+command that fills it, each stretch between two snapshots that the rows do
+not explain with the rows that may, and the snapshots refused, with why.
+Run `schwabtx prices` first: a day is priced only by the closes that the
+store holds. [docs/store.md](../../docs/store.md#values) has the rules.
+
+```
+-store PATH       the store's file
+-account ACCOUNTS only these accounts, comma-separated (default: all)
+-from DATE        the first day (default: the first day that a snapshot's holdings reach)
+-to DATE          the last day (default: the last day that has ended)
+-every EVERY      the table's rows: day, week (each Sunday) or month (each month's
+                  last day), with both ends
+-on DATE          one day in full, Schwab's own figure beside it
+-gaps             what keeps days missing and what fills each, the stretches that do
+                  not agree, and the snapshots refused
+-json             print the series as JSON: every day, the stretches and the gaps;
+                  with -on, the day's holdings too
+```
+
 ### schwabtx prices
 
 ```
@@ -582,8 +628,8 @@ schwabtx prices [-store PATH] [-symbols SYM,...] [-from DATE] [-dry-run] [-json]
 ```
 
 Asks Schwab for the daily prices of the stocks, ETFs and funds that your
-accounts hold and have held, and keeps them in the store, from which the
-valuation of each day will read its closes. It is the one store command
+accounts hold and have held, and keeps them in the store, from which
+`schwabtx values` reads its closes. It is the one store command
 that logs in, as `schwabtx snapshot` does, and it asks only for tickers:
 never for an option, a future, a bond or a security known only by its
 CUSIP, which Schwab serves no price history of, and which it counts. Each
@@ -692,8 +738,9 @@ tables and JSON of the fixtures' accounts, and the store's commands on
 stores copied from a new one: imports of snapshots, `-json` output and
 History exports, what status reviews and edit settles, exports, backups and
 restores, the store's own files refused as inputs and outputs, `prices`
-against the fake's daily bars and refusals, and no full account number in
-their output. They also run the scheduler
+against the fake's daily bars and refusals, `values` of a consistent store
+and of the demo store to the cent, and no full account number in their
+output. They also run the scheduler
 scripts as a scheduler would: `snapshot.sh` on Linux and macOS,
 `snapshot.ps1` with each PowerShell on Windows.
 

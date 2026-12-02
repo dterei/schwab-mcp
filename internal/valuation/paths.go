@@ -49,9 +49,10 @@ func calendar(from, to nytime.Date) ([]calendarDay, error) {
 	return out, nil
 }
 
-// lastEnded returns the last day that has ended at now (D20): today once
-// its session has closed, or when it has none, else yesterday.
-func lastEnded(now time.Time) nytime.Date {
+// LastEnded returns the last day that has ended at now, the last that a
+// series values (D20): today in New York once its session has closed, or
+// when it has none, else yesterday.
+func LastEnded(now time.Time) nytime.Date {
 	today := nytime.DateOf(now)
 	if s, ok, err := nyse.On(today); err == nil && ok && now.Before(s.Close) {
 		return mustAddDays(today, -1)

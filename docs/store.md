@@ -10,8 +10,9 @@ whether it counts, and why.
 This page is the reference: what the store holds and where, how it is
 opened and written, the commands with what they print, importing
 schwab.com's files and the snapshot file, counting each transaction once and
-settling what the store flags, exports, Schwab's daily prices, backups,
-privacy, the views that later milestones read, and the tests' time. The
+settling what the store flags, exports, Schwab's daily prices, each day's
+value, backups, privacy, the views that later milestones read, and the
+tests' time. The
 commands' flags are in the [CLI's README](../cmd/schwabtx/README.md#the-store),
 and what schwab.com's exports hold is in [Schwab's exports](schwab-exports.md).
 
@@ -1674,7 +1675,8 @@ daily as Portfolio Performance's TTWROR, `(V_t + O_t) / (V_{t−1} + I_t)` with
 flows in from the day's start and out from its end, bridged by Modified
 Dietz over days without a value; the money-weighted return, the XIRR of the
 investor's cash; and annualized rates only over a year or more, as GIPS
-asks. Valuing each day is the next part of milestone 4.
+asks. Each day's value is [Values](#values); the returns over it are the
+next part of milestone 4.
 
 ## Prices
 
@@ -1848,6 +1850,262 @@ SWPPX  not asked: refused at P2 (HTTP 400); asked again when a new row or snapsh
 VBR    not asked: not held since P3 (2026-10-08)
 not asked: 1 option, 1 bond, 1 security known only by its CUSIP, 1 security of another kind (no price history at Schwab)
 ```
+
+## Values
+
+`schwabtx values` prints what each account was worth at the end of each
+calendar day, in New York, and the total of the accounts it values: its
+cash and what it held, at the day's prices. `internal/valuation` works it
+out from one read of the store (`Store.ValuationInput`) each time it runs.
+Nothing of it is stored, so a new import, read of prices or decision
+changes it, and so does a change of its rules, whose version `-json`
+writes as `rules`. It opens the store as `flows` does, checking its
+versions, never writes it, and never reaches the network: it prices a day
+only by what [`schwabtx prices`](#fetching-prices) and the snapshots keep.
+
+### What a day rests on
+
+- **Anchors.** A snapshot anchors its account when Schwab's own figures
+  prove it: each position is read whole, the positions' market values sum
+  to Schwab's holding figures within a cent a position, and its liquidation
+  value is on the cent grid. Its cash is its `cashBalance` when that is
+  within a cent a position of its liquidation value less its positions'
+  market values, and else that difference (`cash_from_liquidation`). Any
+  other snapshot is refused, with why: `no_liquidation_value`,
+  `positions_incomplete`, `positions_unchecked`, `position_unread`,
+  `no_account_number`, `before_calendar`, or `conflict` with another
+  snapshot of the account. A snapshot holds the holdings of its market
+  date, the last session closed when it was fetched; one fetched after a
+  session's close stands for the days from that session to the next, so
+  that a Friday evening's stands for the weekend. One fetched in session
+  anchors holdings and stands for no day.
+- **Carriers.** A day is covered when its rows are known whole: by the
+  API's coverage, a `transactions -json` file's (`api_file`, the days
+  strictly inside the span of its rows of the account), or a History export
+  established complete ([Coverage](#coverage)).
+- **Paths.** A day's holdings come from a snapshot that stands for it
+  (`at`); else along the counted rows from the snapshot after it (`back`)
+  or before it (`forward`), across covered days only. A row of the API is
+  placed at its time, any other at its posted date, inside a window that a
+  snapshot's fetch can fall in, and then by assumption
+  (`posting_assumed`). So interest posted on a Friday evening after the
+  snapshot belongs to Friday, and so does a dividend posted on Monday
+  morning as of Friday.
+- **Stretches.** Between two consecutive anchors of an account, what the
+  rows posted between their fetches do not explain is the stretch's Δ, of
+  cash and of each instrument. The stretch agrees when Δ is 0, within a
+  cent a position of an anchor whose cash is its liquidation value less its
+  positions' market values, and within 50 millionths of a share for each
+  History row of an instrument. It is crossable when every day of it is
+  covered and no row of unknown amount or quantity was posted inside it. A
+  crossable stretch that does not agree leaves its days to no path
+  (`disagrees`), and lists the rows that may explain it, each with the
+  command that settles it.
+- **Your decisions.** `schwabtx edit A… -start DATE` values every day
+  before DATE at exactly 0 (`account_start`), and `-end DATE` every day from
+  it, once a path reaches 0 by it (`account_end`; else `end_not_empty`).
+  `schwabtx edit K:… -worthless DATE` prices a security at 0 from DATE, in
+  every account (`worthless`).
+
+### How a holding is priced
+
+A holding is priced by an observation of its day, and by nothing else:
+
+- **close**: the close of the day's last session, from the basis read of
+  its daily prices (`P` and its number), times the ratio of the splits that
+  the read and the account's rows place on either side of the day; a
+  fund's, only once its trades and its snapshots' marks are within half a
+  cent a share of its closes (`fund_unverified` until then);
+- **mark**: on a day that a snapshot stands for, the snapshot's market
+  value of the position over its quantity (`S` and its number), which
+  prices an option, a bond, a security known by its CUSIP alone, and a
+  stock of a session that its read served no candle of;
+- **unit**: 1.00 a share of a money market fund that its snapshots value at
+  its quantity (`S` and its number); or 0, from your worthless decision
+  (`K:` and the key).
+
+A market value of 0 is no price (`zero_mark`), no trade's price is ever
+one, and a future is never priced. Every trade's price and every
+snapshot's mark of an instrument with closes is checked against its close,
+from 0.8 to 1.25 times it, which catches a split that the store holds no
+row of.
+
+### Marks
+
+| Mark | The day |
+| --- | --- |
+| `exact` | a snapshot that is an anchor stands for it, and every holding is priced; noted `unconfirmed` when nothing confirms the rows posted between the snapshot's fetch and the day's end: no carrier covers the day to its end, and no later snapshot is reached through stretches that agree |
+| `rebuilt` | the rows rebuild its holdings from an anchor across covered days, with nothing in doubt on the way, and every holding is priced; noted `one_sided` when only one anchor's path reaches it, and `history_not_established` when its path crosses days that only `api_file` covers |
+| `missing` | anything else: no value, written `-`, never 0, with every reason, and its known part, the cash and the holdings priced, which is shown and is never a value |
+
+The total of a day is the sum of its accounts' values: `exact` when every
+account is, `rebuilt` when none is missing, and else `missing`
+(`account_missing`, naming the accounts). A day that no path reaches is
+never priced, so filling what keeps a path from it may show other reasons
+of the day.
+
+Notes never change a mark. Beside `unconfirmed`, `one_sided` and
+`history_not_established`, they are `posting_assumed` and
+`cash_from_liquidation`, of an anchor; `close_provisional`, a close read
+before Schwab settled it overnight; `joined_by_id`, two keys of the store
+that the series takes as one security by their id; `worthless`,
+`account_start`, `account_end` and `cash_rounding`, of your decisions;
+`dust`, a holding within History's places of 0, taken as 0;
+`empty_before_history`; and `negative_cash`, of a cash account.
+
+### Reasons and their fixes
+
+`-gaps` groups each account's reasons by cause into issues, each with its
+runs of days, how many days it keeps missing and how many it alone does,
+and its fix, which names only commands that exist, or says that there is
+none yet, and why:
+
+| Code | Its fix |
+| --- | --- |
+| `no_anchor` | a snapshot with current balances: `schwabtx snapshot`, then `schwabtx import` |
+| `not_whole` | a History export of the days that no carrier covers, of every type and no symbol, imported with `-all-types`; or a `transactions -json` file whose rows reach back before them |
+| `before_history` | an older History export; or `schwabtx edit A… -start DATE`, when the account held nothing before DATE |
+| `start_contradicted`, `end_not_empty` | `schwabtx edit A… -start DATE` or `-end DATE` of another day, or `auto`, which withdraws your decision; of an end, the issues beside it |
+| `before_calendar` | none: no session prices a day before 2000-01-03 |
+| `future` | none: the series does not value a future, or an option on one |
+| `disagrees` | the commands of the stretch's candidates, such as `schwabtx edit C… -link none`, `-count yes` or `-count no`; of a stretch from your start, `schwabtx edit A… -start auto` too |
+| `unknown_row` | `schwabtx edit REF -count no`, if it moved nothing; else none yet |
+| `waiting_row`, `linked_api_uncounted` | `schwabtx edit REF -link T…` with the API row that is it, or `-link none`, which counts it from the file; of a linked row, `schwabtx edit T… -count yes` of the API row, if that stands |
+| `doubtful_row`, `tda_trade` | `schwabtx status -review -all`, then the edit of the row that the issue's text names; none yet for the shares that a TDA trade moved |
+| `pending_row` | `schwabtx edit REF -count no`, if Schwab did not book it; else a stretch over it whose snapshots agree |
+| `sweep_unpaired` | `schwabtx edit REF -pair REF2`, REF2 its opposite; else none yet |
+| `symbol_unsure` | `schwabtx edit K:… -same K:…`, if one security changed its ticker; else `-differ` |
+| `posting_assumed` | none: only a stretch from the snapshot whose snapshots agree shows when the row was posted |
+| `option_end_sign` | a History export of the days of the option's opening trade; else none yet |
+| `negative_holding`, `option_without_end`, `split_without_row`, `split_ratio_unknown` | a History export of the days, of every type and no symbol, with the row that the store lacks; of a holding below 0, `schwabtx edit K:… -same K:…` when a row moves another key of the security; else none yet, as the fix says |
+| `no_price_read`, `no_candle`, `split_not_in_prices` | `schwabtx prices -symbols SYM -from DATE`; of a split, run after the fifth session after its credit; none for a halt |
+| `basis_mismatch`, `price_check_failed` | a History export with the split's row; or `schwabtx edit K:… -differ K:…`, for a ticker that two companies used |
+| `unpriced`, `fund_unverified` | none for the days past; a snapshot of each day from now on prices it by its mark |
+| `zero_mark` | `schwabtx edit K:… -worthless DATE`, when the security was worth nothing from DATE |
+| `worthless_contradicted` | `schwabtx edit K:… -worthless DATE` of a later day, or `auto` |
+| `id_conflict` | `schwabtx edit K:… -same K:…`, of two keys that are one security |
+| `share_event` | `schwabtx edit REF -category transfer_in` or `transfer_out`, when the row is a transfer of shares; else none yet |
+| `quantity_basis_unknown`, `adjustment_unknown`, `spin_off_parent`, `spin_off_window`, `assignment_unaligned`, `sweep_split`, `money_market_cash` | none yet: a decision or a probe that a later version of the rules adds, as the fix says |
+
+A command that a fix or a candidate prints acts on the store that `values`
+read: with `-store PATH`, it names that store too.
+
+### What it prints
+
+The table has a row for each day of up to 62 days, else for each month's
+last day, and the first and last day always; `-every day`, `week` (each
+Sunday) or `month` chooses. Each row has each account's value and mark,
+then the total's. Then come each account's runs of marks, and the
+total's; the days on which the total is missing though an account has a
+value; and how many gaps there are, with the command that lists them. The
+value at either end, the flows in and out and the gain over the days,
+which the returns give, are the next part of milestone 4. `-from`
+defaults to the first day that a snapshot's holdings reach, and `-to` to
+the last day that has ended: today in New York once its session has
+closed, or when it has none, else yesterday.
+
+`-on DAY` prints one day in full. Of each account: its value and mark, the
+snapshot its holdings come from, the path and what confirms it; its known
+part, on a missing day; its cash; each holding, with its quantity, price,
+where the price comes from and of which session, value, and, on a
+snapshot's own day, Schwab's market value; Schwab's liquidation value, and,
+on an exact day, our value less it, which is the closes against Schwab's
+marks, an instrument at a time and the cash, plus what the rows posted
+after the snapshot and booked on the day moved, each named, which add up
+to the cent; the next snapshot's initial liquidation value, when it was
+fetched before the next session opened; and the reasons and notes. Then
+the total. Of ...135 on Friday 2026-11-06, whose snapshot was fetched at
+16:05, before the interest of 0.42 was posted that evening (from
+`TestValues`):
+
+```
+Schwab ...135: 6994.25, exact, at S1, fetched 2026-11-06 16:05 New York, which stands for the day; confirmed
+  cash 1532.59
+  holding  quantity   price  source  session     from    value  Schwab's
+  AAPL       2.1788  228.00  close   2026-11-06  P1     496.77    495.70
+  SWVXX     1220.89    1.00  unit    2026-11-06  S1    1220.89   1220.89
+  VTI            12  312.00  close   2026-11-06  P4    3744.00   3748.92
+  Schwab's liquidation value at S1, fetched 2026-11-06 16:05 New York: 6997.68
+  ours less Schwab's: -3.43 = -3.85 of the prices + 0.42 of the rows of the window
+    the prices     held      at     ours  Schwab's  difference
+    AAPL         2.1788  228.00   496.77    495.70        1.07
+    SWVXX       1220.89    1.00  1220.89   1220.89        0.00
+    VTI              12  312.00  3744.00   3748.92       -4.92
+    cash                                                  0.00
+    the rows of the window, T9100004: 0.42
+  the next snapshot's initial liquidation value, before the next session opened: 6998.10
+```
+
+`-gaps` prints every issue: the account, the code, how many days and how
+many it alone keeps missing, its runs of days, its text, instruments and
+refs, and its fix; then each stretch of the days that does not agree, with
+Δ and its candidates, each with why it may explain Δ, whether it does,
+alone or with one other, and the command that settles it; then each
+snapshot of the days refused, with why. Of a store whose last snapshot of
+...135 holds 250.00 more cash than its rows explain, and a History export
+that holds out a deposit of 250.00 on a day of the API's rows:
+
+```
+Schwab ...135: disagrees, 4 days, 4 with no other reason found: 2026-11-06 to 2026-11-09
+  S4 to S7 does not agree: the rows posted between them leave 250.00 of cash unexplained, which its candidates may explain
+  refs: S4, S7
+  fix: schwabtx edit Cb51d23a9.1 -link none, if no API row is it
+
+1 stretch between two snapshots does not agree:
+Schwab ...135: S4 to S7, crossable; the rows do not explain cash 250.00
+  candidate    why       explains  settle
+  Cb51d23a9.1  held_out  yes       schwabtx edit Cb51d23a9.1 -link none, if no API row is it
+```
+
+It names accounts by their labels, and snapshots, rows, reads and keys by
+their refs, never by an account number.
+
+### `-json`
+
+`-json` prints the series: money as dollars with two places, as
+`flows -json` writes it, and null where there is none; quantities and
+prices per unit as decimal numbers; days as `YYYY-MM-DD`, and times in UTC,
+in RFC 3339. A list with nothing in it is `[]`, never null. With `-on`, it
+prints that day with its holdings.
+
+- `rules`, the version of the rules; `from` and `to`, the first and last
+  days;
+- `accounts`, each with `account_id`, `account` (its masked number),
+  `label`, `type` (`CASH` or `MARGIN`, left out when no snapshot gives it),
+  and:
+  - `anchors`: each snapshot, by fetch, and the zero anchor of your start:
+    `kind` (`snapshot` or `start`), `snapshot` (its ref), `fetched_at`,
+    `market_date`, `in_session`, `admitted`, `refused` (reasons), `cash`
+    (null unless admitted), `cash_from` (`cash_balance` or `liquidation`;
+    left out of a zero anchor), `prev_session_agrees` (null when not
+    compared) and `notes`;
+  - `splits`: `instrument`, `ex` and `credit` (left out when not known),
+    `ratio` (`p/q`, null when not known), `from` (`revision`, `credit` or
+    `decision`), `refs` and `applied`, whether the basis read of its prices
+    holds it;
+  - `days`: every day from `from` to `to`;
+- `total`: every day of the total;
+- each day: `day`, `mark`, `value`, `known` (of a missing day), `cash`,
+  `anchor` and `path` (`at`, `back`, `forward`, `start` or `end`; left out
+  when no path reaches it), `covered` (its flows are known), `holdings`
+  (with `-on`; left out otherwise, and when the day has none), `reasons`,
+  `notes` and `schwab` (on a snapshot's own day; left out otherwise);
+  - a holding: `instrument`, `symbol`, `kind`, `quantity`, `basis` (`p/q`,
+    by which its quantity is multiplied for its close), `price` (`source`,
+    `session`, `per_unit` and `from`; null when not priced), `value` and
+    `schwab_value`;
+  - `schwab`: `snapshot`, `fetched_at`, `liquidation_value`, `difference`
+    (our value less it; null unless the day is exact at it), `of_prices`
+    and `of_window`, which add up to it, `prices` (each `instrument`,
+    `quantity`, `price`, `value` and `schwab_value`), `cash` (the cash's
+    part of `of_prices`), `window_refs` and `next_initial_value`;
+  - a reason or a note: `code`, `instruments`, `refs` and `text`;
+- `stretches`: `account_id`, `from` and `to` (the two snapshots),
+  `crossable`, `agrees`, `cash` and `quantities` (Δ, by instrument), and
+  `candidates` (each `ref`, `why`, `settle` and `explains`);
+- `issues`: `account_id`, `code`, `instruments`, `refs`, `runs` (each
+  `[first, last]`), `days`, `recovers` (the days it alone keeps missing),
+  `text` and `fix`.
 
 ## Backup and restore
 
@@ -2529,7 +2787,7 @@ budget on CI's 4-CPU runners, under `-race`:
 | --- | --- | --- |
 | `internal/history` | 45 s of wall time | 44 to 48 s, over the budget, on a 4-vCPU machine running nothing else; the same before `ValuationInput`'s tests, run in turn with it, since the demo store, made once and copied, no longer costs each of its tests 3.5 s. Until the package is back under 45 s, a store test added to it must save as much time elsewhere in it: `TestDecide` and `TestValuationInput` check an account's start and end, and the latter compares the Reader's input with the Store's that it has read already, not with two reads more, which saves more than the checks cost: 6.4 to 6.9 s for the two, each run 3 times, against 7.0 to 7.7 s before them, 6 runs of each in turn; a key's worthless day, checked, recorded, withdrawn and carried by `ValuationInput` in `TestDecide` and `TestValuationInputJoinsByID`, adds no store: 1.28 to 1.34 s and 3.52 to 3.70 s against 1.12 to 1.28 s and 3.48 to 3.75 s before, each alone, 4 runs of each in turn, and the package 48.2 to 51.6 s against 49.3 to 51.3 s, 3 runs of each in turn |
 | `internal/history`'s `Reader` tests (`reader_test.go`, and the `Reader`'s reads in `TestViewsHoldNoAccountNumber`) | within the package's 45 s | about 4.5 s more CPU time, 62 s against 58 s, a second of it making their store; the package took 26 to 31 s with them and 22 to 27 s without, back to back on a busy 4-vCPU machine |
-| `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices` so far) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine; its two runs of an empty answer and a 404, and of a 403 and a cut connection, took it from 1.9 to 2.1 s to 2.4 to 2.7 s on a quiet one; `edit -start` and `-end`, of five runs in `TestClassifyOverride`, 0.4 s more, run in turn with the tests before them, of which the fifth, a start and an end checked together, took 0.1 to 0.2 s under `-race`; `edit -worthless`, of a day and of auto, in `TestStoreCommandsMaskNumbers`, 0.1 to 0.2 s more, 2.53 to 3.14 s against 2.52 to 2.73 s, 4 runs of each in turn, and the package without `TestSnapshotScripts` 33.0 to 33.9 s against 32.3 to 33.7 s, 2 runs of each in turn |
+| `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices`, `TestValues` and `TestValuesDemo`) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine; its two runs of an empty answer and a 404, and of a 403 and a cut connection, took it from 1.9 to 2.1 s to 2.4 to 2.7 s on a quiet one; `edit -start` and `-end`, of five runs in `TestClassifyOverride`, 0.4 s more, run in turn with the tests before them, of which the fifth, a start and an end checked together, took 0.1 to 0.2 s under `-race`; `edit -worthless`, of a day and of auto, in `TestStoreCommandsMaskNumbers`, 0.1 to 0.2 s more, 2.53 to 3.14 s against 2.52 to 2.73 s, 4 runs of each in turn, and the package without `TestSnapshotScripts` 33.0 to 33.9 s against 32.3 to 33.7 s, 2 runs of each in turn; `values`, over the 3 s: `TestValues`, which builds one store and its twin and runs its cases side by side, 1.5 to 2.0 s, and `TestValuesDemo`, which builds the demo store, 2.8 to 3.0 s, of which building the stores, through `import` and `prices`, takes about 1.4 s and 1.9 s, and each run of `values` 0.15 to 0.25 s, most of it the read of the store; with the four runs of `values` in `TestStoreCommandsMaskNumbers`, 0.6 s, the package without `TestSnapshotScripts` took 37.6 to 38.5 s against 31.3 to 32.2 s without the two tests, 4 runs of each in turn on one 4-vCPU machine |
 | `internal/nytime`, `internal/nyse`, `internal/mask`, `internal/history/schwabfile` | 5 s together | 1.0 to 2.8 s each, 6.7 to 7.0 s together, run side by side |
 | `internal/valuation`, whose tests are pure | 5 s | 4.1 to 4.6 s, a second of it the race detector's wait as the binary exits, `TestSoundness`'s 4 seeds 2.5 to 2.9 s of it, since its truths draw every kind of instrument that the engine prices, splits, sweeps and exercises, and its perturbations the errors that its inventory lists, among them a row that the store holds wrongly for each doubt that exists for one, and what each guard of a fund's price is for, while each seed checks what draws nothing from its random stream beside the rest, on the CPUs that the seeds that end first leave idle; 4.8 to 4.9 s and 3.2 to 3.4 s, run in turn with them on one 4-vCPU machine, before the engine stepped through a month's days without parsing a date and each outcome's accounts were worked out once; an account's start and end, and the young account that half of the truths of one account draw besides, 4.6 to 4.9 s against 4.4 to 5.0 s before them, its seed 0, which draws neither, the longest, 8 runs of each in turn on one 4-vCPU machine; since every test of the package runs in parallel, on the CPUs that `TestSoundness`'s last seeds leave idle, and its check of a day against the truth prices only the stocks that the day needs, with an end valued again beside the rest where no carrier covers it, 4.2 to 4.7 s against 4.7 to 5.1 s before, 6 runs of each in turn on one 4-vCPU machine; `TestWindowsOfDailySnapshots`, which counts the rows that finding the windows visits rather than timing it, 0.2 s; a security delisted, which a third of the truths draw, priced at 0 from your decision, and that decision moved before a mark that contradicts it, with `TestWorthless` and `TestDemoWorthless`, 4.49 to 4.89 s against 4.41 to 4.71 s before, 6 runs of each in turn on one 4-vCPU machine |
 | the whole `go test -race ./...` | no more than 20 s longer than before | (`internal/schwab`, the longest, takes 93 to 113 s) |

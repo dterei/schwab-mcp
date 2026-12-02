@@ -670,8 +670,8 @@ func TestClassifyOverride(t *testing.T) {
 // review and its details, edit, of an account's kind, start and end and of
 // a key's worthless day too, which edit says back with what it means, an
 // error that says back text after K: of no key's form, the exports,
-// Portfolio Performance's and Ghostfolio's too, and the store's own
-// commands. An export with -show-accounts to a file is readable only
+// Portfolio Performance's and Ghostfolio's too, values, its table, a day
+// of it, its gaps and its JSON, and the store's own commands. An export with -show-accounts to a file is readable only
 // by you, and says that it holds full numbers.
 func TestStoreCommandsMaskNumbers(t *testing.T) {
 	offline(t)
@@ -703,6 +703,10 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 		{"export", "-format", "pp", "-dir", filepath.Join(dir, "pp")},
 		{"export", "-format", "ghostfolio"},
 		{"export", "-format", "ghostfolio", "-dir", filepath.Join(dir, "ghostfolio")},
+		{"values", "-from", "2026-08-31"},
+		{"values", "-on", "2026-09-01"},
+		{"values", "-gaps"},
+		{"values", "-json"},
 	} {
 		run(args...)
 	}
@@ -733,6 +737,7 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 	for _, args := range [][]string{
 		{"edit", f, "-from", "6180-3398", "-to", "2026-10-01"},
 		{"export", "-to", number},
+		{"values", "-on", number},
 		{"import", "-from", "6180 3398", "-to", "2026-10-01", filepath.Join(dir, "transactions.json")},
 	} {
 		_, _, err := runTx(t, args...)
@@ -838,6 +843,7 @@ func TestReadCommandsNeedAStore(t *testing.T) {
 		{"export", "-store", filepath.Join(dir, "other.db")},
 		{"prices"},
 		{"prices", "-dry-run"},
+		{"values"},
 	} {
 		_, _, err := runTx(t, args...)
 		if err == nil || !strings.HasPrefix(err.Error(), "no store at ") || !strings.HasSuffix(err.Error(), " yet; schwabtx import makes one") {
@@ -984,6 +990,8 @@ func TestWithStore(t *testing.T) {
 		{"bring it back with: schwabtx import -forget F1 -undo", "bring it back with: schwabtx import " + flag + " -forget F1 -undo"},
 		{"then schwabtx store restore BACKUP", "then schwabtx store " + flag + " restore BACKUP"},
 		{"(schwabtx status -review)", "(schwabtx status " + flag + " -review)"},
+		{"fix: schwabtx prices -symbols AAPL -from 2026-11-02", "fix: schwabtx prices " + flag + " -symbols AAPL -from 2026-11-02"},
+		{"4 gaps; schwabtx values -gaps says how", "4 gaps; schwabtx values " + flag + " -gaps says how"},
 		{"schwabtx export -store x.db -what ledger", "schwabtx export -store x.db -what ledger"},
 		{"no store at x yet; schwabtx import makes one", "no store at x yet; schwabtx import makes one"},
 		{"those of a schwabtx transactions -json file; schwabtx snapshot takes one", "those of a schwabtx transactions -json file; schwabtx snapshot takes one"},

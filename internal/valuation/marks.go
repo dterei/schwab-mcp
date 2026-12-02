@@ -551,7 +551,7 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*acc
 	if err != nil {
 		return nil, nil, err
 	}
-	to := lastEnded(o.Now)
+	to := LastEnded(o.Now)
 	if o.To != "" {
 		to = min(o.To, to)
 	}

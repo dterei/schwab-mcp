@@ -1612,7 +1612,7 @@ func outcomeOf(t *testing.T, tr *truth, in *history.ValuationInput) *outcome {
 	t.Helper()
 	from := mustDays(t, tr.from, -10)
 	var keep []nytime.Date
-	for d := from; d <= lastEnded(tr.now); d = mustDays(t, d, 1) {
+	for d := from; d <= LastEnded(tr.now); d = mustDays(t, d, 1) {
 		keep = append(keep, d)
 	}
 	o := &outcome{input: in, accounts: map[int64]*account{}, stretches: map[int64][]Stretch{}, options: Options{From: from, Now: tr.now, Holdings: keep}, truth: tr}
