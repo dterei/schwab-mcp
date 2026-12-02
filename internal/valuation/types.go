@@ -97,7 +97,11 @@ type Day struct {
 	CashCents *int64
 	// Anchor is the snapshot, S and its number, that the holdings come
 	// from, and Path how: at (an anchor that stands for the day), back
-	// (from a later anchor) or forward (from an earlier one).
+	// (from a later anchor) or forward (from an earlier one). A day that
+	// your decision of the account's start or end gives is exact and 0, of
+	// the Path start, before the day it started, its Anchor the zero
+	// anchor, A, the account's id and :start; or end, from the day it
+	// ended, of no Anchor.
 	Anchor, Path string
 	// Holdings are what was held, on the days of Options.Holdings.
 	Holdings []Holding
@@ -110,9 +114,13 @@ type Day struct {
 	// for it, or, when none does, of the first such by fetch, which a
 	// crossable stretch from it that does not agree, a row of unknown
 	// amount, quantity or day, or a day that no carrier covers keeps from
-	// standing for it. Nil on any other day.
+	// standing for it. Nil on any other day, and on a day that your
+	// decision of the account's start or end gives, whose value is no
+	// anchor's.
 	Schwab *Schwab
-	// Covered says that the day's flows are known: a carrier covers it.
+	// Covered says that the day's flows are known: a carrier covers it,
+	// or your decision of the account's start or end, which says that no
+	// row moved it, gives it.
 	Covered bool
 }
 
@@ -245,10 +253,21 @@ type SchwabPrice struct {
 }
 
 // An Anchor is a snapshot of an account, and whether its holdings and
-// cash can anchor the account's (A1-A6).
+// cash can anchor the account's (A1-A6); or the zero anchor of your
+// decision that the account started on a day.
 type Anchor struct {
-	// Snapshot is its ref, S and its number, and FetchedAt when it was
-	// fetched.
+	// Kind is what it is: snapshot, a snapshot of the store; or start, the
+	// zero anchor of your decision that the account started on a day
+	// (schwabtx edit A… -start DATE), fetched, as it were, an instant
+	// before 00:00 New York on that day, holding nothing, no cash and no
+	// instrument. A zero anchor stands for no day, so that no day has a
+	// Schwab figure of it; the paths run forward from it as from any
+	// anchor, and the stretch from it to the next anchor is one like any
+	// other. Something before the day that holds or moved something
+	// refuses it (start_contradicted).
+	Kind string
+	// Snapshot is its ref, S and its number, or, of a zero anchor, A, the
+	// account's id and :start; and FetchedAt when it was fetched.
 	Snapshot  string
 	FetchedAt time.Time
 	// MarketDate is the session whose holdings it holds: the last session
@@ -262,7 +281,8 @@ type Anchor struct {
 	Refused  []Reason
 	// CashCents is its cash, when admitted, and CashFrom where it comes
 	// from: cash_balance (Schwab's cashBalance) or liquidation (its
-	// liquidation value less its positions' market values).
+	// liquidation value less its positions' market values); "" of a zero
+	// anchor, whose cash your decision says is 0.
 	CashCents int64
 	CashFrom  string
 	// PrevSessionAgrees says whether the quantities of the session before,
@@ -270,9 +290,10 @@ type Anchor struct {
 	// nil when not compared.
 	PrevSessionAgrees *bool
 	// Notes say what its cash and holdings rest on: its cash from its
-	// liquidation value (cash_from_liquidation), and the rows that its
-	// fetch fell inside the posting window of, placed by assumption
-	// (posting_assumed).
+	// liquidation value (cash_from_liquidation), the rows that its fetch
+	// fell inside the posting window of, placed by assumption
+	// (posting_assumed), or, of a zero anchor, your decision
+	// (account_start).
 	Notes []Reason
 }
 

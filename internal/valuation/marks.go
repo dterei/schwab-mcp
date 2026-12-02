@@ -185,6 +185,9 @@ func (p *prices) observe(account int64, id string, c calendarDay, from *anchor) 
 //     that is known, when that fits: its cash and each holding priced,
 //     shown but never a value.
 //
+// A day that your decision of a's start or end gives is exact and 0, or,
+// from an end that does not stand, missing (decidedDay).
+//
 // A day that is an anchor's own, whose last session is the market date of
 // an anchor fetched outside a session, has that anchor's figure beside it,
 // exact, rebuilt or missing, whether or not the anchor stands for it
@@ -201,6 +204,9 @@ func (p *prices) observe(account int64, id string, c calendarDay, from *anchor) 
 // rebuilt day of a CASH account whose cash is below 0 is noted
 // negative_cash.
 func (a *account) mark(p place, pr *prices, instruments map[string]history.ValInstrument, keep bool) Day {
+	if p.decided != "" {
+		return a.decidedDay(p)
+	}
 	d := Day{Day: p.day, Mark: Missing, Covered: p.covered}
 	if p.from == nil {
 		d.Reasons = p.reasons
@@ -545,11 +551,25 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*acc
 	if pr == nil {
 		pr = pricesOf(in, days, accounts, places)
 	}
+	for i, a := range accounts {
+		if a.End != "" && a.End <= to {
+			a.unended = a.endOf(places[i], days, pr, in.Instruments)
+		}
+	}
 	s := &Series{Version: Version, From: from, To: to}
 	for i, a := range accounts {
 		as := AccountSeries{AccountID: a.ID, Label: a.Label, Type: a.Type, Splits: pr.splits[a.ID], Days: make([]Day, 0, len(days))}
+		// A zero anchor is listed among the snapshots by when it was
+		// fetched, as it were.
+		listed := a.start == nil
 		for _, x := range a.anchors {
+			if !listed && !x.FetchedAt.Before(a.start.FetchedAt) {
+				as.Anchors, listed = append(as.Anchors, a.start.Anchor), true
+			}
 			as.Anchors = append(as.Anchors, x.Anchor)
+		}
+		if !listed {
+			as.Anchors = append(as.Anchors, a.start.Anchor)
 		}
 		for _, p := range places[i] {
 			as.Days = append(as.Days, a.mark(p, pr, in.Instruments, keep[p.day]))

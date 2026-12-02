@@ -1239,7 +1239,10 @@ func lookupAccount(w *wtx, d *Detail) error {
 		d.Target.AccountID); err != nil {
 		return err
 	}
-	return d.section(w, "Your decisions", "SELECT made_at, kind, value, note FROM decision WHERE subject = ? ORDER BY decision_id", d.Target.Subject)
+	// Its kind's, and the day it started's and ended's (acct:<id>:start,
+	// acct:<id>:end), named so.
+	return d.section(w, "Your decisions", `SELECT made_at, CASE subject WHEN ?1 THEN kind ELSE kind || ' ' || substr(subject, length(?1) + 2) END,
+		value, note FROM decision WHERE subject IN (?1, ?1 || ':start', ?1 || ':end') ORDER BY decision_id`, d.Target.Subject)
 }
 
 // lookupSnapshot fills d, the detail of a snapshot.

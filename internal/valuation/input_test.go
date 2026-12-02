@@ -154,9 +154,10 @@ func coveringOf(in *history.ValuationInput, account int64, source string, runs .
 	return in
 }
 
-// inAccount returns x, a row, as a row of the account of the id.
-func inAccount(account int64, x history.ValRow) history.ValRow {
-	x.AccountID = account
+// ofAccount2 returns x, a row, as a row of account 2, the second account
+// of a set of two.
+func ofAccount2(x history.ValRow) history.ValRow {
+	x.AccountID = 2
 	return x
 }
 
@@ -181,6 +182,9 @@ func anchorOf(t *testing.T, a *account, ref string) *anchor {
 		if x.Snapshot == ref {
 			return x
 		}
+	}
+	if a.start != nil && a.start.Snapshot == ref {
+		return a.start
 	}
 	t.Helper()
 	t.Fatalf("account %d has no anchor %s", a.ID, ref)

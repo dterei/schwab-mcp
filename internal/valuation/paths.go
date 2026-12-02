@@ -72,6 +72,9 @@ func firstReached(accounts []*account, to nytime.Date) nytime.Date {
 			if r, ok := a.carriers.covered.run(d); ok {
 				d = mustAddDays(r.From, -1)
 			}
+			if a.start != nil && a.start.Admitted {
+				d = max(d, mustAddDays(a.Start, -1))
+			}
 			first = min(first, d)
 		}
 	}
@@ -112,11 +115,24 @@ type place struct {
 	// covered says that a carrier covers the day, so that its flows are
 	// known.
 	covered bool
+	// decided is, of a day that your decision of the account's start or
+	// end gives, how: start, before the day it started, which the day
+	// holds nothing by; end, from the day it ended, which holds nothing
+	// when the end stands (endOf). Neither has an anchor that it comes
+	// from. "" of any other day.
+	decided string
 }
 
 // place returns where a's holdings at the end of the day c come from
 // (D16-D18, D30):
 //
+//   - before the day that a started, by your decision, from nowhere and
+//     nothing (start): the day held nothing, whatever the paths would give
+//     it; or, when something before that day contradicts the decision,
+//     nowhere (start_contradicted, startOf);
+//   - from the day that a ended, by your decision, from nowhere (end):
+//     the day holds nothing when the end stands, which endOf works out
+//     once every day is placed and priced, and is else missing;
 //   - before the calendar's first session, nowhere (before_calendar);
 //   - with no admitted anchor, nowhere (no_anchor);
 //   - on a day of a crossable stretch that does not agree, nowhere
@@ -181,6 +197,25 @@ type place struct {
 // keeps it from standing for the day.
 func (a *account) place(c calendarDay) place {
 	p := place{calendarDay: c, covered: a.carriers.covered.has(c.day)}
+	switch z := a.start; {
+	case z != nil && c.day < a.Start && z.Admitted:
+		p.decided = pathStart
+		return p
+	case z != nil && c.day < a.Start:
+		// The anchor whose own day it is is beside it still, as it is beside
+		// any day that no path gives.
+		p.reasons = z.Refused
+		if c.session != "" && len(a.chain) > 0 {
+			p.own = a.ownOf(c)
+			if e, _ := a.standing(c); e >= 0 && len(a.inDoubt(a.latest(c.day), c)) == 0 {
+				p.own = a.chain[e]
+			}
+		}
+		return p
+	case a.End != "" && c.day >= a.End:
+		p.decided = pathEnd
+		return p
+	}
 	switch {
 	case c.session == "":
 		// One text of every such day, which names their one cause and no
@@ -313,7 +348,7 @@ func (a *account) standing(c calendarDay) (int, []Reason) {
 	var why []Reason
 	for i := a.firstOf(c.session); i < len(a.chain) && a.chain[i].MarketDate == c.session; i++ {
 		x := a.chain[i]
-		if x.InSession {
+		if x.InSession || x.Kind == KindStart {
 			continue
 		}
 		unknown := append(a.unknownIn(x, c.day), a.doubtsIn(x, c.day)...)
@@ -336,7 +371,7 @@ func (a *account) standing(c calendarDay) (int, []Reason) {
 // that stands for the day, the first that nothing keeps from it.
 func (a *account) ownOf(c calendarDay) *anchor {
 	for i := a.firstOf(c.session); i < len(a.chain) && a.chain[i].MarketDate == c.session; i++ {
-		if !a.chain[i].InSession {
+		if !a.chain[i].InSession && a.chain[i].Kind != KindStart {
 			return a.chain[i]
 		}
 	}

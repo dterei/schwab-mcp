@@ -502,6 +502,9 @@ T73508261949 -category auto: recorded
   T73508261949: fee -> interest (the rule doi.interest)
 $ schwabtx edit -action "Bank Interest" -policy count
 held-out rows of "Bank Interest": count: recorded; no transaction is booked otherwise
+$ schwabtx edit A2 -start 2025-01-13
+A2 -start 2025-01-13: recorded; no transaction is booked otherwise
+  A2 ...398 started on 2025-01-13: each day before it is worth 0
 ```
 
 `auto` withdraws a decision; `-note` says why, and is kept with it. Commands
@@ -894,8 +897,9 @@ both stay in the log. Each names what it is about by a subject that does not
 depend on the derivation: an API transaction by its account and activity ID
 (`a:1:73508261941`), a file transaction by a row of a file
 (`c:<sha256>:<row>`), a file by its SHA-256 (`f:<sha256>`), a key
-(`k:i:1973757747`), an account (`acct:1`) or an action (`action:bank
-interest`). Every decision takes `-note`.
+(`k:i:1973757747`), an account (`acct:1`; its start and end `acct:1:start`
+and `acct:1:end`) or an action (`action:bank interest`). Every decision
+takes `-note`.
 
 | Kind | Subject | Values | What it does | `schwabtx edit` |
 | --- | --- | --- | --- | --- |
@@ -907,7 +911,7 @@ interest`). Every decision takes `-note`.
 | `reject` | a file transaction | an API transaction, `auto` | keeps that link from forming | `C… -reject T…` |
 | `action` | an action | `count`, `hold`, `auto` | whether held-out rows of that action count | `-action LABEL -policy count\|hold` |
 | `security` | a key | `same` or `differ` another key, `auto` | that two keys are one security, or two | `K:… -same K:…`, `-differ K:…`, `-auto` |
-| `account` | an account | its kind, `auto` | the account's kind (taxable, ira, roth, ...) | `A… -kind TEXT` |
+| `account` | an account; its start (`acct:1:start`) and its end (`acct:1:end`) | its kind, `auto`; a day, `auto` | the account's kind (taxable, ira, roth, ...); the day it started, before which it held nothing, and the day, after its start, from which it held nothing, which a valuation of its days takes and the derivation does not read | `A… -kind TEXT`, `-start DATE`, `-end DATE` |
 | `completeness` | a file | `complete`, `filtered`, `auto` | the file's completeness; `filtered` on a `-json` file withdraws its `api_file` coverage; refused for a Realized export, of which it is not said | `F… -completeness complete\|filtered` |
 | `file_account` | a file | an account, `auto` | the account the file is for, in place of the one at import; both accounts are derived again | `F… -account ACCOUNT` |
 | `file_range` | a file | a range, `auto` | the dates the file covers, for a file that states none (refused for one that states its own) | `F… -from DATE -to DATE`, `F… -range auto` |
@@ -2518,11 +2522,11 @@ budget on CI's 4-CPU runners, under `-race`:
 
 | Package | Budget | Measured (4 vCPU, `-race`, go1.26.0 and go1.27.3) |
 | --- | --- | --- |
-| `internal/history` | 45 s of wall time | 44 to 48 s, over the budget, on a 4-vCPU machine running nothing else; the same before `ValuationInput`'s tests, run in turn with it, since the demo store, made once and copied, no longer costs each of its tests 3.5 s. Until the package is back under 45 s, a store test added to it must save as much time elsewhere in it |
+| `internal/history` | 45 s of wall time | 44 to 48 s, over the budget, on a 4-vCPU machine running nothing else; the same before `ValuationInput`'s tests, run in turn with it, since the demo store, made once and copied, no longer costs each of its tests 3.5 s. Until the package is back under 45 s, a store test added to it must save as much time elsewhere in it: `TestDecide` and `TestValuationInput` check an account's start and end, and the latter compares the Reader's input with the Store's that it has read already, not with two reads more, which saves more than the checks cost: 6.4 to 6.9 s for the two, each run 3 times, against 7.0 to 7.7 s before them, 6 runs of each in turn |
 | `internal/history`'s `Reader` tests (`reader_test.go`, and the `Reader`'s reads in `TestViewsHoldNoAccountNumber`) | within the package's 45 s | about 4.5 s more CPU time, 62 s against 58 s, a second of it making their store; the package took 26 to 31 s with them and 22 to 27 s without, back to back on a busy 4-vCPU machine |
-| `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices` so far) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine; its two runs of an empty answer and a 404, and of a 403 and a cut connection, took it from 1.9 to 2.1 s to 2.4 to 2.7 s on a quiet one |
+| `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices` so far) | about 16 s, of the package's 43 to 49 s: `TestPrices`, which builds one store and runs every case on it, took 1.7 s, and the rest 20.7 s beside it and 21.0 s without it, back to back on a busy 4-vCPU machine; its two runs of an empty answer and a 404, and of a 403 and a cut connection, took it from 1.9 to 2.1 s to 2.4 to 2.7 s on a quiet one; `edit -start` and `-end`, of four runs in `TestClassifyOverride`, 0.3 s more, run in turn with the tests before them |
 | `internal/nytime`, `internal/nyse`, `internal/mask`, `internal/history/schwabfile` | 5 s together | 1.0 to 2.8 s each, 6.7 to 7.0 s together, run side by side |
-| `internal/valuation`, whose tests are pure | 5 s | 4.1 to 4.6 s, a second of it the race detector's wait as the binary exits, `TestSoundness`'s 4 seeds 2.5 to 2.9 s of it, since its truths draw every kind of instrument that the engine prices, splits, sweeps and exercises, and its perturbations the errors that its inventory lists, among them a row that the store holds wrongly for each doubt that exists for one, and what each guard of a fund's price is for, while each seed checks what draws nothing from its random stream beside the rest, on the CPUs that the seeds that end first leave idle; 4.8 to 4.9 s and 3.2 to 3.4 s, run in turn with them on one 4-vCPU machine, before the engine stepped through a month's days without parsing a date and each outcome's accounts were worked out once; `TestWindowsOfDailySnapshots`, which counts the rows that finding the windows visits rather than timing it, 0.2 s |
+| `internal/valuation`, whose tests are pure | 5 s | 4.1 to 4.6 s, a second of it the race detector's wait as the binary exits, `TestSoundness`'s 4 seeds 2.5 to 2.9 s of it, since its truths draw every kind of instrument that the engine prices, splits, sweeps and exercises, and its perturbations the errors that its inventory lists, among them a row that the store holds wrongly for each doubt that exists for one, and what each guard of a fund's price is for, while each seed checks what draws nothing from its random stream beside the rest, on the CPUs that the seeds that end first leave idle; 4.8 to 4.9 s and 3.2 to 3.4 s, run in turn with them on one 4-vCPU machine, before the engine stepped through a month's days without parsing a date and each outcome's accounts were worked out once; an account's start and end, and the young account that half of the truths of one account draw besides, 4.6 to 4.9 s against 4.4 to 5.0 s before them, its seed 0, which draws neither, the longest, 8 runs of each in turn on one 4-vCPU machine; `TestWindowsOfDailySnapshots`, which counts the rows that finding the windows visits rather than timing it, 0.2 s |
 | the whole `go test -race ./...` | no more than 20 s longer than before | (`internal/schwab`, the longest, takes 93 to 113 s) |
 
 A test that grows past 3 s under `-race` is cut down, but for
@@ -2539,13 +2543,15 @@ same flag runs `TestPricesViewOneBasis` at the scale of 30 symbols of every
 weekday from 2000, 210,600 candles, read twice and then in the `prices` view
 (about 10 s, without `-race`); in CI it reads a few candles of three
 symbols. The valuation's `TestSoundness`, which checks the engine against
-histories drawn at random, every day of them valued, draws 4 in CI and
-1,000 under `make volume` (about 130 s, without `-race`; 46 s before the
-basis of a price and its perturbations came in, 80 s before the doubts of
-rows and the checks of holdings and theirs did, 88 s before every kind of
-instrument and the rest of the rules' perturbations did, 126 s before the
-rows that the store holds wrongly, the guards of a fund's price and the
-pairs that each seed draws apart did, and about 150 s with them, before
-the engine stepped through a month's days without parsing a date and each
-seed checked what draws nothing from its random stream beside the rest).
-Before the surfaces, 3,000 seeds passed, in about 6 minutes.
+histories drawn at random, every day of them valued, draws 4 in CI and 1,000
+under `make volume` (about 155 s, without `-race`, 147 s on the same machine
+before an account's start and end and their draws came in; about 130 s
+before them on another; 46 s before the basis of a price and its
+perturbations came in, 80 s before the doubts of rows and the checks of
+holdings and theirs did, 88 s before every kind of instrument and the rest
+of the rules' perturbations did, 126 s before the rows that the store holds
+wrongly, the guards of a fund's price and the pairs that each seed draws
+apart did, and about 150 s with them, before the engine stepped through a
+month's days without parsing a date and each seed checked what draws nothing
+from its random stream beside the rest). With an account's start and end,
+3,000 seeds pass, in about 7 minutes; before the surfaces, in about 6.

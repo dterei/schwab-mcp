@@ -94,7 +94,7 @@ const overnightEnds = 4
 // of it, which drops the rounding of the market values (D14).
 func admit(v *history.ValSnapshot) *anchor {
 	a := &anchor{snap: v, positions: len(v.Positions)}
-	a.Snapshot, a.FetchedAt = v.Ref, v.FetchedAt
+	a.Snapshot, a.Kind, a.FetchedAt = v.Ref, KindSnapshot, v.FetchedAt
 	a.MarketDate, a.InSession = v.MarketDate, v.InSessionDate != ""
 	if a.InSession {
 		a.MarketDate = v.InSessionDate

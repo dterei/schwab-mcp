@@ -41,6 +41,8 @@ var editOptions = []editOption{
 	{"differ", []string{history.TargetKey}, "an instrument key (K:…)"},
 	{"auto", []string{history.TargetKey}, "an instrument key (K:…)"},
 	{"kind", []string{history.TargetAccount}, "an account (A…)"},
+	{"start", []string{history.TargetAccount}, "an account (A…)"},
+	{"end", []string{history.TargetAccount}, "an account (A…)"},
 }
 
 // runEdit records your decisions about something in the store (16 of the
@@ -66,6 +68,8 @@ func runEdit(ctx context.Context, args []string, stdout, stderr io.Writer) (err 
 		{"same", "another key (K:…) of the same security"},
 		{"differ", "another key (K:…) of a different security"},
 		{"kind", "an account's kind (taxable, ira, roth, ...), or auto"},
+		{"start", "the day an account started, before which it held nothing (YYYY-MM-DD or MM/DD/YYYY), or auto"},
+		{"end", "the day from which an account held nothing, after its start (YYYY-MM-DD or MM/DD/YYYY), or auto"},
 		{"action", "a file action, such as \"Bank Interest\", for -policy"},
 		{"policy", "whether held-out file rows of -action count: count, hold or auto"},
 	} {
@@ -83,7 +87,7 @@ rules, and says what each changed. A transaction (T… or C…) takes
 -category, -count, -pair and -security, and a file transaction (C…) -link
 and -reject too; a file (F…) takes -completeness, -account, -from with -to,
 and -range auto; an instrument key (K:…) -same, -differ and -auto; an
-account (A…) -kind. The value auto withdraws a decision.
+account (A…) -kind, -start and -end. The value auto withdraws a decision.
 
 `)
 		fl.PrintDefaults()
@@ -262,6 +266,18 @@ account (A…) -kind. The value auto withdraws a decision.
 			if d.Value != "auto" {
 				d.Value = "kind=" + d.Value
 			}
+		case "start", "end":
+			d.Kind, d.Subject = "account", t.Subject+":"+o.flag
+			if d.Value != "auto" {
+				day, err := parseDay("-"+o.flag, d.Value)
+				if err != nil {
+					return err
+				}
+				if day == "" {
+					return fmt.Errorf("-%s takes a day (YYYY-MM-DD or MM/DD/YYYY), or auto", o.flag)
+				}
+				d.Value, shown = string(day), string(day)
+			}
 		}
 		steps = append(steps, step{flag: o.flag, shown: shown, d: d})
 	}
@@ -292,8 +308,26 @@ account (A…) -kind. The value auto withdraws a decision.
 		if err := printDecided(stdout, what, decided[i], quiet); err != nil {
 			return err
 		}
+		if st.flag == "start" || st.flag == "end" {
+			if _, err := io.WriteString(stdout, "  "+lifeSaid(orUnknown(t.Account), st.flag, st.d.Value)+"\n"); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+// lifeSaid says what your decision that the account named account started
+// or ended, as side says, on the day value, or withdrawn (auto), changes:
+// how its values take the days before the start, or from the end.
+func lifeSaid(account, side, value string) string {
+	switch {
+	case value == "auto":
+		return fmt.Sprintf("%s: your decision of the day it %s is withdrawn", account, map[string]string{"start": "started", "end": "ended"}[side])
+	case side == "start":
+		return fmt.Sprintf("%s started on %s: each day before it is worth 0", account, value)
+	}
+	return fmt.Sprintf("%s ended on %s: each day from it is worth 0, when it held nothing the day before", account, value)
 }
 
 // article returns the article for a kind of thing.

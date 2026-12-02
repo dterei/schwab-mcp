@@ -581,7 +581,10 @@ func TestPrintedCommandsNameTheStore(t *testing.T) {
 // edit -category sets a transaction's category, which the export then shows
 // as yours, flags after the ref included; -category auto gives it back to
 // the rule. An edit with an option that is refused records none of its
-// options.
+// options. edit -start and -end record the days an account started and
+// ended, in either form of a date, and auto withdraws one, each said back
+// with what it means; an end not after the start, and a day that is none,
+// are refused.
 func TestClassifyOverride(t *testing.T) {
 	offline(t)
 	newStoreFile(t)
@@ -629,12 +632,32 @@ func TestClassifyOverride(t *testing.T) {
 	if got := entry(); got != before {
 		t.Errorf("after edits that were refused, the entry is %s, want %s", got, before)
 	}
+
+	if out, _ := mustRun(t, "edit", "A1", "-start", "08/03/2026", "-end", "2026-10-01"); out !=
+		"A1 -start 2026-08-03: recorded; no transaction is booked otherwise\n  A1 ...398 started on 2026-08-03: each day before it is worth 0\n"+
+			"A1 -end 2026-10-01: recorded; no transaction is booked otherwise\n"+
+			"  A1 ...398 ended on 2026-10-01: each day from it is worth 0, when it held nothing the day before\n" {
+		t.Errorf("edit -start and -end printed %q", out)
+	}
+	for _, tc := range []struct{ args, err string }{
+		{"A1 -end 2026-08-03", "A1 ...398 started on 2026-08-03, by your decision, so it ended after that day, not on 2026-08-03"},
+		{"A1 -start 2026-13-01", `-start "...301" is not a date: give YYYY-MM-DD or MM/DD/YYYY`},
+	} {
+		if _, _, err := runTx(t, append([]string{"edit"}, strings.Fields(tc.args)...)...); err == nil || err.Error() != tc.err {
+			t.Errorf("edit %s: %v, want %s", tc.args, err, tc.err)
+		}
+	}
+	if out, _ := mustRun(t, "edit", "A1", "-end", "auto"); out !=
+		"A1 -end auto: recorded; no transaction is booked otherwise\n  A1 ...398: your decision of the day it ended is withdrawn\n" {
+		t.Errorf("edit -end auto printed %q", out)
+	}
 }
 
 // No output of the store's commands holds a full account number, unless
 // -show-accounts or -raw asks for one: the import's report, status, its
-// review and its details, edit, the exports, Portfolio Performance's and
-// Ghostfolio's too, and the store's own commands. An export with
+// review and its details, edit, of an account's kind, start and end too,
+// the exports, Portfolio Performance's and Ghostfolio's too, and the
+// store's own commands. An export with
 // -show-accounts to a file is readable only by you, and says that it holds
 // full numbers.
 func TestStoreCommandsMaskNumbers(t *testing.T) {
@@ -660,7 +683,7 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 		{"status"},
 		{"status", "-review", "-all"},
 		{"status", "T1001"},
-		{"edit", "A1", "-kind", "taxable " + number},
+		{"edit", "A1", "-kind", "taxable " + number, "-start", "08/03/2026", "-end", "2026-10-01"},
 		{"status", "A1"},
 		{"store", "backup", filepath.Join(dir, "backup.db")},
 		{"export", "-what", "all", "-all", "-dir", filepath.Join(dir, "export")},

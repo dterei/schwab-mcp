@@ -239,9 +239,10 @@ func sameInstruments(t *testing.T, what string, part, whole *ValuationInput) {
 // instrument, as AAPL's trades' i:1973757747 and its position's
 // c:037833100, two securities here, are AAPL's. The input of ...135 and ...398 is the whole input's rows,
 // snapshots and coverage of those two accounts, and holds the instruments
-// that they name, and their prices, as the whole input holds them. A
-// Reader reads what the Store reads, and the input's flows are what
-// Store.Flows gives of the same accounts.
+// that they name, and their prices, as the whole input holds them, and
+// each account's start and end as your latest decisions of them say, none
+// when withdrawn (auto). A Reader reads what the Store reads, and the
+// input's flows are what Store.Flows gives of the same accounts.
 func TestValuationInput(t *testing.T) {
 	t.Parallel()
 	s := openStoreAt(t, readerCopy(t))
@@ -275,6 +276,19 @@ func TestValuationInput(t *testing.T) {
 	read("AAPL", at(9, 13), week(230, 231, 232, 233, 234))
 	if len(split.Adjustments) != 1 || split.Adjustments[0].Kind != "split" || split.Absent != 1 {
 		t.Fatalf("the split read of XYZ: %+v", split)
+	}
+
+	subject := func(masked string) string {
+		return fmt.Sprintf("acct:%d:", storeInt(t, s, "SELECT account_id FROM account WHERE masked = ?", masked))
+	}
+	a135, a398 := subject("...135"), subject("...398")
+	if _, err := s.DecideAll(t.Context(), []Decision{
+		{Kind: "account", Subject: a135 + "start", Value: "2026-10-01"},
+		{Kind: "account", Subject: a135 + "end", Value: "2026-11-30"},
+		{Kind: "account", Subject: a135 + "end", Value: "auto"},
+		{Kind: "account", Subject: a398 + "end", Value: "2026-11-30"},
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	in := valuationInput(t, s, ValuationQuery{})
@@ -382,6 +396,10 @@ func TestValuationInput(t *testing.T) {
 	if len(set) != 2 || part.Accounts[0].Masked != "...135" || part.Accounts[1].Masked != "...398" {
 		t.Fatalf("the input of ...135 and ...398 holds the accounts %+v", part.Accounts)
 	}
+	if a, b := part.Accounts[0], part.Accounts[1]; a.Start != "2026-10-01" || a.End != "" || b.Start != "" || b.End != "2026-11-30" {
+		t.Errorf("the accounts start and end on %q %q and %q %q, want 2026-10-01, none, the end withdrawn, and none, 2026-11-30",
+			a.Start, a.End, b.Start, b.End)
+	}
 	for what, eq := range map[string][2]any{
 		"rows":      {part.Rows, slices.DeleteFunc(slices.Clone(in.Rows), func(x ValRow) bool { return !set[x.AccountID] })},
 		"uncounted": {part.Uncounted, slices.DeleteFunc(slices.Clone(in.Uncounted), func(x ValRow) bool { return !set[x.AccountID] })},
@@ -398,9 +416,13 @@ func TestValuationInput(t *testing.T) {
 	}
 	sameInstruments(t, "the input of ...135 and ...398", part, in)
 
+	// The store has not changed since the Store read in and part.
 	r := openReader(t, s.Path())
-	for _, q := range []ValuationQuery{{}, two} {
-		want := valuationInput(t, s, q)
+	for _, c := range []struct {
+		q    ValuationQuery
+		want *ValuationInput
+	}{{ValuationQuery{}, in}, {two, part}} {
+		q, want := c.q, c.want
 		got, err := r.ValuationInput(t.Context(), q)
 		if err != nil {
 			t.Fatal(err)

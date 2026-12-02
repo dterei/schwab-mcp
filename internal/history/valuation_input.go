@@ -85,6 +85,11 @@ type ValAccount struct {
 	// as the files show it (cleanNickname); and Type its type as its latest
 	// snapshot gives it, CASH or MARGIN, "" when none does.
 	Masked, Label, Nickname, Type string
+	// Start is the day it started, before which it held nothing, and End
+	// the day from which it held nothing, as your latest decision of each
+	// says (schwabtx edit A… -start DATE, -end DATE); "" when none does, or
+	// the latest is auto.
+	Start, End nytime.Date
 }
 
 // A ValInstrument is one thing that can be held, however a position, a leg
@@ -384,9 +389,27 @@ func readValuationInput(r *rtx, q ValuationQuery, now time.Time) (*ValuationInpu
 	}, `SELECT account_id, account_type FROM accounts`); err != nil {
 		return nil, err
 	}
+	// Your decisions of when an account started and ended, the latest of
+	// each holding, as auto withdraws the ones before it.
+	lives := map[string]nytime.Date{}
+	if err := queryEach(w, func(rows *sql.Rows) error {
+		var subject, value string
+		err := rows.Scan(&subject, &value)
+		lives[subject] = nytime.Date(value)
+		if value == "auto" {
+			lives[subject] = ""
+		}
+		return err
+	}, `SELECT subject, value FROM decision WHERE kind = 'account' AND subject LIKE 'acct:%:%' ORDER BY decision_id`); err != nil {
+		return nil, err
+	}
 	for _, a := range all {
 		if set[a.id] {
-			in.Accounts = append(in.Accounts, ValAccount{ID: a.id, Masked: a.masked, Label: a.label, Nickname: a.nickname, Type: types[a.id]})
+			subject := fmt.Sprintf("acct:%d:", a.id)
+			in.Accounts = append(in.Accounts, ValAccount{
+				ID: a.id, Masked: a.masked, Label: a.label, Nickname: a.nickname, Type: types[a.id],
+				Start: lives[subject+"start"], End: lives[subject+"end"],
+			})
 		}
 	}
 	accounts := make([]int64, 0, len(set))

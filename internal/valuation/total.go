@@ -18,12 +18,13 @@ import (
 //     each account has a value or a known part, their sum, the known part,
 //     which is shown and never a value.
 //
-// So, until a decision says when an account started (D30), the total is
-// missing on every day before the eve of its youngest account's history,
-// as that account is. Its cash is the accounts' cash, when every one's is
-// known, and a carrier covers its day when one covers every account's. A
-// set of no account has no total: each of its days is missing, no_account.
-// A sum that does not fit in cents leaves the day missing, unpriced.
+// So the total is missing on every day before the eve of its youngest
+// account's history, as that account is, unless your decision says when
+// that account started (D30): a day before it is exact and 0. Its cash is
+// the accounts' cash, when every one's is known, and a carrier covers its
+// day when one covers every account's. A set of no account has no total:
+// each of its days is missing, no_account. A sum that does not fit in
+// cents leaves the day missing, unpriced.
 func totalOf(accounts []AccountSeries, days []calendarDay) []Day {
 	out := make([]Day, len(days))
 	for j, c := range days {

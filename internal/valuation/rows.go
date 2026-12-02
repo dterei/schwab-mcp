@@ -304,6 +304,13 @@ type account struct {
 	// (doubtsOf). An anchor's doubts of the rows it places by assumption
 	// are the anchor's.
 	doubts, restated []*doubt
+	// start is the zero anchor of your decision that it started on its
+	// Start, admitted or refused, nil when no decision says so (startOf);
+	// one admitted is in chain too, though not in anchors. unended are why
+	// its End, your decision of when it ended, does not stand, none when
+	// it does or the series holds none of its days from it (endOf).
+	start   *anchor
+	unended []Reason
 }
 
 // accountsOf returns the accounts of in, in its order: each with its rows,
@@ -377,6 +384,21 @@ func accountsOf(in *history.ValuationInput) ([]*account, error) {
 				a.chain = append(a.chain, x)
 				x.nextInitial = a.initialAfter(x)
 			}
+		}
+		if a.Start != "" {
+			z, err := a.startOf()
+			if err != nil {
+				return nil, err
+			}
+			a.start = z
+			if z.Admitted {
+				i, _ := slices.BinarySearchFunc(a.chain, z.FetchedAt, func(x *anchor, t time.Time) int { return x.FetchedAt.Compare(t) })
+				a.chain = slices.Insert(a.chain, i, z)
+				a.carriers = a.carriers.decided(a.Start)
+			}
+		}
+		if _, err := clock(a.End, 0); a.End != "" && err != nil {
+			return nil, fmt.Errorf("account %d's end: %w", a.ID, err)
 		}
 		a.stretches = a.stretchesOf()
 		a.doubtsOf()

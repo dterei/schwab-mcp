@@ -46,6 +46,26 @@
 // unconfirmed when nothing confirms the rows posted between its anchor's
 // fetch and its end.
 //
+// Your decision of when an account started or ended (D30, as revision F2
+// has it: schwabtx edit A… -start DATE, -end DATE) says what it held
+// outside its life. A start is a zero anchor: one fetched an instant
+// before 00:00 New York on the day, holding nothing, of the last session
+// before it, which stands for no day; every day before it is then exact
+// and 0 (account_start), its flows known, and the paths run forward from
+// it as from any anchor. A counted row booked before the day that moved
+// something, or whose amount or quantity the store could not read, or a
+// snapshot fetched before it that holds something, contradicts it: every
+// day before it is then missing (start_contradicted), naming them, and no
+// other day changes. An end stands when a path reaches 0 by it: the day
+// before it is exact or rebuilt and holds nothing, no counted row booked
+// from it moved something or is of an amount or quantity not read, and no
+// snapshot fetched from its start holds something; every day from it is
+// then exact and 0 (account_end), and else missing (end_not_empty), saying
+// what keeps it from standing, beside the reasons of the day before when
+// that is missing, so that what fills that day fills them too. Neither
+// decision changes how a row counts, and Schwab's figure is beside no day
+// that one gives.
+//
 // A row that the store counts one way and that may be the other is a doubt
 // (D27): a row held out, or waiting for you, that may count (waiting_row),
 // or linked to an API row that does not count (linked_api_uncounted); a
@@ -269,13 +289,13 @@
 // its fix acts on: an instrument whose price is wanting, whichever anchors
 // or sessions say so; a run of days that no carrier covers; a row of
 // unknown amount, quantity or day, or a stretch that does not agree; the
-// account's snapshots, none of which anchors it; or the days before the
-// calendar's first session. Each has its runs of days, the days that give
-// its cause alone, a text that says its cause in words that do not grow
-// with its days, and its fix; a day that no path reaches is never priced,
-// so that fixing what keeps a path from it may bring other reasons of the
-// day to light. The stretches say what the rows do not explain between each
-// pair of anchors.
+// account's snapshots, none of which anchors it; your decision of its start
+// or end; or the days before the calendar's first session. Each has its
+// runs of days, the days that give its cause alone, a text that says its
+// cause in words that do not grow with its days, and its fix; a day that no
+// path reaches is never priced, so that fixing what keeps a path from it
+// may bring other reasons of the day to light. The stretches say what the
+// rows do not explain between each pair of anchors.
 //
 // The rules do not yet value an option at 0 from its expiration, move an
 // assignment's stock trade to its option's end, or chain a reverse split's

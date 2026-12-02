@@ -38,7 +38,11 @@ type Decision struct {
 	//	security        that two keys name one security or two: same k:<key>,
 	//	                differ k:<key>, or auto
 	//	account         an account's kind: kind=<text>, the text kept masked
-	//	                (mask.Text); or auto
+	//	                (mask.Text); or auto. On acct:<account>:start, the
+	//	                day it started, before which it held nothing, and on
+	//	                acct:<account>:end, the day from which it held
+	//	                nothing, each a New York date (YYYY-MM-DD), or auto;
+	//	                the derivation reads neither, and the valuation both
 	//	completeness    whether a file holds every type and symbol: complete,
 	//	                filtered or auto; on `-json` output, filtered withdraws
 	//	                the coverage its rows give
@@ -51,7 +55,8 @@ type Decision struct {
 	// ID>, or a:<account>:~<time>.<digest> for one without an activity ID),
 	// a row of a History file (c:<sha256 hex>:<ordinal>), which stands for
 	// the file transaction that holds it, a file's (f:<sha256 hex>), a key's
-	// (k:<key>), an account's (acct:<account>) or an action's
+	// (k:<key>), an account's (acct:<account>, or acct:<account>:start
+	// and acct:<account>:end for its start and end) or an action's
 	// (action:<the action as a file writes it>, kept as its letters and
 	// digits in lower case).
 	Subject string
@@ -245,12 +250,22 @@ func checkDecision(w *wtx, d Decision) (sql.NullString, error) {
 		w.regroup = true
 		return basis, nil
 	case "account":
-		id, err := strconv.ParseInt(strings.TrimPrefix(d.Subject, "acct:"), 10, 64)
+		acct, side, life := strings.Cut(strings.TrimPrefix(d.Subject, "acct:"), ":")
+		id, err := strconv.ParseInt(acct, 10, 64)
 		if err != nil || !strings.HasPrefix(d.Subject, "acct:") {
-			return refuse("no account %s in the store", d.Subject)
+			return refuse("no account %s in the store", mask.Text(d.Subject))
+		}
+		if life && side != "start" && side != "end" {
+			return refuse("an account decision is on acct:<account>, or its start or end (acct:<account>:start, acct:<account>:end), not %q",
+				mask.Text(d.Subject))
 		}
 		if ok, err := rowExists(w, "SELECT 1 FROM account WHERE account_id = ?", id); err != nil || !ok {
-			return refuseOr(err, "no account %s in the store", d.Subject)
+			return refuseOr(err, "no account %s in the store", mask.Text("acct:"+acct))
+		}
+		if life {
+			// The derivation does not read an account's start or end, so
+			// it derives nothing again.
+			return basis, checkAccountLife(w, id, side, d.Value)
 		}
 		if kind, ok := strings.CutPrefix(d.Value, "kind="); d.Value != "auto" && (!ok || strings.TrimSpace(kind) == "") {
 			return refuse("an account decision is kind=TEXT or auto, not %q", mask.Text(d.Value))
@@ -322,6 +337,40 @@ func checkDecision(w *wtx, d Decision) (sql.NullString, error) {
 		basis = sql.NullString{String: `{"seq":` + strconv.Itoa(seq) + `}`, Valid: true}
 	}
 	return basis, nil
+}
+
+// checkAccountLife checks your decision that the account of the id started
+// or ended, as side says, on the day value, or that withdraws it (auto): a
+// New York date, YYYY-MM-DD, which leaves the account's end after its
+// start, as your latest decision of the other says it.
+func checkAccountLife(w *wtx, id int64, side, value string) error {
+	if value == "auto" {
+		return nil
+	}
+	if d, err := time.Parse(time.DateOnly, value); err != nil || d.Format(time.DateOnly) != value {
+		return fmt.Errorf("an account's %s is a day, YYYY-MM-DD, or auto, not %q", side, mask.Text(value))
+	}
+	other := map[string]string{"start": "end", "end": "start"}[side]
+	var then string
+	err := w.tx.QueryRowContext(w.ctx, `SELECT value FROM decision WHERE kind = 'account' AND subject = ?
+		ORDER BY decision_id DESC LIMIT 1`, "acct:"+strconv.FormatInt(id, 10)+":"+other).Scan(&then)
+	switch {
+	case errors.Is(err, sql.ErrNoRows) || err == nil && then == "auto":
+		return nil
+	case err != nil:
+		return err
+	}
+	if side == "start" && value < then || side == "end" && value > then {
+		return nil
+	}
+	label, err := accountLabel(w, id)
+	if err != nil {
+		return err
+	}
+	if side == "start" {
+		return fmt.Errorf("%s ended on %s, by your decision, so it started before that day, not on %s", label, then, value)
+	}
+	return fmt.Errorf("%s started on %s, by your decision, so it ended after that day, not on %s", label, then, value)
 }
 
 // partnerAccount returns the account of the transaction that a pair

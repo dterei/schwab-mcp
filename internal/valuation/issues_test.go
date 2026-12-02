@@ -265,7 +265,11 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 // days to 2025-12-31, which have no first day; or, when no admitted
 // anchor's market date is on or before it, the day after it, which the path
 // back crosses first, as of account 2, whose S4, of a market date before
-// it, is refused.
+// it, is refused. The days before an account's history are filled too,
+// when it held nothing before a day, by your decision that it started
+// then, the -start of the account's own ref; a contradicted start by a
+// start no later than what contradicts it, or by none; and an end that
+// does not stand by the days before it, a later end, or none.
 func TestIssueFixes(t *testing.T) {
 	anchor := func(ref string, market nytime.Date, admitted bool) Anchor {
 		return Anchor{Snapshot: ref, MarketDate: market, Admitted: admitted}
@@ -321,7 +325,22 @@ func TestIssueFixes(t *testing.T) {
 			},
 			notWholeFix("2026-05-02"),
 		},
-		{Issue{Code: "before_history"}, "export the account's History of the days before on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE"},
+		{
+			Issue{AccountID: 2, Code: "before_history"},
+			"export the account's History of the days before on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; " +
+				"or, when the account held nothing before a day, as before it was opened, schwabtx edit A2 -start DATE, DATE that day, " +
+				"which values every day before it at 0",
+		},
+		{
+			Issue{Code: "start_contradicted", Refs: []string{"T1", "S2"}},
+			"schwabtx edit A1 -start DATE, DATE no later than the first day that the rows and snapshots of the issue's text show the account " +
+				"holding something; or schwabtx edit A1 -start auto, which withdraws your decision",
+		},
+		{
+			Issue{AccountID: 2, Code: "end_not_empty", IDs: []string{"XYZ"}},
+			"the issues of the days before the end, so that the day before it is exact or rebuilt and holds nothing; or schwabtx edit A2 -end DATE, " +
+				"DATE a later day from which the account held nothing; or schwabtx edit A2 -end auto, which withdraws your decision",
+		},
 		{Issue{Code: "before_calendar"}, "none: no session's closes price a day before 2000-01-03, the NYSE calendar's first session"},
 		{
 			Issue{Code: "fund_unverified", IDs: []string{"SWPPX"}},

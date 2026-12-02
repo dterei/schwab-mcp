@@ -231,7 +231,16 @@ func (s *Series) fix(i *Issue) string {
 			"or from before the first of the days that no carrier covers when that is later: "+
 			"such a file covers only the days strictly between its oldest row's day and its newest's", s.crossedFrom(i))
 	case "before_history":
-		return "export the account's History of the days before on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE"
+		return fmt.Sprintf("export the account's History of the days before on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; "+
+			"or, when the account held nothing before a day, as before it was opened, schwabtx edit A%d -start DATE, DATE that day, "+
+			"which values every day before it at 0", i.AccountID)
+	case "start_contradicted":
+		return fmt.Sprintf("schwabtx edit A%d -start DATE, DATE no later than the first day that the rows and snapshots of the issue's text "+
+			"show the account holding something; or schwabtx edit A%d -start auto, which withdraws your decision", i.AccountID, i.AccountID)
+	case "end_not_empty":
+		return fmt.Sprintf("the issues of the days before the end, so that the day before it is exact or rebuilt and holds nothing; "+
+			"or schwabtx edit A%d -end DATE, DATE a later day from which the account held nothing; or schwabtx edit A%d -end auto, "+
+			"which withdraws your decision", i.AccountID, i.AccountID)
 	case "before_calendar":
 		return "none: no session's closes price a day before 2000-01-03, the NYSE calendar's first session"
 	case "unknown_row":

@@ -78,8 +78,8 @@ func TestTotal(t *testing.T) {
 	})
 	fund := func(v history.ValSnapshot) history.ValSnapshot { return typed(v, "FUNDX", mutualFund) }
 	rows := []history.ValRow{
-		inAccount(2, apiRow("T21", "2026-05-04", at("2026-05-04", 10, 0), 200000)),
-		inAccount(2, apiRow("T22", "2026-05-05", at("2026-05-05", 10, 0), -125000, vtiMove(5_000_000))),
+		ofAccount2(apiRow("T21", "2026-05-04", at("2026-05-04", 10, 0), 200000)),
+		ofAccount2(apiRow("T22", "2026-05-05", at("2026-05-05", 10, 0), -125000, vtiMove(5_000_000))),
 	}
 	in := inputOf(rows, nil,
 		snapshotOf(t, "S1", 1, at("2026-05-01", 16, 5), 1_000_000, held{"VTI", 100_000_000, 250}),
@@ -184,7 +184,7 @@ func TestCompute(t *testing.T) {
 	rows := []history.ValRow{
 		apiRow("T1", "2026-05-04", at("2026-05-04", 10, 0), 100000),
 		apiRow("T2", "2026-05-05", at("2026-05-05", 11, 0), -50000),
-		inAccount(2, apiRow("T3", "2026-05-05", at("2026-05-05", 11, 0), 50000)),
+		ofAccount2(apiRow("T3", "2026-05-05", at("2026-05-05", 11, 0), 50000)),
 	}
 	in := inputOf(rows, nil,
 		snapshotOf(t, "S1", 1, at("2026-05-01", 16, 5), 500000, held{"VTI", 10_000_000, 250.4}),
