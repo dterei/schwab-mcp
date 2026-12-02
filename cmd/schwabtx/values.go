@@ -27,9 +27,11 @@ const tableDays = 62
 // day, and the total, from the store (docs/store.md "Values"): each day
 // exact, rebuilt or missing, worked out on read by internal/valuation from
 // one read of the store, which it never changes, and offline. By default
-// it prints a table of the days, each account's runs of marks and how many
-// gaps there are; -on prints one day in full, -gaps what keeps days
-// missing and what fills them, and -json the series itself.
+// it prints a table of the days, each account's runs of marks, the gain of
+// each account and of the total over the days, or why there is none, and
+// how many gaps there are; -on prints one day in full, -gaps what keeps
+// days missing and what fills them, and -json the series itself, with the
+// gains.
 func runValues(ctx context.Context, args []string, stdout, stderr io.Writer) (err error) {
 	fl := flag.NewFlagSet("schwabtx values", flag.ContinueOnError)
 	fl.SetOutput(stderr)
@@ -42,7 +44,7 @@ func runValues(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 	on := fl.String("on", "", "one day in full: each account's holdings and prices, and Schwab's own figure beside it")
 	gaps := fl.Bool("gaps", false, "list what keeps days missing and what fills each, the stretches between snapshots that do not agree, "+
 		"and the snapshots refused")
-	asJSON := fl.Bool("json", false, "print the series as JSON: every day, the stretches and the gaps; with -on, the day's holdings too")
+	asJSON := fl.Bool("json", false, "print the series as JSON: every day, the gains, the stretches and the gaps; with -on, the day's holdings too")
 	fl.Usage = func() {
 		fmt.Fprint(fl.Output(), "Usage of schwabtx values:\n\n  schwabtx values [flags]\n\nPrints what your accounts were worth "+
 			"at the end of each day, and their total:\neach day exact, which a snapshot stands for, rebuilt, from a snapshot "+
@@ -216,8 +218,11 @@ func shownDays(s *valuation.Series, every string) []int {
 
 // writeValues writes the table of s's days that every picks (shownDays):
 // the day, each account's value and mark, and the total's; then each
-// account's runs of marks, and the total's; then how many gaps there are,
-// and again, the command that lists them.
+// account's runs of marks, and the total's; then each account's value at
+// either end of the series, what flowed in and out between them and its
+// gain, or why a return over them would be refused, and the total's
+// (writeSummary); then how many gaps there are, and again, the command
+// that lists them.
 func writeValues(b *strings.Builder, s *valuation.Series, every, again string) error {
 	cols := []column{{head: "day"}}
 	for _, as := range s.Accounts {
@@ -235,9 +240,6 @@ func writeValues(b *strings.Builder, s *valuation.Series, every, again string) e
 	if err := writeTable(b, cols, rows); err != nil {
 		return err
 	}
-	// Each account's runs of marks come first; its value at either end,
-	// its flows in and out and its gain, which the returns give, will
-	// follow them here.
 	b.WriteString("\n")
 	for _, as := range s.Accounts {
 		fmt.Fprintf(b, "%s: %s\n", plainCell(as.Label), markRuns(as.Days))
@@ -247,12 +249,60 @@ func writeValues(b *strings.Builder, s *valuation.Series, every, again string) e
 		fmt.Fprintf(b, "the total is missing on %s that an account has a value of, since it needs every account's value: "+
 			"-account values fewer accounts\n", plural(n, "day"))
 	}
+	b.WriteString("\n")
+	writeSummary(b, s)
+	b.WriteString("\n")
 	if len(s.Issues) == 0 {
 		b.WriteString("no gaps\n")
 		return nil
 	}
 	fmt.Fprintf(b, "%s; %s says how to fill them\n", plural(len(s.Issues), "gap"), again)
 	return nil
+}
+
+// writeSummary writes, of each account of s and of the total, what
+// Series.Returns gives over the series' days: the value and mark of its
+// first and last day, what flowed in and out between them, those of
+// unknown value counted, and the gain, the last day's value less the
+// first's, less what flowed in net of what flowed out; or, when a return
+// over them would be refused, no gain, and each refusal with its fix; then
+// its notes. A refusal of the total that is an account's, as when the
+// account's flows of a day are not known, is named by that account.
+func writeSummary(b *strings.Builder, s *valuation.Series) {
+	fmt.Fprintf(b, "from %s to %s, the gain is the last day's value less the first's, less what flowed in net of what flowed out:\n", s.From, s.To)
+	// printed is, of each refusal printed, by its code, text and fix, the
+	// label of the account whose summary printed it.
+	type refusal struct{ code, text, fix string }
+	printed := map[refusal]string{}
+	write := func(label string, r valuation.ReturnsInput, total bool) {
+		fmt.Fprintf(b, "%s: from %s %s to %s %s, in %s, out %s", label, cents(r.Start.Cents), r.Start.Mark, cents(r.End.Cents), r.End.Mark,
+			money(r.InCents), money(r.OutCents))
+		if r.Unknown > 0 {
+			fmt.Fprintf(b, ", and %s of unknown value", plural(r.Unknown, "flow"))
+		}
+		if r.GainCents != nil {
+			fmt.Fprintf(b, ", gain %s\n", money(*r.GainCents))
+		} else {
+			b.WriteString(", no gain\n")
+		}
+		if len(r.Refused) > 0 {
+			b.WriteString("  refused:\n")
+		}
+		for _, x := range r.Refused {
+			key := refusal{x.Code, x.Text, x.Fix}
+			if of, ok := printed[key]; ok && total {
+				fmt.Fprintf(b, "    %s: as %s's above\n", x.Code, of)
+				continue
+			}
+			printed[key] = label
+			fmt.Fprintf(b, "    %s: %s\n      fix: %s\n", x.Code, plainCell(x.Text), plainCell(x.Fix))
+		}
+		writeReasons(b, "notes", r.Notes)
+	}
+	for _, as := range s.Accounts {
+		write(plainCell(as.Label), s.Returns(as.AccountID, s.From, s.To), false)
+	}
+	write("total", s.Returns(0, s.From, s.To), true)
 }
 
 // markRuns writes the runs of days of one mark in days, in order: the mark,
@@ -580,11 +630,13 @@ func deltaText(x valuation.Stretch) string {
 // as JSON: money as dollars with two places, from cents, as numbers, and
 // null where there is none; a price per unit as priceText writes it, and
 // quantities, as decimal numbers; every calendar day of each account and
-// of the total; each account's anchors and splits; the stretches; and the
-// issues. A command in a reason's or an issue's text, a fix or a settle
-// names the store with -store, as the text output's do (withStore), so
-// that it acts on the store that values read. Its field names are
-// documented in docs/store.md ("Values").
+// of the total; each account's anchors and splits; the summary of each
+// account and of the total over the series' days, as the text's
+// (writeSummary); the stretches; and the issues. A command in the text of
+// a reason, an issue or a refusal, a fix or a settle names the store with
+// -store, as the text output's do (withStore), so that it acts on the
+// store that values read. Its field names are documented in docs/store.md
+// ("Values").
 func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *valuation.Series) error {
 	type reasonJSON struct {
 		Code        string   `json:"code"`
@@ -689,6 +741,30 @@ func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *va
 		Quantities map[string]json.Number `json:"quantities"`
 		Candidates []candidateJSON        `json:"candidates"`
 	}
+	type endJSON struct {
+		Day   string       `json:"day"`
+		Mark  string       `json:"mark"`
+		Value *json.Number `json:"value"`
+	}
+	type refusalJSON struct {
+		Code        string   `json:"code"`
+		Instruments []string `json:"instruments"`
+		Refs        []string `json:"refs"`
+		Text        string   `json:"text"`
+		Fix         string   `json:"fix"`
+	}
+	type summaryJSON struct {
+		AccountID int64         `json:"account_id"`
+		Label     string        `json:"label"`
+		Start     endJSON       `json:"start"`
+		End       endJSON       `json:"end"`
+		Inflow    json.Number   `json:"inflow"`
+		Outflow   json.Number   `json:"outflow"`
+		Unknown   int           `json:"unknown"`
+		Gain      *json.Number  `json:"gain"`
+		Refused   []refusalJSON `json:"refused"`
+		Notes     []reasonJSON  `json:"notes"`
+	}
 	type issueJSON struct {
 		AccountID   int64       `json:"account_id"`
 		Code        string      `json:"code"`
@@ -762,18 +838,38 @@ func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *va
 	for _, a := range in.Accounts {
 		masked[a.ID] = a.Masked
 	}
+	summary := func(label string, r valuation.ReturnsInput) summaryJSON {
+		j := summaryJSON{
+			AccountID: r.AccountID, Label: label,
+			Start:  endJSON{Day: string(r.Start.Day), Mark: string(r.Start.Mark), Value: dollars(r.Start.Cents)},
+			End:    endJSON{Day: string(r.End.Day), Mark: string(r.End.Mark), Value: dollars(r.End.Cents)},
+			Inflow: json.Number(money(r.InCents)), Outflow: json.Number(money(r.OutCents)), Unknown: r.Unknown, Gain: dollars(r.GainCents),
+			Refused: []refusalJSON{}, Notes: reasons(r.Notes),
+		}
+		for _, x := range r.Refused {
+			j.Refused = append(j.Refused, refusalJSON{
+				Code: x.Code, Instruments: strs(x.IDs), Refs: strs(x.Refs), Text: withStore(path, x.Text), Fix: withStore(path, x.Fix),
+			})
+		}
+		return j
+	}
 	out := struct {
 		Rules     int           `json:"rules"`
 		From      string        `json:"from"`
 		To        string        `json:"to"`
 		Accounts  []accountJSON `json:"accounts"`
 		Total     []dayJSON     `json:"total"`
+		Summary   []summaryJSON `json:"summary"`
 		Stretches []stretchJSON `json:"stretches"`
 		Issues    []issueJSON   `json:"issues"`
 	}{
 		Rules: s.Version, From: string(s.From), To: string(s.To), Accounts: []accountJSON{}, Total: days(s.Total),
-		Stretches: []stretchJSON{}, Issues: []issueJSON{},
+		Summary: []summaryJSON{}, Stretches: []stretchJSON{}, Issues: []issueJSON{},
 	}
+	for _, as := range s.Accounts {
+		out.Summary = append(out.Summary, summary(as.Label, s.Returns(as.AccountID, s.From, s.To)))
+	}
+	out.Summary = append(out.Summary, summary("total", s.Returns(0, s.From, s.To)))
 	for _, as := range s.Accounts {
 		a := accountJSON{
 			ID: as.AccountID, Account: masked[as.AccountID], Label: as.Label, Type: as.Type, Anchors: []anchorJSON{}, Splits: []splitJSON{},

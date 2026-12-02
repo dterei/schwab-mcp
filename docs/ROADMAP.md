@@ -489,7 +489,7 @@ comes once `schwabtx sync` exists.
       milestone 2 (a journal between two of your accounts is external to each
       but internal to the total): `schwabtx flows`, with what a return over
       them should warn of
-- [ ] Valuation series: exact from snapshots where they exist. Before the
+- [x] Valuation series: exact from snapshots where they exist. Before the
       first snapshot, holdings and cash are rebuilt backwards from it by
       undoing each transaction, so positions bought or transferred in before
       history starts still count, and priced with daily closes from price
@@ -499,8 +499,10 @@ comes once `schwabtx sync` exists.
 - [ ] Time-weighted return (daily chain-linked, Modified Dietz where daily
       values are missing) and money-weighted return (XIRR), per account and
       in total, over any period. The math is done (`internal/returns`), with
-      Portfolio Performance's, Excel's and LibreOffice's examples as tests;
-      the returns wait for the valuation series
+      Portfolio Performance's, Excel's and LibreOffice's examples as tests,
+      and so is its input: the valuation series gives it each period's
+      values and flows, or refuses the period, and `schwabtx values` prints
+      the gain over the series' days; the returns wait for `schwabtx perf`
 - [ ] Benchmarks from price history, such as an S&P 500 ETF. Total return
       needs the benchmark's dividends, which the API does not keep: price bars
       carry none and a quote shows only the latest one. Unless daily bars

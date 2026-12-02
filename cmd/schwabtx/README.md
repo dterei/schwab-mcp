@@ -594,15 +594,22 @@ the rows rebuild its holdings from a snapshot before or after it, across
 days that Schwab's rows or a complete History export cover, each holding
 at its close; and missing otherwise, written `-`, never 0. The table has a
 row for each day of up to 62 days, else for each month's last day, and
-both ends always; then each account's runs of marks, and how many gaps
+both ends always; then each account's runs of marks; then, of each account
+and of the total, its value on the first and the last day, what flowed in
+and out between them, and the gain, the last day's value less the first's,
+less what flowed in net of what flowed out, or, when a return over the
+days would not be sound, no gain and why, with the command that fixes it:
+an end without a value, days whose flows are not known, a flow of no known
+value, or a row booked `other` that may be a flow; then how many gaps
 there are, with the command that lists them, which names the accounts by
-their refs. The total has a value only on a day that every account has
-one: `-account` values fewer. `-on` prints one day in full: where each
-account's holdings come from, each holding with its quantity, price and
-value beside Schwab's market value, and, on a snapshot's own day, Schwab's
-liquidation value and what our value less it is made of, the closes
-against Schwab's marks and the rows posted after the snapshot, which add
-up to the cent.
+their refs. Shares moved in or out count at the day's price that values
+the holdings, not at the row's. The total has a value only on a day that
+every account has one: `-account` values fewer. `-on` prints one day in
+full: where each account's holdings come from, each holding with its
+quantity, price and value beside Schwab's market value, and, on a
+snapshot's own day, Schwab's liquidation value and what our value less it
+is made of, the closes against Schwab's marks and the rows posted after
+the snapshot, which add up to the cent.
 `-gaps` prints what keeps days missing, each cause with its days and the
 command that fills it, each stretch between two snapshots that the rows do
 not explain with the rows that may, and the snapshots refused, with why.
@@ -619,8 +626,8 @@ store holds. [docs/store.md](../../docs/store.md#values) has the rules.
 -on DATE          one day in full, Schwab's own figure beside it
 -gaps             what keeps days missing and what fills each, the stretches that do
                   not agree, and the snapshots refused
--json             print the series as JSON: every day, the stretches and the gaps;
-                  with -on, the day's holdings too
+-json             print the series as JSON: every day, the gains, the stretches and
+                  the gaps; with -on, the day's holdings too
 ```
 
 ### schwabtx prices

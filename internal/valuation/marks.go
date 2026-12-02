@@ -627,11 +627,13 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*acc
 			as.Days = append(as.Days, a.mark(p, pr, in.Instruments, keep[p.day]))
 		}
 		as.Flows = flowsOf(in.Flows, from, to, func(f history.CashFlow) bool { return f.AccountID == a.ID })
+		as.valued, as.weak = a.flowValues(as.Flows, places[i], ends[i], pr), a.carriers.weak.within(from, to)
 		s.Accounts = append(s.Accounts, as)
 		s.Stretches = append(s.Stretches, a.stretches...)
 	}
 	s.Total = totalOf(s.Accounts, days)
 	s.TotalFlows = flowsOf(in.Flows, from, to, func(f history.CashFlow) bool { return !f.Internal })
+	s.FlowWarnings = warningsOf(in.Flows, from, to)
 	s.Issues = issuesOf(s)
 	return s, accounts, nil
 }

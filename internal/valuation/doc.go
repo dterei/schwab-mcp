@@ -329,6 +329,23 @@
 // may bring other reasons of the day to light. The stretches say what the
 // rows do not explain between each pair of anchors.
 //
+// Returns gives internal/returns what a return over a period takes, of an
+// account or of the set (D32, as revision R1/F1 has it): the values of
+// its exact and rebuilt days, and the flows of the days after its first,
+// an account's every flow and the set's but the journals between its
+// accounts, which cancel; shares moved in or out are valued at the
+// series' own price of their day, as its holdings are, and not at the
+// row's, so that the return counts no difference of the two as gain or
+// loss. A return is refused, and its gain, the end's value less the
+// start's less what flowed in net of what flowed out, is none, when an end
+// of the period has no value, naming the nearest days that have one; when
+// a day after its first is not covered for an account of the set, so that
+// its flows are not known; when such a day holds a row that the values
+// count and the flows may not, shares or cash moved by a row booked other,
+// a History row that may be an API row that counts too, or a row of
+// unknown amount, until you classify it; or when a flow's value, or its
+// amount, is not known. It changes no day's value, mark or reasons.
+//
 // The rules do not yet value an option at 0 from its expiration, move an
 // assignment's stock trade to its option's end, or chain a reverse split's
 // old shares to the new ones (D24), which leave those days missing.

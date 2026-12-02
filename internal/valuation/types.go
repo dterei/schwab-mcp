@@ -51,6 +51,10 @@ type Series struct {
 	// external cash flows, as Store.Flows gives them, but those internal
 	// to the set, whose two sides cancel in its total.
 	TotalFlows []history.CashFlow
+	// FlowWarnings are what Store.Flows warns of, of the series' days: of
+	// a row of one of them or of none, and of days that hold one of them,
+	// of every account of the set, which Returns reads.
+	FlowWarnings []history.FlowWarning
 	// Stretches are the stretches between each account's consecutive
 	// admitted anchors, by account and then by time.
 	Stretches []Stretch
@@ -81,6 +85,12 @@ type AccountSeries struct {
 	// Flows are its external cash flows of the series' days, as
 	// Store.Flows gives them, those internal to the set among them (D32).
 	Flows []history.CashFlow
+	// valued are, by ref, the values of its flows that moved shares at the
+	// series' prices of their days, which Returns takes in place of the
+	// rows' (flowValue); and weak are its days that api_file alone covers,
+	// whose flows only transactions -json files give.
+	valued map[string]flowValue
+	weak   covered
 }
 
 // A Day is the value of an account, or of the total, at the end of a
