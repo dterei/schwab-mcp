@@ -265,10 +265,14 @@ func writeValues(b *strings.Builder, s *valuation.Series, every, again string) e
 // first and last day, what flowed in and out between them, those of
 // unknown value counted, and the gain, the last day's value less the
 // first's, less what flowed in net of what flowed out; or, when a return
-// over them would be refused, no gain, and each refusal with its fix, and
-// with its refs when it has more than three, which its text counts; then
-// its notes. A refusal of the total that is an account's, as when the
-// account's flows of a day are not known, is named by that account.
+// over them would be refused, no gain, and each refusal with its fix, and,
+// of a refusal of more than three rows (flows_unclassified), whose text
+// counts them and names the first and the last only, with its refs; then
+// its notes. Any other refusal is written without its refs, however many,
+// since its text names what each of them is, as the total's of an end day
+// names by its label each account that has no value on it. A refusal of
+// the total that is an account's, as when the account's flows of a day are
+// not known, is named by that account.
 func writeSummary(b *strings.Builder, s *valuation.Series) {
 	fmt.Fprintf(b, "from %s to %s, the gain is the last day's value less the first's, less what flowed in net of what flowed out:\n", s.From, s.To)
 	// printed is, of each refusal printed, by its code, text and fix, the
