@@ -326,8 +326,12 @@ func TestPairDecisionsAcrossAccounts(t *testing.T) {
 // rest, with what each changed: whether an entry counts, its category, its
 // security, an account's kind (masked in the log too), and that two keys
 // are one security. An account's start and end are days, the end after the
-// start as your latest decisions of them say, which book nothing otherwise,
-// and which the account's detail shows, named so.
+// start, neither on the other's day, as your latest decisions of them say,
+// or as the decisions recorded with them leave them, in either order, so
+// that both move past the end before together, and a start moves past an
+// end withdrawn with it; a decision withdrawn, auto, leaves the other free.
+// They book nothing otherwise, and the account's detail shows them, named
+// so.
 func TestDecide(t *testing.T) {
 	t.Parallel()
 	s := newStore(t, Options{})
@@ -425,9 +429,11 @@ func TestDecide(t *testing.T) {
 		t.Errorf("an end on the start: %v", err)
 	}
 	decide(t, s, Decision{Kind: "account", Subject: "acct:1:end", Value: "2024-06-03"})
-	if _, err := s.Decide(t.Context(), Decision{Kind: "account", Subject: "acct:1:start", Value: "2024-07-01"}); err == nil ||
-		!strings.HasSuffix(err.Error(), "ended on 2024-06-03, by your decision, so it started before that day, not on 2024-07-01") {
-		t.Errorf("a start after the end: %v", err)
+	for _, day := range []string{"2024-06-03", "2024-07-01"} {
+		if _, err := s.Decide(t.Context(), Decision{Kind: "account", Subject: "acct:1:start", Value: day}); err == nil ||
+			!strings.HasSuffix(err.Error(), "ended on 2024-06-03, by your decision, so it started before that day, not on "+day) {
+			t.Errorf("a start on %s, the end 2024-06-03: %v", day, err)
+		}
 	}
 	if got := storeStrings(t, s, "SELECT ref || ' ' || category || ' ' || coalesce(security_key, '') FROM ledger ORDER BY ref"); !slices.Equal(got, ledger) {
 		t.Errorf("the account's start and end booked the ledger otherwise: %q, was %q", got, ledger)
@@ -435,13 +441,29 @@ func TestDecide(t *testing.T) {
 	if got := storeStrings(t, s, "SELECT kind FROM accounts WHERE account_id = 1"); !slices.Equal(got, []string{"ira ...678"}) {
 		t.Errorf("after its start and end, the account's kind is %q", got)
 	}
-	// The end withdrawn, a start after the day it was holds.
-	if _, err := s.DecideAll(t.Context(), []Decision{
-		{Kind: "account", Subject: "acct:1:end", Value: "auto"},
-		{Kind: "account", Subject: "acct:1:start", Value: "2024-07-01"},
-	}); err != nil {
-		t.Errorf("a start after a withdrawn end: %v", err)
+	// A start and an end recorded together are checked as they leave each
+	// other, the start first, as schwabtx edit records them: both past the
+	// end before; a start past the end withdrawn with it; but not a pair
+	// whose end is before its start.
+	for _, pair := range [][2]string{{"2024-07-01", "2024-09-02"}, {"2024-10-01", "auto"}} {
+		if _, err := s.DecideAll(t.Context(), []Decision{
+			{Kind: "account", Subject: "acct:1:start", Value: pair[0]},
+			{Kind: "account", Subject: "acct:1:end", Value: pair[1]},
+		}); err != nil {
+			t.Errorf("a start on %s and an end of %s together: %v", pair[0], pair[1], err)
+		}
+		if pair[1] == "2024-09-02" {
+			if _, err := s.DecideAll(t.Context(), []Decision{
+				{Kind: "account", Subject: "acct:1:start", Value: "2024-12-02"},
+				{Kind: "account", Subject: "acct:1:end", Value: "2024-11-01"},
+			}); err == nil || !strings.HasSuffix(err.Error(), "ended on 2024-11-01, by your decision, so it started before that day, not on 2024-12-02") {
+				t.Errorf("a start after the end recorded with it: %v", err)
+			}
+		}
 	}
+	// The start withdrawn, an end before the day it was holds.
+	decide(t, s, Decision{Kind: "account", Subject: "acct:1:start", Value: "auto"})
+	decide(t, s, Decision{Kind: "account", Subject: "acct:1:end", Value: "2024-01-02"})
 	detail, err := s.Lookup(t.Context(), "A1", "")
 	var decided []string
 	for _, sec := range detail.Sections {
@@ -451,7 +473,10 @@ func TestDecide(t *testing.T) {
 			}
 		}
 	}
-	if want := []string{"account  kind=ira ...678", "account start  2024-01-02", "account end  2024-06-03", "account end  auto", "account start  2024-07-01"}; err != nil ||
+	if want := []string{
+		"account  kind=ira ...678", "account start  2024-01-02", "account end  2024-06-03", "account start  2024-07-01", "account end  2024-09-02",
+		"account start  2024-10-01", "account end  auto", "account start  auto", "account end  2024-01-02",
+	}; err != nil ||
 		!slices.Equal(decided, want) {
 		t.Errorf("A1's detail shows the decisions %q, %v; want %q", decided, err, want)
 	}
@@ -463,8 +488,8 @@ func TestDecide(t *testing.T) {
 	if got := storeStrings(t, s, "SELECT coalesce(kind, 'none') FROM accounts WHERE account_id = 1"); !slices.Equal(got, []string{"none"}) {
 		t.Errorf("the account's kind, withdrawn, is %q", got)
 	}
-	if n := storeInt(t, s, "SELECT count(*) FROM decision"); n != 11 {
-		t.Errorf("the log holds %d decisions, want 11", n)
+	if n := storeInt(t, s, "SELECT count(*) FROM decision"); n != 15 {
+		t.Errorf("the log holds %d decisions, want 15", n)
 	}
 }
 

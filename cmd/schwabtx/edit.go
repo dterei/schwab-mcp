@@ -69,7 +69,7 @@ func runEdit(ctx context.Context, args []string, stdout, stderr io.Writer) (err 
 		{"differ", "another key (K:…) of a different security"},
 		{"kind", "an account's kind (taxable, ira, roth, ...), or auto"},
 		{"start", "the day an account started, before which it held nothing (YYYY-MM-DD or MM/DD/YYYY), or auto"},
-		{"end", "the day from which an account held nothing, after its start (YYYY-MM-DD or MM/DD/YYYY), or auto"},
+		{"end", "the day an account emptied, from which every day is worth 0, after its start (YYYY-MM-DD or MM/DD/YYYY), or auto"},
 		{"action", "a file action, such as \"Bank Interest\", for -policy"},
 		{"policy", "whether held-out file rows of -action count: count, hold or auto"},
 	} {
@@ -327,7 +327,7 @@ func lifeSaid(account, side, value string) string {
 	case side == "start":
 		return fmt.Sprintf("%s started on %s: each day before it is worth 0", account, value)
 	}
-	return fmt.Sprintf("%s ended on %s: each day from it is worth 0, when it held nothing the day before", account, value)
+	return fmt.Sprintf("%s ended on %s: each day from it is worth 0, when it held nothing at the end of that day", account, value)
 }
 
 // article returns the article for a kind of thing.

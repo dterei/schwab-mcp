@@ -476,7 +476,7 @@ your decision.
 -auto                withdraw your -same and -differ decisions on a key
 -kind TEXT           an account's kind (taxable, ira, roth, ...)
 -start DATE          the day an account started: it held nothing before it
--end DATE            the day from which an account held nothing
+-end DATE            the day an account emptied: every day from it is worth 0
 -action LABEL        a History action, such as "Bank Interest", for -policy
 -policy count|hold   whether the action's held-out file rows count
 ```

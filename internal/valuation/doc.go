@@ -54,17 +54,29 @@
 // and 0 (account_start), its flows known, and the paths run forward from
 // it as from any anchor. A counted row booked before the day that moved
 // something, or whose amount or quantity the store could not read, or a
-// snapshot fetched before it that holds something, contradicts it: every
-// day before it is then missing (start_contradicted), naming them, and no
-// other day changes. An end stands when a path reaches 0 by it: the day
-// before it is exact or rebuilt and holds nothing, no counted row booked
-// from it moved something or is of an amount or quantity not read, and no
-// snapshot fetched from its start holds something; every day from it is
-// then exact and 0 (account_end), and else missing (end_not_empty), saying
-// what keeps it from standing, beside the reasons of the day before when
-// that is missing, so that what fills that day fills them too. Neither
-// decision changes how a row counts, and Schwab's figure is beside no day
-// that one gives.
+// snapshot whose holdings are of a day before it, as one fetched at 00:05
+// on the day is, that holds something, contradicts it: every day before it
+// is then missing (start_contradicted), naming them, and no other day
+// changes. A stretch from it to the next anchor, crossable, that does not
+// agree holds in doubt the days before the start from its market date, as
+// it holds those after (disagrees), since the account may then have held
+// something before the day. An end stands when a path reaches 0 by it: the
+// day itself, as the paths give it, is exact or rebuilt and holds nothing
+// at its end, no counted row booked after it moved something or is of an
+// amount or quantity not read, and no snapshot fetched from the next day
+// holds something, the rows of the day, which emptied the account, being
+// its flows; or, as when no carrier covers the day once the account's
+// history stops, the day before is so, and nothing is booked from the day
+// itself nor held by a snapshot fetched from its start. Cash within the
+// rounding of the anchor that such a day comes from, a cent a position of
+// one whose cash is its liquidation value less its positions' market
+// values, is taken as 0 (cash_rounding). Every day from it is then exact
+// and 0 (account_end), and else missing (end_not_empty), saying what keeps
+// it from standing: what the day itself held at its end, the rows and
+// snapshots after it, or that the day is missing, beside its reasons, so
+// that what fills that day fills them too. The two days are placed, and priced,
+// whatever days the series asks for. Neither decision changes how a row
+// counts, and Schwab's figure is beside no day that one gives.
 //
 // A row that the store counts one way and that may be the other is a doubt
 // (D27): a row held out, or waiting for you, that may count (waiting_row),

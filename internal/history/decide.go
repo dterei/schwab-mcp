@@ -114,9 +114,11 @@ func (s *Store) Decide(ctx context.Context, d Decision) (Decided, error) {
 
 // DecideAll records your decisions ds in one write, in their order, each
 // as Decide records it: checked against the store as the ones before it
-// left it, and derived before the next is checked. When one is refused,
-// none is recorded. Each Decided says what its decision changed after the
-// ones before it.
+// left it, and derived before the next is checked; but an account's start
+// and its end are each checked against the other as ds leave it, so that a
+// pair of them, as both moved past the end before, holds in either order.
+// When one is refused, none is recorded. Each Decided says what its
+// decision changed after the ones before it.
 func (s *Store) DecideAll(ctx context.Context, ds []Decision) ([]Decided, error) {
 	ds = slices.Clone(ds)
 	for i, d := range ds {
@@ -145,6 +147,15 @@ func (s *Store) DecideAll(ctx context.Context, ds []Decision) ([]Decided, error)
 	var out []Decided
 	err := s.withWrite(ctx, op, func(w *wtx) error {
 		out = make([]Decided, len(ds))
+		// A start or an end that is no day is refused at its own check,
+		// and leaves the other as the log does.
+		w.lives = map[string]string{}
+		for _, d := range ds {
+			acct, side, life := strings.Cut(strings.TrimPrefix(d.Subject, "acct:"), ":")
+			if id, err := strconv.ParseInt(acct, 10, 64); err == nil && life && d.Kind == "account" && (d.Value == "auto" || isDay(d.Value)) {
+				w.lives[lifeSubject(id, side)] = d.Value
+			}
+		}
 		before, err := entryStates(w)
 		if err != nil {
 			return err
@@ -342,18 +353,22 @@ func checkDecision(w *wtx, d Decision) (sql.NullString, error) {
 // checkAccountLife checks your decision that the account of the id started
 // or ended, as side says, on the day value, or that withdraws it (auto): a
 // New York date, YYYY-MM-DD, which leaves the account's end after its
-// start, as your latest decision of the other says it.
+// start, as the decisions of the write leave the other (wtx.lives), or,
+// when none of them is of it, as your latest decision of it says.
 func checkAccountLife(w *wtx, id int64, side, value string) error {
 	if value == "auto" {
 		return nil
 	}
-	if d, err := time.Parse(time.DateOnly, value); err != nil || d.Format(time.DateOnly) != value {
+	if !isDay(value) {
 		return fmt.Errorf("an account's %s is a day, YYYY-MM-DD, or auto, not %q", side, mask.Text(value))
 	}
-	other := map[string]string{"start": "end", "end": "start"}[side]
-	var then string
-	err := w.tx.QueryRowContext(w.ctx, `SELECT value FROM decision WHERE kind = 'account' AND subject = ?
-		ORDER BY decision_id DESC LIMIT 1`, "acct:"+strconv.FormatInt(id, 10)+":"+other).Scan(&then)
+	other := lifeSubject(id, map[string]string{"start": "end", "end": "start"}[side])
+	then, ok := w.lives[other]
+	var err error
+	if !ok {
+		err = w.tx.QueryRowContext(w.ctx, `SELECT value FROM decision WHERE kind = 'account' AND subject = ?
+			ORDER BY decision_id DESC LIMIT 1`, other).Scan(&then)
+	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows) || err == nil && then == "auto":
 		return nil
@@ -371,6 +386,19 @@ func checkAccountLife(w *wtx, id int64, side, value string) error {
 		return fmt.Errorf("%s ended on %s, by your decision, so it started before that day, not on %s", label, then, value)
 	}
 	return fmt.Errorf("%s started on %s, by your decision, so it ended after that day, not on %s", label, then, value)
+}
+
+// lifeSubject returns the subject of your decision of the start or the end,
+// as side says, of the account of the id: acct:<account>:start or
+// acct:<account>:end.
+func lifeSubject(id int64, side string) string {
+	return "acct:" + strconv.FormatInt(id, 10) + ":" + side
+}
+
+// isDay reports whether value is a date, YYYY-MM-DD.
+func isDay(value string) bool {
+	d, err := time.Parse(time.DateOnly, value)
+	return err == nil && d.Format(time.DateOnly) == value
 }
 
 // partnerAccount returns the account of the transaction that a pair

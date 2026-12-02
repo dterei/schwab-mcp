@@ -1,6 +1,7 @@
 package valuation
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -548,12 +549,33 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*acc
 		a.check(places[i], in.Instruments)
 		a.windows(places[i])
 	}
-	if pr == nil {
-		pr = pricesOf(in, days, accounts, places)
-	}
+	// The day before each account's end, and the day itself, are placed as
+	// the paths give them, whatever the decision says, and priced with the
+	// series' days, which need not hold them (endOf).
+	ends := make([][]place, len(accounts))
+	priced, placed := days, places
 	for i, a := range accounts {
 		if a.End != "" && a.End <= to {
-			a.unended = a.endOf(places[i], days, pr, in.Instruments)
+			ends[i] = a.endPlaces(in.Instruments)
+		}
+	}
+	if slices.ContainsFunc(ends, func(ps []place) bool { return ps != nil }) {
+		priced, placed = slices.Clone(days), make([][]place, len(accounts))
+		for i := range accounts {
+			placed[i] = slices.Concat(places[i], ends[i])
+			for _, p := range ends[i] {
+				priced = append(priced, p.calendarDay)
+			}
+		}
+		slices.SortFunc(priced, func(x, y calendarDay) int { return cmp.Compare(x.day, y.day) })
+		priced = slices.Compact(priced)
+	}
+	if pr == nil {
+		pr = pricesOf(in, priced, accounts, placed)
+	}
+	for i, a := range accounts {
+		if ends[i] != nil {
+			a.endOf(ends[i], pr, in.Instruments)
 		}
 	}
 	s := &Series{Version: Version, From: from, To: to}

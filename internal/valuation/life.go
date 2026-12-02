@@ -1,7 +1,6 @@
 package valuation
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -42,9 +41,12 @@ const firstDay nytime.Date = "0001-01-01"
 // and :start. It is admitted unless something before the day contradicts
 // the decision (start_contradicted): a counted row booked before it that
 // moved something, or whose amount or quantity the store could not read;
-// or a snapshot fetched before its start that shows it holding something
-// (holdsSomething). An undated row contradicts nothing, though it may enter
-// any day.
+// or a snapshot whose holdings are of a day before it, the last day whose
+// rows they may hold (anchor.through) before it, that shows it holding
+// something (holdsSomething): one fetched before its start, or on the day
+// before 04:00, as at 00:05, which holds what the account held at the end
+// of the day before. An undated row contradicts nothing, though it may
+// enter any day.
 func (a *account) startOf() (*anchor, error) {
 	at, err := clock(a.Start, 0)
 	if err != nil {
@@ -70,11 +72,14 @@ func (a *account) startOf() (*anchor, error) {
 		}
 	}
 	for _, x := range a.anchors {
-		if !x.FetchedAt.Before(at) {
-			break
+		// One taken before the calendar starts is of no session, and holds
+		// what the account held on the day it was fetched.
+		day := x.through
+		if day == "" {
+			day = nytime.DateOf(x.FetchedAt)
 		}
-		if holdsSomething(x.snap) {
-			snapshots, first = append(snapshots, x.Snapshot), min(first, nytime.DateOf(x.FetchedAt))
+		if day < a.Start && holdsSomething(x.snap) {
+			snapshots, first = append(snapshots, x.Snapshot), min(first, day)
 		}
 	}
 	if len(rows) == 0 && len(snapshots) == 0 {
@@ -90,7 +95,7 @@ func (a *account) startOf() (*anchor, error) {
 		what = append(what, refsText(rows, "rows")+" booked before it moved something")
 	}
 	if len(snapshots) > 0 {
-		what = append(what, refsText(snapshots, "snapshots")+" fetched before it held something")
+		what = append(what, refsText(snapshots, "snapshots")+" of a day before it held something")
 	}
 	z.Refused = []Reason{{
 		Code: "start_contradicted", Refs: slices.Concat(rows, snapshots),
@@ -120,86 +125,143 @@ func (c carriers) decided(start nytime.Date) carriers {
 	return c
 }
 
-// endOf returns why a's end, the day a.End of your decision, does not
-// stand, none when it does (D30, as revision F2 has it). It stands when a
-// path reaches 0 by it: the day before it, its eve, is exact or rebuilt
-// and holds nothing, no cash and no instrument, and no counted row booked
-// on or after it moved something, or what the store could not read, nor
-// does a snapshot fetched from its start hold something. Every day from it
-// is then exact and 0; else each is missing, end_not_empty, with what
-// keeps the end from standing: that the eve is missing, with the eve's own
-// reasons beside it, which keep the end from standing as they keep the eve
-// from a value, so that what recovers the eve recovers the days from the
-// end too; what the eve, exact or rebuilt, holds; or the rows and
-// snapshots after it. places are a's places of days, which may hold the
-// eve; else the eve is placed, and checked, on its own, as every day of a
-// path is checked whichever days the series asks for. pr and instruments
-// price it.
-func (a *account) endOf(places []place, days []calendarDay, pr *prices, instruments map[string]history.ValInstrument) []Reason {
-	eve := mustAddDays(a.End, -1)
-	var p place
-	if i, ok := slices.BinarySearchFunc(days, eve, func(c calendarDay, d nytime.Date) int { return cmp.Compare(c.day, d) }); ok {
-		p = places[i]
-	} else {
-		s, _ := sessionOf(eve)
-		ps := []place{a.place(calendarDay{eve, s})}
-		a.check(ps, instruments)
-		a.windows(ps)
-		p = ps[0]
+// endPlaces returns the day before a's end, its eve, and the day a.End
+// itself, placed as the paths give them, whatever your decision of the end
+// says (byPaths), and checked, as every day of a path is checked whichever
+// days the series asks for; instruments name what they hold. The series
+// prices them with its own days, which need not hold them (endOf).
+func (a *account) endPlaces(instruments map[string]history.ValInstrument) []place {
+	var ps []place
+	for _, d := range []nytime.Date{mustAddDays(a.End, -1), a.End} {
+		s, _ := sessionOf(d)
+		ps = append(ps, a.byPaths(calendarDay{d, s}))
+	}
+	a.check(ps, instruments)
+	a.windows(ps)
+	return ps
+}
+
+// endOf works out whether a's end, the day a.End of your decision, stands
+// (D30, as revision F2 has it), from ends, the day before it, its eve, and
+// the day itself, as endPlaces places them, which pr and instruments
+// price; and keeps in a the two days, marked (a.ends), the index of the
+// one that the end rests on (a.endRest), what the days from it rest on
+// (a.endNotes), and why it does not stand, none when it does (a.unended).
+//
+// It stands when a path reaches 0 by it: when the day itself is exact or
+// rebuilt and holds nothing at its end, no cash and no instrument, and no
+// counted row booked after it moved something, or what the store could
+// not read, nor does a snapshot fetched from 00:00 New York of the day
+// after hold something (holdsSomething), so that the rows of the day that
+// emptied the account are its flows; or when its eve is exact or rebuilt
+// and holds nothing, and no counted row booked from the day itself moved
+// something or is of what the store could not read, nor does a snapshot
+// fetched from its start hold something, as when no path gives the day
+// itself, no carrier covering it once the account's history stops. A day
+// whose cash is within the rounding of the anchor that its holdings come
+// from, and which holds no instrument, holds nothing, noted cash_rounding
+// (emptyAt).
+//
+// Every day from the end is then exact and 0; else each is missing,
+// end_not_empty, with what keeps the day itself from it: that it is
+// missing, with its own reasons beside, which keep the end from standing
+// as they keep the day from a value, so that what recovers the day
+// recovers the days from the end too; what it held at its end; or the rows
+// and snapshots after it.
+func (a *account) endOf(ends []place, pr *prices, instruments map[string]history.ValInstrument) {
+	a.ends, a.endRest, a.endNotes, a.unended = make([]Day, len(ends)), -1, nil, nil
+	for i, p := range ends {
+		a.ends[i] = a.mark(p, pr, instruments, true)
 	}
 	ended := fmt.Sprintf("A%d ended on %s, by your decision", a.ID, a.End)
-	// missing returns the reasons of the days from the end when the eve is
-	// missing for reasons.
-	missing := func(reasons []Reason) []Reason {
-		return append([]Reason{{
+	// after returns the refs of a's counted rows booked from the day from
+	// that moved something, or what the store could not read, and of its
+	// snapshots fetched from 00:00 New York of that day that hold
+	// something.
+	after := func(from nytime.Date) []string {
+		var refs []string
+		for _, r := range a.rows {
+			if r.Day >= from && (!r.moved.equal(holdings{}) || r.unknown()) {
+				refs = append(refs, r.Ref)
+			}
+		}
+		at, err := clock(from, 0)
+		for _, x := range a.anchors {
+			if err == nil && !x.FetchedAt.Before(at) && holdsSomething(x.snap) {
+				refs = append(refs, x.Snapshot)
+			}
+		}
+		return refs
+	}
+	eve, day := ends[0], ends[1]
+	later := after(mustAddDays(a.End, 1))
+	empty, notes := emptyAt(day)
+	if a.ends[1].Mark != Missing && empty && len(later) == 0 {
+		a.endRest, a.endNotes = 1, append([]Reason{{
+			Code: "account_end",
+			Text: ended + ", holding nothing at the end of that day: it held nothing from then",
+		}}, notes...)
+		return
+	}
+	if emptyEve, eveNotes := emptyAt(eve); a.ends[0].Mark != Missing && emptyEve && len(after(a.End)) == 0 {
+		a.endRest, a.endNotes = 0, append([]Reason{{
+			Code: "account_end",
+			Text: ended + ", holding nothing at the end of the day before: it held nothing from that day",
+		}}, eveNotes...)
+		return
+	}
+	switch {
+	case a.ends[1].Mark == Missing:
+		a.unended = append([]Reason{{
 			Code: "end_not_empty",
-			Text: fmt.Sprintf("%s, which needs the end of %s, the day before, exact or rebuilt and holding nothing; it is missing, for the reasons beside this",
-				ended, eve),
-		}}, reasons...)
-	}
-	// What the eve holds is known when it is exact or rebuilt.
-	var out []Reason
-	switch d := a.mark(p, pr, instruments, false); {
-	case d.Mark == Missing:
-		out = missing(d.Reasons)
-	case !p.held.equal(holdings{}):
-		out = append(out, Reason{
-			Code: "end_not_empty", IDs: slices.Sorted(maps.Keys(p.held.micros)),
-			Text: fmt.Sprintf("%s, but at the end of %s, the day before, it held %s", ended, eve, heldText(p.held)),
+			Text: ended + ", which needs the end of that day, or of the day before when nothing is booked from it, exact or rebuilt " +
+				"and holding nothing; the day is missing, for the reasons beside this",
+		}}, a.ends[1].Reasons...)
+	case !empty:
+		a.unended = append(a.unended, Reason{
+			Code: "end_not_empty", IDs: slices.Sorted(maps.Keys(day.held.micros)),
+			Text: fmt.Sprintf("%s, but at the end of that day it held %s", ended, heldText(day.held)),
 		})
 	}
-	at, err := clock(a.End, 0)
-	if err != nil {
-		return append(out, Reason{Code: "end_not_empty", Text: ended + ", which is no date"})
-	}
-	var refs []string
-	for _, r := range a.rows {
-		if r.Day >= a.End && (!r.moved.equal(holdings{}) || r.unknown()) {
-			refs = append(refs, r.Ref)
-		}
-	}
-	for _, x := range a.anchors {
-		if !x.FetchedAt.Before(at) && holdsSomething(x.snap) {
-			refs = append(refs, x.Snapshot)
-		}
-	}
-	if len(refs) > 0 {
-		out = append(out, Reason{
-			Code: "end_not_empty", Refs: refs,
-			Text: fmt.Sprintf("%s, but %s from it moved or held something", ended, refsText(refs, "rows and snapshots")),
+	if len(later) > 0 {
+		a.unended = append(a.unended, Reason{
+			Code: "end_not_empty", Refs: later,
+			Text: fmt.Sprintf("%s, but %s after it moved or held something", ended, refsText(later, "rows and snapshots")),
 		})
 	}
-	return out
+}
+
+// emptyAt reports whether p, a day placed, held nothing at its end: no
+// instrument, and no cash, or cash within the rounding of the anchor that
+// its holdings come from, a cent a position of one whose cash is its
+// liquidation value less its positions' market values (D14), with the note
+// that takes it as 0 (cash_rounding).
+func emptyAt(p place) (bool, []Reason) {
+	switch x := p.from; {
+	case !p.held.equal(holdings{cash: p.held.cash}):
+		return false, nil
+	case p.held.cash == 0:
+		return true, nil
+	case x == nil || x.CashFrom != cashFromLiquidation || abs(p.held.cash) > int64(x.positions):
+		return false, nil
+	}
+	return true, []Reason{{
+		Code: "cash_rounding", Refs: []string{p.from.Snapshot},
+		Text: fmt.Sprintf("at the end of %s the account held %s of cash, within the rounding of the cash of %s, its liquidation value less "+
+			"its positions' market values, a cent a position: taken as 0", p.day, formatCents(p.held.cash), p.from.Snapshot),
+	}}
 }
 
 // decidedDay returns the day p that your decision of a's start or end
 // gives (p.decided): before its start, exact and 0, from its zero anchor,
-// noted account_start; from its end, exact and 0, its flows known, noted
-// account_end, when the end stands, and else missing, with why not
-// (a.unended).
+// noted account_start; from its end, exact and 0, noted account_end, when
+// the end stands, and else missing, with why not (a.unended). The days
+// from an end that stands have their flows known, none, but the day itself
+// when the end rests on it, whose rows, which emptied the account, are its
+// flows, known when a carrier covers it.
 func (a *account) decidedDay(p place) Day {
 	d := Day{Day: p.day, Mark: Missing, Covered: p.covered}
-	if p.decided == pathEnd && len(a.unended) > 0 {
+	if p.decided == pathEnd && (len(a.ends) == 0 || a.endRest < 0) {
 		d.Reasons = a.unended
 		return d
 	}
@@ -208,11 +270,8 @@ func (a *account) decidedDay(p place) Day {
 		d.Anchor, d.Notes = a.start.Snapshot, a.start.Notes
 		return d
 	}
-	d.Covered = true
-	d.Notes = []Reason{{
-		Code: "account_end",
-		Text: fmt.Sprintf("A%d ended on %s, by your decision, holding nothing at the end of the day before: it held nothing from that day", a.ID, a.End),
-	}}
+	d.Covered = p.day > a.End || a.endRest == 0 || a.ends[1].Covered
+	d.Notes = a.endNotes
 	return d
 }
 

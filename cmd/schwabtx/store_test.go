@@ -584,7 +584,9 @@ func TestPrintedCommandsNameTheStore(t *testing.T) {
 // options. edit -start and -end record the days an account started and
 // ended, in either form of a date, and auto withdraws one, each said back
 // with what it means; an end not after the start, and a day that is none,
-// are refused.
+// are refused. A start and an end given together are each checked against
+// the other as the edit leaves it, so that both may move past the end
+// before, and a start may move past an end that the same edit withdraws.
 func TestClassifyOverride(t *testing.T) {
 	offline(t)
 	newStoreFile(t)
@@ -636,7 +638,7 @@ func TestClassifyOverride(t *testing.T) {
 	if out, _ := mustRun(t, "edit", "A1", "-start", "08/03/2026", "-end", "2026-10-01"); out !=
 		"A1 -start 2026-08-03: recorded; no transaction is booked otherwise\n  A1 ...398 started on 2026-08-03: each day before it is worth 0\n"+
 			"A1 -end 2026-10-01: recorded; no transaction is booked otherwise\n"+
-			"  A1 ...398 ended on 2026-10-01: each day from it is worth 0, when it held nothing the day before\n" {
+			"  A1 ...398 ended on 2026-10-01: each day from it is worth 0, when it held nothing at the end of that day\n" {
 		t.Errorf("edit -start and -end printed %q", out)
 	}
 	for _, tc := range []struct{ args, err string }{
@@ -647,9 +649,19 @@ func TestClassifyOverride(t *testing.T) {
 			t.Errorf("edit %s: %v, want %s", tc.args, err, tc.err)
 		}
 	}
-	if out, _ := mustRun(t, "edit", "A1", "-end", "auto"); out !=
-		"A1 -end auto: recorded; no transaction is booked otherwise\n  A1 ...398: your decision of the day it ended is withdrawn\n" {
-		t.Errorf("edit -end auto printed %q", out)
+	// Both moved past the end before in one edit, the start first, hold:
+	// each is checked against the other as the edit leaves it.
+	if out, _ := mustRun(t, "edit", "A1", "-start", "2026-11-01", "-end", "2026-12-01"); out !=
+		"A1 -start 2026-11-01: recorded; no transaction is booked otherwise\n  A1 ...398 started on 2026-11-01: each day before it is worth 0\n"+
+			"A1 -end 2026-12-01: recorded; no transaction is booked otherwise\n"+
+			"  A1 ...398 ended on 2026-12-01: each day from it is worth 0, when it held nothing at the end of that day\n" {
+		t.Errorf("edit -start and -end past the end before printed %q", out)
+	}
+	// So does a start on the end before, as the end is withdrawn with it.
+	if out, _ := mustRun(t, "edit", "A1", "-start", "2026-12-01", "-end", "auto"); out !=
+		"A1 -start 2026-12-01: recorded; no transaction is booked otherwise\n  A1 ...398 started on 2026-12-01: each day before it is worth 0\n"+
+			"A1 -end auto: recorded; no transaction is booked otherwise\n  A1 ...398: your decision of the day it ended is withdrawn\n" {
+		t.Errorf("edit -start and -end auto printed %q", out)
 	}
 }
 

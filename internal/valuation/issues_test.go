@@ -253,7 +253,9 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 // the export of the row that the store lacks, or by nothing yet, for what
 // a probe must settle. A stretch that does not agree is settled by the
 // commands of its candidates that explain it, or of every candidate when
-// none does, or, with none, by an import of the History of its days. Days
+// none does, or, with none, by an import of the History of its days; and,
+// of a stretch from the account's start, A2:start, by withdrawing your
+// start too, when the account held something before it. Days
 // that no carrier covers are filled by a History export of them, or by a
 // transactions -json file that holds a row from before the first of them
 // that a path to the missing days crosses, since such a file covers only
@@ -269,7 +271,8 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 // when it held nothing before a day, by your decision that it started
 // then, the -start of the account's own ref; a contradicted start by a
 // start no later than what contradicts it, or by none; and an end that
-// does not stand by the days before it, a later end, or none.
+// does not stand by the issues beside it, an end on the day the account
+// emptied, or none.
 func TestIssueFixes(t *testing.T) {
 	anchor := func(ref string, market nytime.Date, admitted bool) Anchor {
 		return Anchor{Snapshot: ref, MarketDate: market, Admitted: admitted}
@@ -288,6 +291,9 @@ func TestIssueFixes(t *testing.T) {
 			{Ref: "T5", Why: "late_api_row", Settle: "schwabtx edit T5 -link T… with the API row that is it, else -reject T…"},
 		}},
 		{AccountID: 1, From: "S3", To: "S4"},
+		{AccountID: 2, From: "A2:start", To: "S5", Candidates: []Candidate{
+			{Ref: "T9", Why: "pending", Settle: "schwabtx edit T9 -count no, if Schwab did not book it"},
+		}},
 	}}
 	for _, c := range []struct {
 		issue Issue
@@ -302,6 +308,11 @@ func TestIssueFixes(t *testing.T) {
 			Issue{Code: "disagrees", Refs: []string{"S3", "S4"}},
 			"no row that the store holds may explain it: export the account's History of its days on schwab.com, of every type and no symbol, " +
 				"then schwabtx import -all-types FILE",
+		},
+		{
+			Issue{AccountID: 2, Code: "disagrees", Refs: []string{"A2:start", "S5"}},
+			"schwabtx edit T9 -count no, if Schwab did not book it; or schwabtx edit A2 -start auto, which withdraws your decision, " +
+				"when the account held something before the day it names",
 		},
 		{Issue{Code: "unknown_row", Refs: []string{"T7"}}, "schwabtx edit T7 -count no, if it moved nothing; else none yet: open question U10"},
 		{
@@ -338,8 +349,8 @@ func TestIssueFixes(t *testing.T) {
 		},
 		{
 			Issue{AccountID: 2, Code: "end_not_empty", IDs: []string{"XYZ"}},
-			"the issues of the days before the end, so that the day before it is exact or rebuilt and holds nothing; or schwabtx edit A2 -end DATE, " +
-				"DATE a later day from which the account held nothing; or schwabtx edit A2 -end auto, which withdraws your decision",
+			"the issues beside it, so that the day the account ended is exact or rebuilt and holds nothing at its end; or schwabtx edit A2 -end DATE, " +
+				"DATE the day the account emptied, from which every day is worth 0; or schwabtx edit A2 -end auto, which withdraws your decision",
 		},
 		{Issue{Code: "before_calendar"}, "none: no session's closes price a day before 2000-01-03, the NYSE calendar's first session"},
 		{

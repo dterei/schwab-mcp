@@ -107,6 +107,11 @@ type wtx struct {
 	// one, so that the end of the write brings every file's ref, account
 	// and setting aside up to date (deriveFileFields).
 	files bool
+	// lives are, of a write of your decisions, the days that they leave
+	// each account's start and end at, by subject (acct:<account>:start,
+	// acct:<account>:end), the last of each, or auto; checkAccountLife
+	// checks each against the other as the write leaves it.
+	lives map[string]string
 }
 
 // touch marks account as one whose evidence the write changed.

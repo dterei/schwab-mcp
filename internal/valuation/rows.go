@@ -308,9 +308,16 @@ type account struct {
 	// Start, admitted or refused, nil when no decision says so (startOf);
 	// one admitted is in chain too, though not in anchors. unended are why
 	// its End, your decision of when it ended, does not stand, none when
-	// it does or the series holds none of its days from it (endOf).
-	start   *anchor
-	unended []Reason
+	// it does or the series holds none of its days from it (endOf); ends
+	// the day before the End, its eve, and the End itself, as the paths
+	// give them whatever the decision says, priced; endRest the index in
+	// ends of the one that the end rests on, -1 when it does not stand;
+	// and endNotes what the days from it rest on when it does.
+	start    *anchor
+	unended  []Reason
+	ends     []Day
+	endRest  int
+	endNotes []Reason
 }
 
 // accountsOf returns the accounts of in, in its order: each with its rows,

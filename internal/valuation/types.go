@@ -120,7 +120,8 @@ type Day struct {
 	Schwab *Schwab
 	// Covered says that the day's flows are known: a carrier covers it,
 	// or your decision of the account's start or end, which says that no
-	// row moved it, gives it.
+	// row moved it, gives it; but the day that an end rests on, whose rows
+	// emptied the account, which is covered as a carrier covers it.
 	Covered bool
 }
 
@@ -263,8 +264,9 @@ type Anchor struct {
 	// instrument. A zero anchor stands for no day, so that no day has a
 	// Schwab figure of it; the paths run forward from it as from any
 	// anchor, and the stretch from it to the next anchor is one like any
-	// other. Something before the day that holds or moved something
-	// refuses it (start_contradicted).
+	// other, whose days before the day are in doubt too when it does not
+	// agree (disagrees). Something before the day that holds or moved
+	// something refuses it (start_contradicted).
 	Kind string
 	// Snapshot is its ref, S and its number, or, of a zero anchor, A, the
 	// account's id and :start; and FetchedAt when it was fetched.

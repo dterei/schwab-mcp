@@ -238,14 +238,20 @@ func (s *Series) fix(i *Issue) string {
 		return fmt.Sprintf("schwabtx edit A%d -start DATE, DATE no later than the first day that the rows and snapshots of the issue's text "+
 			"show the account holding something; or schwabtx edit A%d -start auto, which withdraws your decision", i.AccountID, i.AccountID)
 	case "end_not_empty":
-		return fmt.Sprintf("the issues of the days before the end, so that the day before it is exact or rebuilt and holds nothing; "+
-			"or schwabtx edit A%d -end DATE, DATE a later day from which the account held nothing; or schwabtx edit A%d -end auto, "+
+		return fmt.Sprintf("the issues beside it, so that the day the account ended is exact or rebuilt and holds nothing at its end; "+
+			"or schwabtx edit A%d -end DATE, DATE the day the account emptied, from which every day is worth 0; or schwabtx edit A%d -end auto, "+
 			"which withdraws your decision", i.AccountID, i.AccountID)
 	case "before_calendar":
 		return "none: no session's closes price a day before 2000-01-03, the NYSE calendar's first session"
 	case "unknown_row":
 		return fmt.Sprintf(settles["unknown_row"], ref)
 	case "disagrees":
+		// A stretch from the account's zero anchor does not agree when your
+		// start is too late, as when it held something the day before.
+		if len(i.Refs) > 0 && i.Refs[0] == fmt.Sprintf("A%d:start", i.AccountID) {
+			return s.settle(i.AccountID, i.Refs) + fmt.Sprintf("; or schwabtx edit A%d -start auto, which withdraws your decision, "+
+				"when the account held something before the day it names", i.AccountID)
+		}
 		return s.settle(i.AccountID, i.Refs)
 	case "unpriced", "fund_unverified":
 		return "none for the days past; a snapshot of each day from now on prices it by its mark: schwabtx snapshot, then schwabtx import"

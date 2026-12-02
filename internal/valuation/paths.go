@@ -119,7 +119,8 @@ type place struct {
 	// end gives, how: start, before the day it started, which the day
 	// holds nothing by; end, from the day it ended, which holds nothing
 	// when the end stands (endOf). Neither has an anchor that it comes
-	// from. "" of any other day.
+	// from. "" of any other day, a day before the start that a stretch
+	// from the zero anchor holds in doubt among them.
 	decided string
 }
 
@@ -129,10 +130,16 @@ type place struct {
 //   - before the day that a started, by your decision, from nowhere and
 //     nothing (start): the day held nothing, whatever the paths would give
 //     it; or, when something before that day contradicts the decision,
-//     nowhere (start_contradicted, startOf);
+//     nowhere (start_contradicted, startOf); or, on a day of the stretch
+//     from the zero anchor, crossable, that does not agree, nowhere
+//     (disagrees), as below: what the account held after the start is
+//     then not what its rows from it moved, so that it may have held
+//     something before it, as when it held the first snapshot's holdings
+//     already and the store holds no deposit of them;
 //   - from the day that a ended, by your decision, from nowhere (end):
 //     the day holds nothing when the end stands, which endOf works out
-//     once every day is placed and priced, and is else missing;
+//     from that day and the day before as the paths give them (byPaths),
+//     priced with the series' days, and is else missing;
 //   - before the calendar's first session, nowhere (before_calendar);
 //   - with no admitted anchor, nowhere (no_anchor);
 //   - on a day of a crossable stretch that does not agree, nowhere
@@ -196,9 +203,23 @@ type place struct {
 // exact candidate, though a stretch, a row or a day that no carrier covers
 // keeps it from standing for the day.
 func (a *account) place(c calendarDay) place {
+	if a.End != "" && c.day >= a.End && (a.start == nil || c.day >= a.Start) {
+		return place{calendarDay: c, covered: a.carriers.covered.has(c.day), decided: pathEnd}
+	}
+	return a.byPaths(c)
+}
+
+// byPaths returns where a's holdings at the end of the day c come from, as
+// place does, but that your decision of a's end gives no day: from it, as
+// the paths give them, as endOf places the days that the end may rest on.
+func (a *account) byPaths(c calendarDay) place {
 	p := place{calendarDay: c, covered: a.carriers.covered.has(c.day)}
 	switch z := a.start; {
 	case z != nil && c.day < a.Start && z.Admitted:
+		if rs := a.inDoubt(a.latest(c.day), c); len(rs) > 0 {
+			p.reasons, p.own = rs, a.ownOf(c)
+			return p
+		}
 		p.decided = pathStart
 		return p
 	case z != nil && c.day < a.Start:
@@ -211,9 +232,6 @@ func (a *account) place(c calendarDay) place {
 				p.own = a.chain[e]
 			}
 		}
-		return p
-	case a.End != "" && c.day >= a.End:
-		p.decided = pathEnd
 		return p
 	}
 	switch {
