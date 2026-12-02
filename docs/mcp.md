@@ -2,10 +2,10 @@
 
 `schwab-mcp` is an [MCP](https://modelcontextprotocol.io) server that lets
 a model read your Charles Schwab accounts: their balances, positions,
-transactions and orders, from Schwab's Trader API and from the local
-history that `schwabtx` keeps. A client starts it on your computer and speaks the
-protocol on its stdin and stdout: a desktop client, a command-line agent
-or an editor extension.
+transactions and orders, and what they were worth each day, from Schwab's
+Trader API and from the local history that `schwabtx` keeps. A client
+starts it on your computer and speaks the protocol on its stdin and
+stdout: a desktop client, a command-line agent or an editor extension.
 
 It only reads. It never places, changes or cancels an order, never writes
 the local history, and never logs in: you log in with `schwabtx login` in
@@ -170,6 +170,7 @@ its next call, with no restart.
 | `search_instruments` | Instruments in Schwab's reference data, each with its symbol, name, asset type (`ETF` for a fund that trades), exchange and CUSIP: by up to 50 exact symbols, with `fundamentals` adding each one's P/E, EPS, dividends and their dates, market cap, shares, beta, 52-week range and average volumes; by a regular expression over symbols, names or either, or a word of the name; or by a CUSIP. `detail: "full"` adds the ratios, margins, returns and debt of the fundamentals, and each row's problems. | "What is AAPL's dividend yield and when is its next ex-date?" |
 | `get_market_hours` | Schwab's trading hours by New York date, from 7 days back to a year ahead, today unless asked: for each market and product (equity's `EQ`; option's `EQO`, stock and ETF options, and `IND`, index options; bond, future, forex), whether it has a session that date and its pre-market, regular and post-market intervals, and for today which session is on now, beside the NYSE calendar's session. `detail: "full"` adds Schwab's product name and type. | "Is the market open on the day after Thanksgiving, and until when?" |
 | `get_movers` | The top movers of an index (`$DJI`, `$COMPX`, `$SPX`), an exchange (`NYSE`, `NASDAQ`, `OTCBB`) or all of a kind, at most ten: each one's symbol, name, last price, change and change in percent from the previous close, volume, trades and share of the index's volume, an option's contract, and the index's total volume. `sort` orders them by volume, trades or change. | "Which Dow stocks are trading the most today?" |
+| `get_value_history` | Each calendar day's value of each account and of their total, from the local history alone, at each day's closing prices: each day exact (a snapshot stands for it), rebuilt (from a snapshot through the transactions between) or missing, null, with why and what fills it in `gaps`. `summary` gives each account's and the total's value at either end of the days, the deposits and withdrawals between and the gain, or why a gain would be refused. `every` picks the rows; `detail: "full"` adds each day's cash, the snapshot and path its holdings come from, its notes, Schwab's own figures beside it and its holdings, each with its price. | "How much did my accounts gain this year, net of what I put in?" |
 
 `get_transactions` reads each account from the local history when the
 history holds every asked day of it whole, and else from Schwab, but never
@@ -379,6 +380,35 @@ from Schwab or the local history, which it reads first, even on a
 session's first call; its `option` still names the contract, the strike
 a price, as `get_option_chain` lists such a contract's strike.
 
+`get_value_history` reads the local history alone and never asks Schwab,
+for prices neither: it works the days out by the rules of `schwabtx
+values`, from one read of the store, so the two give the same values,
+marks, summary and gaps of the same store, and `rules` names the rules'
+version. A day's value is its cash and each holding at the close of the
+day's last session, or, on a day that a snapshot stands for, at the
+snapshot's mark of what has no close, such as an option; a missing day's
+value is null, never 0, and the total is missing on any day that an
+account is, `missing_accounts` naming them. [Values](store.md#values)
+says what a day rests on. A close that the store does not keep leaves
+its days missing, and the warning `prices_missing` names the symbols and
+`schwabtx prices`, which fetches them; a call never fetches them itself,
+so that two calls agree with each other and with `schwabtx values`.
+`accounts` takes the accounts of the local history, every one unless
+asked; `to` is the last day that has ended unless asked, and never
+later, and `from` 365 days before it; one call values at most 7,320
+days. `every` picks the rows: `day`, `week` (each Sunday) or `month`
+(each month's last day), `from` and `to` always rows; left out, `day` up
+to 62 days and else `month`. `summary` is of every day from `from` to
+`to`, whatever the rows: each account's value, and the total's, on the
+first and the last, what the flows between moved in and out, those whose
+value is not known, and the gain, null with each reason in `refused` and
+the command that settles it, as `schwabtx values` prints them. `gaps`
+lists each cause of an account's missing days, with its runs of days and
+the command that fills them, as `schwabtx values -gaps` does. Each page
+reads the store and works the days out again; the summary and the gaps
+come on the first page only, and a later page keeps the first page's
+`from` and `to`, though a day ends between them.
+
 ## Arguments and answers
 
 - **Accounts.** `account` takes an account's `account_hash`, from
@@ -387,15 +417,19 @@ a price, as `get_option_chain` lists such a contract's strike.
   its nickname. Left out, a tool reads every account. An account is never
   guessed: an argument that matches none is `account_not_found`, which
   lists the accounts, and one that matches several is
-  `account_ambiguous`.
+  `account_ambiguous`. `get_value_history` takes a list, `accounts`, of
+  the local history's accounts, each as `account` takes one, its hash
+  the one the local history last saw, and lists them by their store refs
+  when one matches none.
 - **Detail.** Answers are compact; `detail: "full"` adds fields.
 - **Pages.** `get_positions`, `get_transactions`, `get_orders`,
   `get_quotes`, `get_price_history`, `get_option_chain`,
-  `search_instruments` and `get_market_hours` answer a page at a time:
-  pass `next_cursor` back as `cursor`, with the same other arguments,
-  until it is null. `limit` caps a page's rows, or of `get_market_hours`
-  its dates, but for `get_option_chain`, which takes none: its pages hold
-  whole expirations; a search by CUSIP is one page.
+  `search_instruments`, `get_market_hours` and `get_value_history` answer
+  a page at a time: pass `next_cursor` back as `cursor`, with the same
+  other arguments, until it is null. `limit` caps a page's rows, or of
+  `get_market_hours` its dates, but for `get_option_chain` and
+  `get_value_history`, which take none: the first's pages hold whole
+  expirations, the second's whole days; a search by CUSIP is one page.
   A page also stops at about 20,000 bytes. When the time of a call of
   `get_transactions` runs out before Schwab answered for every asked day,
   the page holds what came, `complete` is false, the totals are null, the
@@ -431,10 +465,12 @@ a price, as `get_option_chain` lists such a contract's strike.
   held orders of `get_orders` and `get_order`, and, should Schwab send
   more than its bounds let through, the strikes of an expiration of
   `get_option_chain`, the dates of `get_option_expirations`, a date's
-  products of `get_market_hours` and the movers of `get_movers`. `cut` names
-  each list, with how many items it shows of how many, and the warning
-  `list_cut` says so. The accounts, the coverage and the totals are never
-  cut.
+  products of `get_market_hours`, the movers of `get_movers`, and the
+  gaps of `get_value_history`, each gap's runs and refs, its summary's
+  accounts, refusals and notes, and with `detail: "full"` a day's
+  holdings. `cut` names each list, with how many items it shows of how
+  many, and the warning `list_cut` says so. The accounts, the coverage,
+  the totals and the days of `get_value_history` are never cut.
 - **Missing figures.** A figure Schwab did not send is null, never 0, and
   a total with a missing part is null; a warning says which.
 - **Times and money.** Times are New York time with their offset; dates
@@ -547,6 +583,11 @@ answers the first one's error.
 | `narrow_search` | Schwab found over 200 instruments for the pattern; a narrower one, or `asset_types`, finds fewer. |
 | `fund_figures` | The fundamentals of the funds named are Schwab's figures for the fund as a whole: their P/E, EPS, margins and market cap are not a company's. |
 | `partial` | The call's time ran out before every asked day was read, or every date of a page of `get_market_hours`, or Schwab failed a date of `get_market_hours` after the page's first, and `next_cursor` goes on from there; or Schwab sent its most rows, or its most orders, 3000, for part of a window, so some may be missing; or a page of `get_orders` on which an account could not be read ends the answer; or Schwab sent about its most bars, 40,000, or minute bars only from a later day than the window's first, as it keeps them only so long, so the oldest of the window are missing. Totals are null, but for `get_price_history`'s summary, which covers the bars sent. |
+| `values_missing` | The values of the accounts named are missing on some of the days, and so the total's, which needs every account's: a missing value is null, never 0, and `gaps` says why and what fills it; or the local history holds no account yet. |
+| `prices_missing` | The local history holds no daily close of the symbols named on days that need one, which are missing: `schwabtx prices` fetches them, and each gap gives its command. |
+| `prices_provisional` | The closes of the symbols named were read before Schwab settled their candles, which it does by 06:00 New York the next day, so they may yet change: `schwabtx prices` reads them again. |
+| `history_not_established` | Days of the accounts named are rebuilt across days whose transactions only `schwabtx transactions -json` files give, which nothing has established whole: a file made with `-types` holds some types only, and would leave them wrong. |
+| `flows_unvalued` | The value of some flows of the accounts named is not known, so the gain over the days is null; `summary`'s `refused` names each flow and what would value it. |
 | `account_failed` | One account could not be read; its row has the error's code. |
 | `types_filter` | `types` leaves out the local history's rows of History exports, which have no Schwab type. |
 | `raw_omitted` | Schwab's JSON was left out to stay under the size cap. |
@@ -607,8 +648,8 @@ bug report.
 ## Limits
 
 - A page of `get_positions`, `get_transactions`, `get_orders`, `get_quotes`,
-  `get_price_history`, `get_option_chain`, `search_instruments` or
-  `get_market_hours` stops at about 20,000 bytes, and no answer passes 24,000 bytes; one that would is cut (see
+  `get_price_history`, `get_option_chain`, `search_instruments`,
+  `get_market_hours` or `get_value_history` stops at about 20,000 bytes, and no answer passes 24,000 bytes; one that would is cut (see
   [Cuts](#arguments-and-answers)) or, with nothing left to cut, is
   `too_big`.
 - Each call has 45 seconds (`--call-timeout`, 5 s to 240 s); a walk over
@@ -623,6 +664,8 @@ bug report.
   days of expirations.
 - One call of `get_market_hours` asks Schwab once for each date of its
   page, at most 14, of at most 31 dates from 7 days back to a year ahead.
+- One call of `get_value_history` values at most 7,320 days, twenty
+  years, and `accounts` names at most 50.
 
 ## Troubleshooting
 

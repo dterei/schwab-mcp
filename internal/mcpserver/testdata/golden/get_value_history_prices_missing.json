@@ -1,0 +1,720 @@
+{
+  "source": "store",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "values_missing",
+      "message": "Values are missing of ...135 on 8 of the 8 days, ...398 on 8 of the 8 days and ...783 on 8 of the 8 days, and so of the total on 8 of the 8 days, as it needs every account's value. A missing value is null, never 0; gaps says why each is missing and what fills it."
+    },
+    {
+      "code": "prices_missing",
+      "message": "The local history holds no daily close of AAPL, VTI and META on some of these days, which are missing; ask the user to run schwabtx prices, which fetches them (gaps gives the command of each), and call again."
+    }
+  ],
+  "next_cursor": null,
+  "complete": true,
+  "cut": [],
+  "rules": 1,
+  "from": "2026-01-02",
+  "to": "2026-01-09",
+  "every": "day",
+  "accounts": [
+    {
+      "account": "...135",
+      "store_ref": "A1",
+      "nickname": "Individual",
+      "days": {
+        "exact": 0,
+        "rebuilt": 0,
+        "missing": 8
+      }
+    },
+    {
+      "account": "...398",
+      "store_ref": "A2",
+      "nickname": "Options & Margin",
+      "days": {
+        "exact": 0,
+        "rebuilt": 0,
+        "missing": 8
+      }
+    },
+    {
+      "account": "...783",
+      "store_ref": "A3",
+      "nickname": "Contributory",
+      "days": {
+        "exact": 0,
+        "rebuilt": 0,
+        "missing": 8
+      }
+    }
+  ],
+  "rows": [
+    {
+      "day": "2026-01-02",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...135",
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-01-03",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...135",
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-01-04",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...135",
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-01-05",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...135",
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "zero_mark",
+            "no_price_read"
+          ]
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_price_read"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-01-06",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...135",
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-01-07",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...135",
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-01-08",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...135",
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-01-09",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...135",
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "accounts": [
+      {
+        "account": "...135",
+        "start": {
+          "day": "2026-01-02",
+          "value": null,
+          "mark": "missing"
+        },
+        "end": {
+          "day": "2026-01-09",
+          "value": null,
+          "mark": "missing"
+        },
+        "inflow": 0.00,
+        "outflow": 0.00,
+        "unknown_flows": 0,
+        "gain": null,
+        "refused": [
+          {
+            "code": "period_end_missing",
+            "instruments": [],
+            "refs": [],
+            "text": "Schwab ...135 has no value on 2026-01-02, the period's first day: no day of the series has one",
+            "fix": "what schwabtx values -from 2026-01-02 -to 2026-01-02 -gaps names, which fills the day"
+          },
+          {
+            "code": "period_end_missing",
+            "instruments": [],
+            "refs": [],
+            "text": "Schwab ...135 has no value on 2026-01-09, the period's last day: no day of the series has one",
+            "fix": "what schwabtx values -from 2026-01-09 -to 2026-01-09 -gaps names, which fills the day"
+          },
+          {
+            "code": "flows_unknown",
+            "instruments": [],
+            "refs": [
+              "A1"
+            ],
+            "text": "Schwab ...135: no carrier covers 2026-01-03 to 2026-01-09 of the period, so the flows of those days are not known",
+            "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-01-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+          }
+        ],
+        "notes": []
+      },
+      {
+        "account": "...398",
+        "start": {
+          "day": "2026-01-02",
+          "value": null,
+          "mark": "missing"
+        },
+        "end": {
+          "day": "2026-01-09",
+          "value": null,
+          "mark": "missing"
+        },
+        "inflow": 0.00,
+        "outflow": 0.00,
+        "unknown_flows": 0,
+        "gain": null,
+        "refused": [
+          {
+            "code": "period_end_missing",
+            "instruments": [],
+            "refs": [],
+            "text": "Schwab ...398 has no value on 2026-01-02, the period's first day: no day of the series has one",
+            "fix": "what schwabtx values -from 2026-01-02 -to 2026-01-02 -gaps names, which fills the day"
+          },
+          {
+            "code": "period_end_missing",
+            "instruments": [],
+            "refs": [],
+            "text": "Schwab ...398 has no value on 2026-01-09, the period's last day: no day of the series has one",
+            "fix": "what schwabtx values -from 2026-01-09 -to 2026-01-09 -gaps names, which fills the day"
+          },
+          {
+            "code": "flows_unknown",
+            "instruments": [],
+            "refs": [
+              "A2"
+            ],
+            "text": "Schwab ...398: no carrier covers 2026-01-03 to 2026-01-09 of the period, so the flows of those days are not known",
+            "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-01-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+          }
+        ],
+        "notes": []
+      },
+      {
+        "account": "...783",
+        "start": {
+          "day": "2026-01-02",
+          "value": null,
+          "mark": "missing"
+        },
+        "end": {
+          "day": "2026-01-09",
+          "value": null,
+          "mark": "missing"
+        },
+        "inflow": 0.00,
+        "outflow": 0.00,
+        "unknown_flows": 0,
+        "gain": null,
+        "refused": [
+          {
+            "code": "period_end_missing",
+            "instruments": [],
+            "refs": [],
+            "text": "Schwab ...783 has no value on 2026-01-02, the period's first day: no day of the series has one",
+            "fix": "what schwabtx values -from 2026-01-02 -to 2026-01-02 -gaps names, which fills the day"
+          },
+          {
+            "code": "period_end_missing",
+            "instruments": [],
+            "refs": [],
+            "text": "Schwab ...783 has no value on 2026-01-09, the period's last day: no day of the series has one",
+            "fix": "what schwabtx values -from 2026-01-09 -to 2026-01-09 -gaps names, which fills the day"
+          },
+          {
+            "code": "flows_unknown",
+            "instruments": [],
+            "refs": [
+              "A3"
+            ],
+            "text": "Schwab ...783: no carrier covers 2026-01-03 to 2026-01-09 of the period, so the flows of those days are not known",
+            "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-01-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+          }
+        ],
+        "notes": []
+      }
+    ],
+    "total": {
+      "start": {
+        "day": "2026-01-02",
+        "value": null,
+        "mark": "missing"
+      },
+      "end": {
+        "day": "2026-01-09",
+        "value": null,
+        "mark": "missing"
+      },
+      "inflow": 0.00,
+      "outflow": 0.00,
+      "unknown_flows": 0,
+      "gain": null,
+      "refused": [
+        {
+          "code": "period_end_missing",
+          "instruments": [],
+          "refs": [
+            "A1",
+            "A2",
+            "A3"
+          ],
+          "text": "the set's total has no value on 2026-01-02, the period's first day: no day of the series has one; Schwab ...135, Schwab ...398 and Schwab ...783 have no value on the day, which the set's total needs",
+          "fix": "what schwabtx values -from 2026-01-02 -to 2026-01-02 -gaps names, which fills the day"
+        },
+        {
+          "code": "period_end_missing",
+          "instruments": [],
+          "refs": [
+            "A1",
+            "A2",
+            "A3"
+          ],
+          "text": "the set's total has no value on 2026-01-09, the period's last day: no day of the series has one; Schwab ...135, Schwab ...398 and Schwab ...783 have no value on the day, which the set's total needs",
+          "fix": "what schwabtx values -from 2026-01-09 -to 2026-01-09 -gaps names, which fills the day"
+        },
+        {
+          "code": "flows_unknown",
+          "instruments": [],
+          "refs": [
+            "A1"
+          ],
+          "text": "Schwab ...135: no carrier covers 2026-01-03 to 2026-01-09 of the period, so the flows of those days are not known",
+          "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-01-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+        },
+        {
+          "code": "flows_unknown",
+          "instruments": [],
+          "refs": [
+            "A2"
+          ],
+          "text": "Schwab ...398: no carrier covers 2026-01-03 to 2026-01-09 of the period, so the flows of those days are not known",
+          "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-01-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+        },
+        {
+          "code": "flows_unknown",
+          "instruments": [],
+          "refs": [
+            "A3"
+          ],
+          "text": "Schwab ...783: no carrier covers 2026-01-03 to 2026-01-09 of the period, so the flows of those days are not known",
+          "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-01-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+        }
+      ],
+      "notes": []
+    }
+  },
+  "gaps": [
+    {
+      "code": "not_whole",
+      "account": "...135",
+      "instruments": [],
+      "runs": [
+        {
+          "from": "2026-01-02",
+          "to": "2026-01-04"
+        },
+        {
+          "from": "2026-01-06",
+          "to": "2026-01-09"
+        }
+      ],
+      "days": 7,
+      "refs": [],
+      "text": "no carrier covers the days from 2024-12-31 on, so no path crosses it",
+      "fix": "export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-01-03, the first day that a path to the missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only the days strictly between its oldest row's day and its newest's"
+    },
+    {
+      "code": "no_price_read",
+      "account": "...135",
+      "instruments": [
+        "AAPL"
+      ],
+      "runs": [
+        {
+          "from": "2026-01-05",
+          "to": "2026-01-05"
+        }
+      ],
+      "days": 1,
+      "refs": [],
+      "text": "the store holds no read of AAPL's daily prices that served candles: schwabtx prices -symbols AAPL",
+      "fix": "schwabtx prices -symbols AAPL -from 2026-01-05"
+    },
+    {
+      "code": "no_price_read",
+      "account": "...135",
+      "instruments": [
+        "VTI"
+      ],
+      "runs": [
+        {
+          "from": "2026-01-05",
+          "to": "2026-01-05"
+        }
+      ],
+      "days": 1,
+      "refs": [],
+      "text": "the store holds no read of VTI's daily prices that served candles: schwabtx prices -symbols VTI",
+      "fix": "schwabtx prices -symbols VTI -from 2026-01-05"
+    },
+    {
+      "code": "zero_mark",
+      "account": "...135",
+      "instruments": [
+        "00507V109"
+      ],
+      "runs": [
+        {
+          "from": "2026-01-05",
+          "to": "2026-01-05"
+        }
+      ],
+      "days": 1,
+      "refs": [
+        "S1"
+      ],
+      "text": "S1 values its 10 of 00507V109 at 0, which is no price",
+      "fix": "schwabtx edit K:… -worthless DATE, of a key of 00507V109, when it was worth nothing from DATE, as a delisted security that Schwab values at 0 may be: DATE on or before 2026-01-05, the issue's first day; else none: the store holds no other price of it on those days"
+    },
+    {
+      "code": "not_whole",
+      "account": "...398",
+      "instruments": [],
+      "runs": [
+        {
+          "from": "2026-01-02",
+          "to": "2026-01-04"
+        },
+        {
+          "from": "2026-01-06",
+          "to": "2026-01-09"
+        }
+      ],
+      "days": 7,
+      "refs": [],
+      "text": "no carrier covers the days from 2026-01-01 on, so no path crosses it",
+      "fix": "export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-01-03, the first day that a path to the missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only the days strictly between its oldest row's day and its newest's"
+    },
+    {
+      "code": "no_price_read",
+      "account": "...398",
+      "instruments": [
+        "META"
+      ],
+      "runs": [
+        {
+          "from": "2026-01-05",
+          "to": "2026-01-05"
+        }
+      ],
+      "days": 1,
+      "refs": [],
+      "text": "the store holds no read of META's daily prices that served candles: schwabtx prices -symbols META",
+      "fix": "schwabtx prices -symbols META -from 2026-01-05"
+    },
+    {
+      "code": "no_anchor",
+      "account": "...783",
+      "instruments": [],
+      "runs": [
+        {
+          "from": "2026-01-02",
+          "to": "2026-01-09"
+        }
+      ],
+      "days": 8,
+      "refs": [
+        "S3"
+      ],
+      "text": "none of the account's snapshots anchors it: S3 (no_liquidation_value, positions_unchecked)",
+      "fix": "a snapshot with current balances: schwabtx snapshot, then schwabtx import"
+    }
+  ]
+}

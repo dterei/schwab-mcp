@@ -1,0 +1,899 @@
+{
+  "source": "store",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "values_missing",
+      "message": "Values are missing of ...398 on 12 of the 16 days and ...783 on 16 of the 16 days, and so of the total on 16 of the 16 days, as it needs every account's value. A missing value is null, never 0; gaps says why each is missing and what fills it."
+    },
+    {
+      "code": "history_not_established",
+      "message": "Days of ...135 are rebuilt across days whose transactions only schwabtx transactions -json files give, which nothing has established whole; a file made with -types holds some types only, and would leave them wrong."
+    }
+  ],
+  "next_cursor": null,
+  "complete": true,
+  "cut": [],
+  "rules": 1,
+  "from": "2026-10-26",
+  "to": "2026-11-10",
+  "every": "day",
+  "accounts": [
+    {
+      "account": "...135",
+      "store_ref": "A1",
+      "nickname": null,
+      "days": {
+        "exact": 4,
+        "rebuilt": 12,
+        "missing": 0
+      }
+    },
+    {
+      "account": "...398",
+      "store_ref": "A2",
+      "nickname": null,
+      "days": {
+        "exact": 4,
+        "rebuilt": 0,
+        "missing": 12
+      }
+    },
+    {
+      "account": "...783",
+      "store_ref": "A3",
+      "nickname": null,
+      "days": {
+        "exact": 0,
+        "rebuilt": 0,
+        "missing": 16
+      }
+    }
+  ],
+  "rows": [
+    {
+      "day": "2026-10-26",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 4912.33,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-10-27",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 4927.94,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-10-28",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 4909.57,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-10-29",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 6937.75,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-10-30",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 6945.90,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-10-31",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 6945.90,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-11-01",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 6945.90,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-11-02",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 6968.34,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-11-03",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 6974.01,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-11-04",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 6965.25,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-11-05",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 6986.41,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-11-06",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 6994.25,
+          "mark": "exact",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": 5500.44,
+          "mark": "exact",
+          "reasons": []
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-11-07",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 6994.25,
+          "mark": "exact",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": 5500.44,
+          "mark": "exact",
+          "reasons": []
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-11-08",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 6994.25,
+          "mark": "exact",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": 5500.44,
+          "mark": "exact",
+          "reasons": []
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-11-09",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...398",
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 7020.74,
+          "mark": "rebuilt",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole",
+            "before_history"
+          ]
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "day": "2026-11-10",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "...783"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "value": 7003.69,
+          "mark": "exact",
+          "reasons": []
+        },
+        {
+          "account": "...398",
+          "value": 5505.94,
+          "mark": "exact",
+          "reasons": []
+        },
+        {
+          "account": "...783",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "no_anchor"
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "accounts": [
+      {
+        "account": "...135",
+        "start": {
+          "day": "2026-10-26",
+          "value": 4912.33,
+          "mark": "rebuilt"
+        },
+        "end": {
+          "day": "2026-11-10",
+          "value": 7003.69,
+          "mark": "exact"
+        },
+        "inflow": 2000.00,
+        "outflow": 0.00,
+        "unknown_flows": 0,
+        "gain": 91.36,
+        "refused": [],
+        "notes": [
+          {
+            "code": "history_not_established",
+            "instruments": [],
+            "refs": [
+              "A1"
+            ],
+            "text": "Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole"
+          }
+        ]
+      },
+      {
+        "account": "...398",
+        "start": {
+          "day": "2026-10-26",
+          "value": null,
+          "mark": "missing"
+        },
+        "end": {
+          "day": "2026-11-10",
+          "value": 5505.94,
+          "mark": "exact"
+        },
+        "inflow": 0.00,
+        "outflow": 0.00,
+        "unknown_flows": 0,
+        "gain": null,
+        "refused": [
+          {
+            "code": "period_end_missing",
+            "instruments": [],
+            "refs": [],
+            "text": "Schwab ...398 has no value on 2026-10-26, the period's first day: the nearest day of the series that has one is 2026-11-06, after it; none before it has one",
+            "fix": "what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06"
+          },
+          {
+            "code": "flows_unknown",
+            "instruments": [],
+            "refs": [
+              "A2"
+            ],
+            "text": "Schwab ...398: no carrier covers 2026-10-27 to 2026-11-10 of the period, so the flows of those days are not known",
+            "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-10-27: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+          }
+        ],
+        "notes": []
+      },
+      {
+        "account": "...783",
+        "start": {
+          "day": "2026-10-26",
+          "value": null,
+          "mark": "missing"
+        },
+        "end": {
+          "day": "2026-11-10",
+          "value": null,
+          "mark": "missing"
+        },
+        "inflow": 0.00,
+        "outflow": 0.00,
+        "unknown_flows": 0,
+        "gain": null,
+        "refused": [
+          {
+            "code": "period_end_missing",
+            "instruments": [],
+            "refs": [],
+            "text": "Schwab ...783 has no value on 2026-10-26, the period's first day: no day of the series has one",
+            "fix": "what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day"
+          },
+          {
+            "code": "period_end_missing",
+            "instruments": [],
+            "refs": [],
+            "text": "Schwab ...783 has no value on 2026-11-10, the period's last day: no day of the series has one",
+            "fix": "what schwabtx values -from 2026-11-10 -to 2026-11-10 -gaps names, which fills the day"
+          },
+          {
+            "code": "flows_unknown",
+            "instruments": [],
+            "refs": [
+              "A3"
+            ],
+            "text": "Schwab ...783: no carrier covers 2026-10-27 to 2026-11-10 of the period, so the flows of those days are not known",
+            "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-10-27: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+          }
+        ],
+        "notes": []
+      }
+    ],
+    "total": {
+      "start": {
+        "day": "2026-10-26",
+        "value": null,
+        "mark": "missing"
+      },
+      "end": {
+        "day": "2026-11-10",
+        "value": null,
+        "mark": "missing"
+      },
+      "inflow": 2000.00,
+      "outflow": 0.00,
+      "unknown_flows": 0,
+      "gain": null,
+      "refused": [
+        {
+          "code": "period_end_missing",
+          "instruments": [],
+          "refs": [
+            "A2",
+            "A3"
+          ],
+          "text": "the set's total has no value on 2026-10-26, the period's first day: no day of the series has one; Schwab ...398 and Schwab ...783 have no value on the day, which the set's total needs",
+          "fix": "what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day; or fewer accounts, those that have a value on the day: -account"
+        },
+        {
+          "code": "period_end_missing",
+          "instruments": [],
+          "refs": [
+            "A3"
+          ],
+          "text": "the set's total has no value on 2026-11-10, the period's last day: no day of the series has one; Schwab ...783 has no value on the day, which the set's total needs",
+          "fix": "what schwabtx values -from 2026-11-10 -to 2026-11-10 -gaps names, which fills the day; or fewer accounts, those that have a value on the day: -account"
+        },
+        {
+          "code": "flows_unknown",
+          "instruments": [],
+          "refs": [
+            "A2"
+          ],
+          "text": "Schwab ...398: no carrier covers 2026-10-27 to 2026-11-10 of the period, so the flows of those days are not known",
+          "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-10-27: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+        },
+        {
+          "code": "flows_unknown",
+          "instruments": [],
+          "refs": [
+            "A3"
+          ],
+          "text": "Schwab ...783: no carrier covers 2026-10-27 to 2026-11-10 of the period, so the flows of those days are not known",
+          "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-10-27: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+        }
+      ],
+      "notes": [
+        {
+          "code": "history_not_established",
+          "instruments": [],
+          "refs": [
+            "A1"
+          ],
+          "text": "Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole"
+        }
+      ]
+    }
+  },
+  "gaps": [
+    {
+      "code": "before_history",
+      "account": "...398",
+      "instruments": [],
+      "runs": [
+        {
+          "from": "2026-10-26",
+          "to": "2026-11-05"
+        },
+        {
+          "from": "2026-11-09",
+          "to": "2026-11-09"
+        }
+      ],
+      "days": 12,
+      "refs": [],
+      "text": "no carrier covers any day of the account, so its history, as the store holds it, holds none",
+      "fix": "export the account's History of the days before on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or, when the account held nothing before a day, as before it was opened, schwabtx edit A2 -start DATE, DATE that day, which values every day before it at 0"
+    },
+    {
+      "code": "not_whole",
+      "account": "...398",
+      "instruments": [],
+      "runs": [
+        {
+          "from": "2026-11-09",
+          "to": "2026-11-09"
+        }
+      ],
+      "days": 1,
+      "refs": [],
+      "text": "no carrier covers any day of the account, so no path crosses it",
+      "fix": "export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-06, the first day that a path to the missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only the days strictly between its oldest row's day and its newest's"
+    },
+    {
+      "code": "no_anchor",
+      "account": "...783",
+      "instruments": [],
+      "runs": [
+        {
+          "from": "2026-10-26",
+          "to": "2026-11-10"
+        }
+      ],
+      "days": 16,
+      "refs": [
+        "S3",
+        "S6",
+        "S9"
+      ],
+      "text": "none of the account's snapshots anchors it: S3 (no_liquidation_value, positions_unchecked), S6 (no_liquidation_value, positions_unchecked), S9 (no_liquidation_value, positions_unchecked)",
+      "fix": "a snapshot with current balances: schwabtx snapshot, then schwabtx import"
+    }
+  ]
+}

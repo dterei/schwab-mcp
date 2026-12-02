@@ -19,10 +19,6 @@ import (
 	"github.com/dterei/schwab-mcp/internal/valuation"
 )
 
-// tableDays is the longest series whose table shows every day by default;
-// a longer one shows each month's last day.
-const tableDays = 62
-
 // runValues prints what each account was worth at the end of each calendar
 // day, and the total, from the store (docs/store.md "Values"): each day
 // exact, rebuilt or missing, worked out on read by internal/valuation from
@@ -187,29 +183,17 @@ func fetchedText(t time.Time) string {
 	return t.In(nytime.NewYork()).Format("2006-01-02 15:04") + " New York"
 }
 
-// shownDays returns the indexes of the days of s that the table shows: the
-// first and the last, and between them every day when every is day, each
-// Sunday when it is week, and each month's last day when it is month; when
-// every is "", every day of a series of up to tableDays days, else each
-// month's last day.
+// shownDays returns the indexes of the days of s that the table shows,
+// those that valuation.RowDays gives of its span: the first and the last,
+// and between them every day when every is day, each Sunday when it is
+// week, and each month's last day when it is month; when every is "",
+// every day of a series of up to valuation.DayRows days, else each month's
+// last day.
 func shownDays(s *valuation.Series, every string) []int {
-	n := len(s.Total)
-	if every == "" {
-		every = "month"
-		if n <= tableDays {
-			every = "day"
-		}
-	}
-	var out []int
+	days := valuation.RowDays(s.From, s.To, every)
+	out := make([]int, 0, len(days))
 	for i, d := range s.Total {
-		t, err := time.Parse(time.DateOnly, string(d.Day))
-		if err != nil {
-			continue
-		}
-		switch {
-		case i == 0, i == n-1, every == "day",
-			every == "week" && t.Weekday() == time.Sunday,
-			every == "month" && t.AddDate(0, 0, 1).Month() != t.Month():
+		if len(out) < len(days) && d.Day == days[len(out)] {
 			out = append(out, i)
 		}
 	}

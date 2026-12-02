@@ -1,0 +1,51 @@
+{
+  "type": "object",
+  "properties": {
+    "accounts": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "string",
+        "maxLength": 100
+      },
+      "description": "Only these accounts of the local history, each by its store ref (A1), the last 3 or more digits of its number (135 or ...135), its nickname, or its account_hash as the local history last saw it; every account when left out. The total is theirs.",
+      "maxItems": 50
+    },
+    "from": {
+      "type": "string",
+      "description": "The first New York date, YYYY-MM-DD; 365 days before to when left out. One call values at most 7320 days.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "to": {
+      "type": "string",
+      "description": "The last New York date, YYYY-MM-DD, included; the last day that has ended when left out, or when later: today once its session has closed, or when it has none, else yesterday.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "every": {
+      "type": "string",
+      "description": "The rows: day, week (each Sunday) or month (each month's last day), with from and to rows too; when left out, day for up to 62 days, else month.",
+      "enum": [
+        "day",
+        "week",
+        "month"
+      ]
+    },
+    "detail": {
+      "type": "string",
+      "description": "compact (the default) or full, which adds each account's cash, its known part, the snapshot and path its holdings come from, its notes, Schwab's own figures beside the day, and its holdings, each with its price and value.",
+      "enum": [
+        "compact",
+        "full"
+      ]
+    },
+    "cursor": {
+      "type": "string",
+      "description": "next_cursor from the previous page, with the same other arguments.",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,880 @@
+{
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string"
+    },
+    "as_of": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "next_cursor": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "cut": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "shown": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "shown",
+          "total"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "rules": {
+      "type": "integer"
+    },
+    "from": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string"
+    },
+    "every": {
+      "type": "string"
+    },
+    "accounts": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "store_ref": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "days": {
+            "type": "object",
+            "properties": {
+              "exact": {
+                "type": "integer"
+              },
+              "rebuilt": {
+                "type": "integer"
+              },
+              "missing": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "exact",
+              "rebuilt",
+              "missing"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "account",
+          "store_ref",
+          "nickname",
+          "days"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "rows": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "mark": {
+                "type": "string"
+              },
+              "known": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "reasons": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "missing_accounts": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "value",
+              "mark",
+              "known",
+              "reasons",
+              "missing_accounts"
+            ],
+            "additionalProperties": false
+          },
+          "accounts": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "mark": {
+                  "type": "string"
+                },
+                "reasons": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "detail": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "cash": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "known": {
+                      "type": [
+                        "null",
+                        "number"
+                      ]
+                    },
+                    "anchor": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "path": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "notes": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schwab": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "snapshot": {
+                          "type": "string"
+                        },
+                        "fetched_at": {
+                          "type": "string"
+                        },
+                        "liquidation": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "difference": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "prices": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "window": {
+                          "type": [
+                            "null",
+                            "number"
+                          ]
+                        },
+                        "window_refs": {
+                          "type": [
+                            "null",
+                            "array"
+                          ],
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "snapshot",
+                        "fetched_at",
+                        "liquidation",
+                        "difference",
+                        "prices",
+                        "window",
+                        "window_refs"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "holdings": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "instrument": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "type": [
+                              "null",
+                              "number"
+                            ]
+                          },
+                          "basis": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "price": {
+                            "type": [
+                              "null",
+                              "number"
+                            ]
+                          },
+                          "source": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "session": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "price_from": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "value": {
+                            "type": [
+                              "null",
+                              "number"
+                            ]
+                          },
+                          "schwab_value": {
+                            "type": [
+                              "null",
+                              "number"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "instrument",
+                          "kind",
+                          "quantity",
+                          "basis",
+                          "price",
+                          "source",
+                          "session",
+                          "price_from",
+                          "value",
+                          "schwab_value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "cash",
+                    "known",
+                    "anchor",
+                    "path",
+                    "notes",
+                    "schwab",
+                    "holdings"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "account",
+                "value",
+                "mark",
+                "reasons"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "day",
+          "total",
+          "accounts"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "summary": {
+      "type": [
+        "null",
+        "object"
+      ],
+      "properties": {
+        "accounts": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "account": {
+                "type": "string"
+              },
+              "start": {
+                "type": "object",
+                "properties": {
+                  "day": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "mark": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "day",
+                  "value",
+                  "mark"
+                ],
+                "additionalProperties": false
+              },
+              "end": {
+                "type": "object",
+                "properties": {
+                  "day": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "mark": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "day",
+                  "value",
+                  "mark"
+                ],
+                "additionalProperties": false
+              },
+              "inflow": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "outflow": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "unknown_flows": {
+                "type": "integer"
+              },
+              "gain": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "refused": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "instruments": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "refs": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "fix": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "instruments",
+                    "refs",
+                    "text",
+                    "fix"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "notes": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "instruments": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "refs": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "instruments",
+                    "refs",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "account",
+              "start",
+              "end",
+              "inflow",
+              "outflow",
+              "unknown_flows",
+              "gain",
+              "refused",
+              "notes"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "total": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "mark": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "day",
+                "value",
+                "mark"
+              ],
+              "additionalProperties": false
+            },
+            "end": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "mark": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "day",
+                "value",
+                "mark"
+              ],
+              "additionalProperties": false
+            },
+            "inflow": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "outflow": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "unknown_flows": {
+              "type": "integer"
+            },
+            "gain": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "refused": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "instruments": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "refs": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "fix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "instruments",
+                  "refs",
+                  "text",
+                  "fix"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "notes": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "instruments": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "refs": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "instruments",
+                  "refs",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "inflow",
+            "outflow",
+            "unknown_flows",
+            "gain",
+            "refused",
+            "notes"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "accounts",
+        "total"
+      ],
+      "additionalProperties": false
+    },
+    "gaps": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "instruments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "runs": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "days": {
+            "type": "integer"
+          },
+          "refs": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "account",
+          "instruments",
+          "runs",
+          "days",
+          "refs",
+          "text",
+          "fix"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "source",
+    "as_of",
+    "warnings",
+    "next_cursor",
+    "complete",
+    "cut",
+    "rules",
+    "from",
+    "to",
+    "every",
+    "accounts",
+    "rows",
+    "summary",
+    "gaps"
+  ],
+  "additionalProperties": false
+}

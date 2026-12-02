@@ -434,8 +434,9 @@ func TestStoreStates(t *testing.T) {
 
 // The server never writes the store: on a copy of the shared store, its
 // main file, mode, user_version and every table are the same after the
-// server read it, through auth_status, and closed it. TestMain holds the
-// same of the shared store over every test of the binary.
+// server read it, through auth_status and through get_value_history, which
+// values every account from it, and closed it. TestMain holds the same of
+// the shared store over every test of the binary.
 func TestServerNeverWritesTheStore(t *testing.T) {
 	t.Parallel()
 	path := storeCopy(t)
@@ -447,6 +448,9 @@ func TestServerNeverWritesTheStore(t *testing.T) {
 	for range 2 {
 		if r := e.call("auth_status", `{}`); storeOf(r)["usable"] != true {
 			t.Fatalf("the store: %v", storeOf(r))
+		}
+		if r := e.call("get_value_history", `{"from":"2025-12-01","to":"2026-01-31","detail":"full"}`); r.isError {
+			t.Fatalf("get_value_history: %s", r.text)
 		}
 	}
 	if err := e.srv.Close(); err != nil {

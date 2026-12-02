@@ -1682,7 +1682,8 @@ day, not at the row's, so that a transfer in or out is neither gain nor
 loss; it refuses a period whose flows these warnings leave in doubt,
 naming the edit that settles each, as [Returns over the
 days](#returns-over-the-days) says. `schwabtx values` prints the gain
-that it gives over the series' days; the returns themselves, in
+that it gives over the series' days, and the MCP tool
+`get_value_history` gives the same; the returns themselves, in
 `schwabtx perf` and the MCP tools, are the next part of milestone 4.
 
 ## Prices

@@ -60,6 +60,43 @@ func LastEnded(now time.Time) nytime.Date {
 	return today
 }
 
+// DayRows is the longest span of days whose table shows each of them when
+// it is not told which; a longer span's shows each month's last day.
+const DayRows = 62
+
+// RowDays returns the days from from to to that a table of a series shows,
+// as schwabtx values and get_value_history show it: from and to, and
+// between them each day when every is day, each Sunday when it is week,
+// and each month's last day when it is month; when every is "", each day
+// of a span of up to DayRows days, else each month's last day. It returns
+// none when from or to is not a date, or from is after to.
+func RowDays(from, to nytime.Date, every string) []nytime.Date {
+	f, err := time.Parse(time.DateOnly, string(from))
+	if err != nil {
+		return nil
+	}
+	t, err := time.Parse(time.DateOnly, string(to))
+	if err != nil || f.After(t) {
+		return nil
+	}
+	if every == "" {
+		every = "month"
+		if int(t.Sub(f).Hours())/24+1 <= DayRows {
+			every = "day"
+		}
+	}
+	var out []nytime.Date
+	for d := f; !d.After(t); d = d.AddDate(0, 0, 1) {
+		switch {
+		case d.Equal(f), d.Equal(t), every == "day",
+			every == "week" && d.Weekday() == time.Sunday,
+			every == "month" && d.AddDate(0, 0, 1).Month() != d.Month():
+			out = append(out, nytime.Date(d.Format(time.DateOnly)))
+		}
+	}
+	return out
+}
+
 // firstReached returns the first day of accounts that a path reaches: of
 // each admitted anchor, the day before the run of coverage that holds its
 // market date, or that market date when none does; to when no account has

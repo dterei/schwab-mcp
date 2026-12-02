@@ -623,6 +623,44 @@ func TestCalendarDays(t *testing.T) {
 	}
 }
 
+// A table of a series shows its first and last days, and between them each
+// day, each Sunday or each month's last day; when not told which, each day
+// of a span of up to 62 days, and each month's last day of a longer one,
+// whose first and last days are rows too though neither is a month's last.
+// A span that is not one, of days that are not dates or the wrong way
+// round, has no rows.
+func TestRowDays(t *testing.T) {
+	t.Parallel()
+	days := func(from, to nytime.Date) []nytime.Date {
+		var out []nytime.Date
+		for d := from; d <= to; d = mustDays(t, d, 1) {
+			out = append(out, d)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		from, to nytime.Date
+		every    string
+		want     []nytime.Date
+	}{
+		{"2026-11-01", "2026-11-04", "day", days("2026-11-01", "2026-11-04")},
+		{"2026-11-01", "2026-11-04", "", days("2026-11-01", "2026-11-04")},
+		{"2026-10-02", "2026-12-02", "", days("2026-10-02", "2026-12-02")},
+		{"2026-10-01", "2026-12-02", "", []nytime.Date{"2026-10-01", "2026-10-31", "2026-11-30", "2026-12-02"}},
+		{"2026-11-03", "2026-11-24", "week", []nytime.Date{"2026-11-03", "2026-11-08", "2026-11-15", "2026-11-22", "2026-11-24"}},
+		{"2026-11-08", "2026-11-22", "week", []nytime.Date{"2026-11-08", "2026-11-15", "2026-11-22"}},
+		{"2026-01-15", "2026-03-31", "month", []nytime.Date{"2026-01-15", "2026-01-31", "2026-02-28", "2026-03-31"}},
+		{"2026-11-13", "2026-11-13", "month", []nytime.Date{"2026-11-13"}},
+		{"2026-11-14", "2026-11-13", "day", nil},
+		{"Nov 1", "2026-11-13", "day", nil},
+		{"2026-11-01", "2026-11-31", "day", nil},
+	} {
+		if got := RowDays(c.from, c.to, c.every); !slices.Equal(got, c.want) {
+			t.Errorf("RowDays(%s, %s, %q) = %v, want %v", c.from, c.to, c.every, got, c.want)
+		}
+	}
+}
+
 // Before its history and after (D30). An account that held nothing before
 // the first day that a carrier covers, as the path back from its anchor
 // shows, is rebuilt at 0 on the day before, noted empty_before_history:
