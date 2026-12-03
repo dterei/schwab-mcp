@@ -502,18 +502,26 @@ func TestPrevSession(t *testing.T) {
 		!s.Stretches[i].Crossable || !s.Stretches[i].Agrees {
 		t.Errorf("the stretch from S22 to S23, which holds what S22 holds: %+v, want crossable and agreeing", s.Stretches)
 	}
-	// inDoubt is the day of each account that a stretch that does not agree
-	// holds in doubt, with the anchors of that stretch.
+	// inDoubt is, for accounts 6 and 8, the one day that the stretch from
+	// S15 to S16 and the one from S21 to S22 hold in doubt, the market date
+	// of S16 and of S22, with the anchors of that stretch; the series must
+	// hold each such day.
 	inDoubt := map[int64]struct {
 		day  nytime.Date
 		refs []string
 	}{6: {"2026-11-04", []string{"S15", "S16"}}, 8: {"2026-11-03", []string{"S21", "S22"}}}
 	for _, as := range s.Accounts {
 		w, ok := inDoubt[as.AccountID]
-		for _, d := range as.Days {
-			if ok && d.Day == w.day && (summary(d) != "missing disagrees" || !reflect.DeepEqual(d.Reasons[0].Refs, w.refs)) {
-				t.Errorf("account %d's %s is %+v, want missing, disagrees, naming %v", as.AccountID, w.day, d, w.refs)
-			}
+		if !ok {
+			continue
+		}
+		i := slices.IndexFunc(as.Days, func(d Day) bool { return d.Day == w.day })
+		if i < 0 {
+			t.Errorf("account %d has no day %s", as.AccountID, w.day)
+			continue
+		}
+		if d := as.Days[i]; summary(d) != "missing disagrees" || !reflect.DeepEqual(d.Reasons[0].Refs, w.refs) {
+			t.Errorf("account %d's %s is %+v, want missing, disagrees, naming %v", as.AccountID, w.day, d, w.refs)
 		}
 	}
 

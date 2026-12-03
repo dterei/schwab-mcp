@@ -878,12 +878,13 @@ ref.
   anchors, and its account has no counted row of unknown day; one that is
   not crossable, which a day that no carrier covers or such a row may
   explain, keeps a snapshot from the comparison only when that day or row
-  breaks the snapshot's own path back. Before a crossable stretch that
-  does not agree shows it, a position that no row moves differs as an
-  answer of no would. Snapshots fetched after the close of a session
-  in which the account traded, before the next session opens and after it
-  opens, would settle it, and with it when such a quantity moves to the
-  next session, as Q3 asks of the initial balances.
+  breaks the snapshot's own path back. Of the snapshots the series
+  compares, one holding a position whose quantity changed after the close
+  of the session before, though no row moved it, differs as an answer of
+  no would. Snapshots fetched after the close of a session in which the
+  account traded, before the next session opens and after it opens, would
+  settle it, and with it when such a quantity moves to the next session,
+  as Q3 asks of the initial balances.
 - **U3. Should the series join the store's securities by their ids, the
   ticker, OCC symbol or CUSIP that the exports give, or by the store's own
   keys?** It joins them by their ids, noting it (`joined_by_id`), and never
