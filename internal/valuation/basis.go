@@ -503,6 +503,15 @@ func (f *facts) sightingsOf(a *account, id string) []sighting {
 	return out
 }
 
+// restatedPrice reports whether s is the price of a trade by a counted row
+// of a whose quantity may be restated (doubtsOf) and that no stretch
+// settles. Its price is on the basis that its quantity is on, which may be
+// a later split's, so that it fits the closes times whichever B that basis
+// gives, and shows nothing of what B rests on (D23).
+func (a *account) restatedPrice(s sighting) bool {
+	return s.anchor == nil && slices.ContainsFunc(a.restated, func(d *doubt) bool { return !d.settled && d.r.Ref == s.ref })
+}
+
 // An accountID names an instrument, by its id, in an account, by its id.
 type accountID struct {
 	account int64
@@ -568,7 +577,10 @@ func (f *facts) sessionOf(d nytime.Date) (nytime.Date, bool) {
 //     the split when a split of the closes joins it, or when it was
 //     answered after the fifth session after the credit's day had closed
 //     (inferred); else when a check of a price before the credit's window
-//     fits one choice, held or not, and no such check fits the other alone.
+//     fits one choice, held or not, and no such check fits the other alone,
+//     the price of a row whose quantity may be restated being no such
+//     check, since it fits the B of whichever basis its quantity is on
+//     (decide).
 //     Else every day of the instrument in the account is unpriced
 //     (split_not_in_prices) until a read answered after then.
 //   - A read that lacks a credit's split, as a check shows, serves the
@@ -1628,9 +1640,12 @@ func (f *facts) join(revisions []*revision, credits []*credit, id string) {
 // read served a close of, outside every window of its account, and not
 // before the first day of a change of the closes that is not used, whose
 // B is known either way, and that one of the two alone puts within the
-// band. When every such sighting that one alone fits fits the same, and
-// one does, that is so. A share event's two bases are settled so only when
-// their ratio is farther from 1 than the band is wide, below 16/25 or
+// band; never the price of a row whose quantity may be restated that no
+// stretch settles (restatedPrice), which fits the B of whichever basis its
+// quantity is on, so that it would decide B by the very basis that it is
+// in doubt of. When every such sighting that one alone fits fits the same,
+// and one does, that is so. A share event's two bases are settled so only
+// when their ratio is farther from 1 than the band is wide, below 16/25 or
 // above 25/16, so that a day's move cannot take one sighting from one into
 // the other (R8); and to the basis after it only when one split of p for q
 // up to 50 gives its ratio within History's places, which B then takes.
@@ -1653,7 +1668,7 @@ func (f *facts) decide(ip *instrumentPrices, id string, accounts []*account) {
 				var vote inRead
 				agreed := true
 				for _, s := range sightings {
-					if s.session >= c.from || !ip.checkable(b, s) {
+					if s.session >= c.from || !ip.checkable(b, s) || a.restatedPrice(s) {
 						continue
 					}
 					served := ip.closeOf(s.session)
@@ -1996,10 +2011,14 @@ func ratioOf(price, served *big.Rat, basis Ratio) *big.Rat {
 // anchor's check ends a failure's days, since only an anchor's quantities
 // are what the paths from it carry: a trade's price that checks after a
 // split that the store holds no row of says nothing of the quantities that
-// a path from an anchor before the split carries past it. The reason is
-// the last failure's: basis_mismatch when its ratio is within 2% of a split
-// of p for q, each up to 10 or one of them 1 and the other up to 50, which
-// it names, else price_check_failed.
+// a path from an anchor before the split carries past it. The price of a
+// row whose quantity may be restated is checked as any other, against a B
+// that it took no part in deciding (decide): one that fails, whether on
+// another basis than its day's or no price of the instrument, leaves the
+// days unpriced all the same. The reason is the last failure's:
+// basis_mismatch when its ratio is within 2% of a split of p for q, each
+// up to 10 or one of them 1 and the other up to 50, which it names, else
+// price_check_failed.
 func (f *facts) check(ip *instrumentPrices, id string, accounts []*account) {
 	for _, a := range accounts {
 		b := ip.basis[a.ID]
@@ -2088,8 +2107,9 @@ func likelySplit(f float64) (Ratio, bool) {
 // value within half a cent a share of the quantity at it, and half a cent
 // a position more, since Schwab rounds each position's value to the cent;
 // and there is one. A trade by a row whose quantity may be restated, which
-// no stretch settles, is no sighting: its price may be on another basis, as
-// its quantity may, which the closes, once verified, settle (restatedCuts).
+// no stretch settles, is no sighting (restatedPrice): its price may be on
+// another basis, as its quantity may, which the closes, once verified,
+// settle (restatedCuts).
 // It returns "" when they are, else why not, and the refs that show it.
 func (f *facts) verify(fund *instrumentPrices, id string, accounts []*account) (string, []string) {
 	n := 0
@@ -2098,8 +2118,7 @@ func (f *facts) verify(fund *instrumentPrices, id string, accounts []*account) (
 		for _, s := range f.sightingsOf(a, id) {
 			served := fund.closeOf(s.session)
 			basis, ok := b.at(s.day)
-			restated := s.anchor == nil && slices.ContainsFunc(a.restated, func(d *doubt) bool { return !d.settled && d.r.Ref == s.ref })
-			if served == nil || !ok || b.inWindow(s.session) || restated {
+			if served == nil || !ok || b.inWindow(s.session) || a.restatedPrice(s) {
 				continue
 			}
 			e := new(big.Rat).Mul(served, big.NewRat(basis.Num, basis.Den))

@@ -266,18 +266,22 @@
 // the days it enters are unpriced, those whose path holds none of its
 // instrument too, since they may hold some; nor does its own price settle
 // what the account held when a credit's ratio is worked out from the rows,
-// which B rests on. A money market fund's unit checks its price as a close
-// of B 1 would, and settles it, since every row of one that gives a price
-// trades it at 1.00 (D25). Of any other instrument that takes no close, as
-// one of no read or a fund whose closes nothing else verifies, only a
-// stretch settles it, and its price, in doubt as its quantity is, verifies
-// no fund's closes. A History row linked to an API row never counts, so
-// that the API row's quantity is the one used, which RS §3.3 shows on its
-// day's basis, though whether the API restates one is still open (S2). A
-// change of identity, as a reverse split, is two rows of two securities
-// (D24), which the uniform rule applies to, and whose old CUSIP a path
-// holds below 0. An id that two securities may share, which your decision
-// or two CUSIPs say, is never priced (id_conflict).
+// nor whether the read holds a credit's split, nor on which basis a share
+// event's closes before it are, on each of which B rests: it fits the
+// close times the B of whichever basis its quantity is on, so that its
+// check, which would settle B by the basis that it is in doubt of, takes
+// no part in deciding them. A money market fund's unit checks its price as
+// a close of B 1 would, and settles it, since every row of one that gives
+// a price trades it at 1.00 (D25). Of any other instrument that takes no
+// close, as one of no read or a fund whose closes nothing else verifies,
+// only a stretch settles it, and its price, in doubt as its quantity is,
+// verifies no fund's closes. A History row linked to an API row never
+// counts, so that the API row's quantity is the one used, which RS §3.3
+// shows on its day's basis, though whether the API restates one is still
+// open (S2). A change of identity, as a reverse split, is two rows of two
+// securities (D24), which the uniform rule applies to, and whose old CUSIP
+// a path holds below 0. An id that two securities may share, which your
+// decision or two CUSIPs say, is never priced (id_conflict).
 //
 // Your decision that a security was worth nothing from a day (U5, as
 // revision F3 has it: schwabtx edit K:… -worthless DATE), as a delisted

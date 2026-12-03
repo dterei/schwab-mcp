@@ -151,13 +151,14 @@ func basisOn(t *testing.T, s *Series, d nytime.Date, id string) Ratio {
 
 // splitNotInPrices returns the reason split_not_in_prices of the days of
 // VTI of an account whose credit, C1.1, a Stock Split of 2026-06-05, credited
-// a 2-for-1 split that nothing shows read, the basis read of VTI's prices,
-// answered before fifth's session closed, to hold or to lack.
-func splitNotInPrices(read string, fifth nytime.Date) Reason {
+// a 2-for-1 split that nothing shows P1, the basis read of VTI's prices,
+// answered before the close of 2026-06-12, the fifth session after it, to
+// hold or to lack.
+func splitNotInPrices() Reason {
 	return Reason{
-		Code: "split_not_in_prices", IDs: []string{"VTI"}, Refs: []string{"C1.1", read},
-		Text: "C1.1, a Stock Split of VTI on 2026-06-05, credited a 2-for-1 split, and " + read + ", the basis read of its prices, was answered before " +
-			string(fifth) + "'s session, the fifth after it, had closed: no split of its closes from one read to the next shows whether " + read + " holds the split, " +
+		Code: "split_not_in_prices", IDs: []string{"VTI"}, Refs: []string{"C1.1", "P1"},
+		Text: "C1.1, a Stock Split of VTI on 2026-06-05, credited a 2-for-1 split, and P1, the basis read of its prices, was answered before " +
+			"2026-06-12's session, the fifth after it, had closed: no split of its closes from one read to the next shows whether P1 holds the split, " +
 			"nor do the checks of prices before it that one choice alone fits agree on one, so that its days are not priced until schwabtx prices -symbols VTI reads them after then",
 	}
 }
@@ -299,7 +300,7 @@ func TestBasis(t *testing.T) {
 				"2026-06-03": "missing at S1 split_not_in_prices", "2026-06-04..2026-06-08": "missing forward S1 split_not_in_prices",
 				"2026-06-09": "missing at S2 split_not_in_prices",
 			},
-			reason: splitNotInPrices("P1", "2026-06-12"), reasonDays: []nytime.Date{"2026-06-03", "2026-06-09"},
+			reason: splitNotInPrices(), reasonDays: []nytime.Date{"2026-06-03", "2026-06-09"},
 		},
 		{
 			what: "the row as of Friday, read a minute before the fifth session after it closed", rows: []history.ValRow{splitRow("2026-06-05", "VTI", 100_000_000)},
@@ -308,7 +309,7 @@ func TestBasis(t *testing.T) {
 				"2026-06-03": "missing at S1 split_not_in_prices", "2026-06-04..2026-06-08": "missing forward S1 split_not_in_prices",
 				"2026-06-09": "missing at S2 split_not_in_prices",
 			},
-			reason: splitNotInPrices("P1", "2026-06-12"), reasonDays: []nytime.Date{"2026-06-05"},
+			reason: splitNotInPrices(), reasonDays: []nytime.Date{"2026-06-05"},
 		},
 		{
 			what: "the row as of Friday, read as the fifth session after it closed", rows: []history.ValRow{splitRow("2026-06-05", "VTI", 100_000_000)},
@@ -607,7 +608,16 @@ func TestBasis(t *testing.T) {
 // Monday close of 101.50 B would halve. Either way the split is not
 // applied. A buy at 388.00 on 2026-05-21, twice the close, fits the read
 // holding the split, and the anchor's mark weeks before fits it lacking
-// it: they do not agree, so every day is unpriced.
+// it: they do not agree, so every day is unpriced. A buy of 10 shares at
+// 192.00 on 2026-05-20 that History restates as 20 at 96.00, on the basis
+// after the split, flagged restated_quantity, checks nothing: its price
+// fits a read on Wednesday morning that holds the split as though the read
+// lacked it, as it would fit whichever basis its quantity were on. With no
+// other check before the window, the only anchor before the credit being
+// inside it, every day is unpriced (split_not_in_prices), and none is
+// worth half what the account held, at B 1; those before the buy, which
+// it enters by the path back, are unpriced for its quantity as well
+// (quantity_basis_unknown).
 //
 // A split of the closes that the credit joins shows the read that it ends
 // in to hold the split, but not a later read that changes the closes about
@@ -641,6 +651,12 @@ func TestBasisRead(t *testing.T) {
 	s1 := snapshotOf(t, "S1", 1, at("2026-06-03", 16, 5), 0, held{"VTI", 100_000_000, 199.5})
 	s2 := snapshotOf(t, "S2", 1, at("2026-06-09", 16, 5), 0, held{"VTI", 200_000_000, 102})
 	credit := splitRow("2026-06-05", "VTI", 100_000_000)
+	// restated is the buy of 10 shares at 192.00 on 2026-05-20 as History
+	// restates it on the basis after the split, and restatedCredit the
+	// credit of the 110 shares that the account then held.
+	restated := fileRow("C1.2", "2026-05-20", "2026-05-20", -192000, history.ValMove{Instrument: "VTI", Micros: new(int64(20_000_000)), Price: new(96.0)})
+	restated.Category, restated.Flags = "buy", []string{"restated_quantity"}
+	restatedCredit := splitRow("2026-06-05", "VTI", 110_000_000)
 	saturday := at("2026-06-06", 7, 0)
 	asHappened := func(_ nytime.Date, c float64) float64 { return c }
 	halved := func(d nytime.Date, c float64) float64 {
@@ -719,7 +735,22 @@ func TestBasisRead(t *testing.T) {
 				"2026-05-20": "missing at S0 split_not_in_prices", "2026-05-21..2026-06-02": "missing forward S0 split_not_in_prices",
 				"2026-06-03": "missing at S1 split_not_in_prices", "2026-06-04..2026-06-08": "missing forward S1 split_not_in_prices", "2026-06-09": "missing at S2 split_not_in_prices",
 			},
-			reason: splitNotInPrices("P1", "2026-06-12"),
+			reason: splitNotInPrices(),
+			splits: []Split{{ID: "VTI", Credit: "2026-06-05", Ratio: Ratio{2, 1}, From: "credit", Refs: []string{"C1.1"}}},
+		},
+		{
+			what: "read on Wednesday, holding the split, a buy restated at half its price the only check before the window",
+			rows: []history.ValRow{restatedCredit, restated}, prices: splitRead(t, "P1", at("2026-06-10", 7, 0)),
+			snapshots: []history.ValSnapshot{
+				snapshotOf(t, "S1", 1, at("2026-06-03", 16, 5), 0, held{"VTI", 110_000_000, 199.5}),
+				snapshotOf(t, "S2", 1, at("2026-06-09", 16, 5), 0, held{"VTI", 220_000_000, 102}),
+			},
+			from: "2026-05-18",
+			want: map[string]string{
+				"2026-05-18..2026-05-19": "missing back S1 split_not_in_prices quantity_basis_unknown", "2026-05-20..2026-06-02": "missing back S1 split_not_in_prices",
+				"2026-06-03": "missing at S1 split_not_in_prices", "2026-06-04..2026-06-08": "missing forward S1 split_not_in_prices", "2026-06-09": "missing at S2 split_not_in_prices",
+			},
+			reason: splitNotInPrices(),
 			splits: []Split{{ID: "VTI", Credit: "2026-06-05", Ratio: Ratio{2, 1}, From: "credit", Refs: []string{"C1.1"}}},
 		},
 		{
@@ -2212,7 +2243,15 @@ func TestFundVerification(t *testing.T) {
 // has no time, so that it took what the account held from 90 to 190 or
 // from 100 to 200: by 19/9, which the checks would settle on the basis
 // after it, the days from the anchor to it would be worth 21,111.11 of the
-// 20,000.00 that the account held.
+// 20,000.00 that the account held. Nor is one settled by the price of a
+// row whose quantity may be restated: a buy of 10 shares at 200.00 before
+// a stock dividend of 100%, which History restates as 20 at 100.00, on
+// the basis after the dividend, flagged restated_quantity, fits the closes
+// of 100.00 before the dividend at B 1, as though they were on the basis
+// before it, though Schwab's closes adjust for it, as its price would fit
+// whichever basis its quantity were on. With no other check before it,
+// the dividend's days before the end of its window are not priced, and
+// none is worth half what the account held, at B 1.
 func TestShareEvents(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -2239,6 +2278,10 @@ func TestShareEvents(t *testing.T) {
 	sale := fileRow("C1.2", "2026-06-05", "2026-06-05", 100_000, vtiMove(-10_000_000))
 	sale.Kind, sale.Category = "Sell", "sell"
 	apiSale := apiRow("T4", "2026-06-05", at("2026-06-05", 14, 0), 100_000, vtiMove(-10_000_000))
+	// restated is a buy of 10 shares at 200.00 on 2026-05-20 as History
+	// restates it on the basis after a stock dividend of 100%.
+	restated := fileRow("C1.2", "2026-05-20", "2026-05-20", -200_000, history.ValMove{Instrument: "VTI", Micros: new(int64(20_000_000)), Price: new(100.0)})
+	restated.Category, restated.Flags = "buy", []string{"restated_quantity"}
 	s0 := func(micros int64, price float64) history.ValSnapshot {
 		return snapshotOf(t, "S0", 1, at("2026-05-20", 16, 5), 0, held{"VTI", micros, price})
 	}
@@ -2317,6 +2360,22 @@ func TestShareEvents(t *testing.T) {
 			want: map[string]string{
 				"2026-05-20..2026-06-14": "missing back S1 share_event", "2026-06-15": "rebuilt back S1 one_sided", "2026-06-16": "exact at S1",
 				"2026-06-17..2026-06-23": "rebuilt forward S1 one_sided",
+			},
+		},
+		{
+			what: "a stock dividend of 100%, which the closes hold, with no check before it but a buy restated at half its price",
+			rows: []history.ValRow{restated, dividend(100_000_000)}, prices: flatRead(t, 100), snapshots: []history.ValSnapshot{s1(200_000_000, 100)},
+			want: map[string]string{
+				"2026-05-20..2026-06-14": "missing back S1 share_event", "2026-06-15": "rebuilt back S1 one_sided", "2026-06-16": "exact at S1",
+				"2026-06-17..2026-06-23": "rebuilt forward S1 one_sided",
+			},
+			values: map[string]string{"2026-06-15..2026-06-23": "20000.00"},
+			reason: Reason{
+				Code: "share_event", IDs: []string{"VTI"}, Refs: []string{"C1.1"},
+				Text: "C1.1, a Stock Div Dist of VTI on 2026-06-05, moved its shares without cash, so that the closes before its first session on the " +
+					"basis after it, which may be any of the five either side of it, may be on the basis of the shares before it or after it: it took " +
+					"what the account held of it, by the rows from S1, from 100 to 200, a ratio of 2, and no check of a price before it that one basis " +
+					"alone fits shows which it is, or two such checks disagree; its days of VTI before 2026-06-15 are not priced",
 			},
 		},
 		{
