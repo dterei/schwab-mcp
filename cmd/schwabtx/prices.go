@@ -238,14 +238,17 @@ func askPrices(ctx context.Context, c *client, s *history.Store, want history.Pr
 // cancelled, and when the login failed, saying what to do, with nothing to
 // record; and on Schwab's own 401, which it sends to an app without its
 // Market Data product, since the login works, and which the run records,
-// as it does any answer of Schwab's.
+// as it does any answer of Schwab's. The error that stops the run on a
+// failed login or a 401 shows err as a symbol's line does (failureText),
+// Schwab's own words masked, and wraps it.
 func stopPrices(ctx context.Context, err error) (record bool, stop error) {
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
+	shown := &shownError{err: err}
 	switch lookup.Classify(err) {
 	case lookup.NotLoggedIn, lookup.LoginExpired, lookup.AppRejected, lookup.TokenRefused:
-		return false, hint(err)
+		return false, hint(shown)
 	}
 	for e := err; e != nil; e = errors.Unwrap(e) {
 		// Not errors.As, which would look into an error that wraps several,
@@ -253,13 +256,24 @@ func stopPrices(ctx context.Context, err error) (record bool, stop error) {
 		if se, ok := e.(*schwab.Error); ok { //nolint:errorlint // single wraps only, on purpose
 			if se.Status == http.StatusUnauthorized {
 				return true, fmt.Errorf("%w; Schwab refuses market data to this app: add the Market Data Production product to it "+
-					"on developer.schwab.com, and once Schwab has approved it, run `schwabtx login` again", err)
+					"on developer.schwab.com, and once Schwab has approved it, run `schwabtx login` again", shown)
 			}
 			break
 		}
 	}
 	return false, nil
 }
+
+// shownError is why a request of a run of prices failed, shown as a
+// symbol's line shows it (failureText), with Schwab's own words and the
+// text around them masked, so that the error that stops the run, like the
+// line, shows no account number. It wraps the failure, so that what failed
+// stays known to lookup.Classify, errors.Is and errors.As.
+type shownError struct{ err error }
+
+func (e *shownError) Error() string { return failureText(e.err) }
+
+func (e *shownError) Unwrap() error { return e.err }
 
 // failureText returns what a run of prices shows of err, why a request
 // failed: its text, masked as free text (mask.Text), but for the text of a

@@ -1226,17 +1226,19 @@ func TestValueRefsMasked(t *testing.T) {
 // local history, and not Schwab, took the time, and names the budget. The
 // work runs on until its next step, and until it stops it keeps the call's
 // slot, so that another call is busy, and its place among the running
-// calls that Close waits for; it gives both back once it stops. Nothing is
-// timed: the work stays stuck until the call has answered, and only a call
-// that does not answer while its work is stuck waits out the 20 s after
-// which the work goes on regardless; the call's budget, a second, need only
-// outlast its way to the work, which a first call makes short.
+// calls that Close waits for; it gives both back once it stops. The work
+// stays stuck until the call has answered, and only a call that does not
+// answer while its work is stuck waits out the 20 s after which the work
+// goes on regardless. Each call has the usual budget, 3 s, in which the
+// first call does all of its work and the stuck call reaches its work; a
+// budget of 1 s ran out on the first call on a loaded machine. The stuck
+// call needs no shorter budget, since its work waits for its answer.
 func TestValueHistoryOutlastsItsBudget(t *testing.T) {
 	t.Parallel()
 	var armed, outwaited atomic.Bool
 	reached, released := make(chan struct{}), make(chan struct{})
 	e := newEnv(t, withValuesStore(fullValues), withOptions(func(o *Options) {
-		o.MaxCalls, o.SlotWait, o.CallTimeout = 1, 50*time.Millisecond, time.Second
+		o.MaxCalls, o.SlotWait = 1, 50*time.Millisecond
 		o.onValueStep = func(step string) {
 			if step != "read" || !armed.CompareAndSwap(true, false) {
 				return
@@ -1272,7 +1274,7 @@ func TestValueHistoryOutlastsItsBudget(t *testing.T) {
 	if outwaited.Load() {
 		t.Fatalf("the call answered only once its stuck work went on: %s", r.text)
 	}
-	if want := "[timed_out] Working out these days' values from the local history took longer than a call's 1s; " +
+	if want := "[timed_out] Working out these days' values from the local history took longer than a call's 3s; " +
 		"ask for fewer days or fewer accounts."; r.text != want {
 		t.Errorf("a call whose work is stuck past its budget answers\n%s\nwant\n%s", r.text, want)
 	}

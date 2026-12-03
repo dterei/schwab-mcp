@@ -89,8 +89,8 @@ func dailyBars(t *testing.T, from nytime.Date, closeOf func(nytime.Date) float64
 // to do about the Market Data product, and the next run asks again. An
 // empty answer and a 404 let the run exit 0; a 403 from Schwab's network
 // and a cut connection are recorded and make it exit non-zero. No output,
-// an error that echoes a flag's value included, holds the account's
-// number.
+// an error that echoes a flag's value and one that stops the run on a 401
+// whose words quote the number included, holds the account's number.
 func TestPrices(t *testing.T) {
 	f, _ := setup(t)
 	f.SetNow(func() time.Time { return timeNow() })
@@ -266,12 +266,15 @@ func TestPrices(t *testing.T) {
 	}
 
 	// Schwab's 401 stops the run at once, once it has recorded the read,
-	// refused.
+	// refused. Schwab's words, here quoting the account's number, show
+	// masked both on the symbol's line and in the error that stops the run.
 	n, before := len(asked(0)), len(recorded(0))
-	f.Override(schwabtest.PriceHistoryRoute, schwabtest.NotAuthorized)
-	if out, err = prices(); err == nil || !strings.Contains(err.Error(), "HTTP 401 from Schwab") ||
-		!strings.Contains(err.Error(), "add the Market Data Production product to it on developer.schwab.com") ||
-		!strings.HasPrefix(out, "AAPL   failed (P13): HTTP 401 from Schwab") || strings.Count(out, "\n") != 1 {
+	f.Override(schwabtest.PriceHistoryRoute, schwabtest.Answer(http.StatusUnauthorized,
+		`{"errors":[{"status":401,"title":"Unauthorized","detail":"Client not authorized for `+number+`"}]}`, "Content-Type", "application/json"))
+	if out, err = prices(); err == nil ||
+		!strings.HasPrefix(err.Error(), "HTTP 401 from Schwab: Client not authorized for ...398; Schwab refuses market data to this app: "+
+			"add the Market Data Production product to it on developer.schwab.com") ||
+		!strings.HasPrefix(out, "AAPL   failed (P13): HTTP 401 from Schwab: Client not authorized for ...398") || strings.Count(out, "\n") != 1 {
 		t.Errorf("a run that Schwab answers 401: %v\n%s", err, out)
 	}
 	f.Override(schwabtest.PriceHistoryRoute, nil)
@@ -423,17 +426,26 @@ func TestWritePriceResult(t *testing.T) {
 // the login failed, saying what to do, with nothing to record; and on
 // Schwab's own 401, which names the Market Data product, once the run has
 // recorded it. Any other failure, a 401 that a failed login wraps aside,
-// lets the run go on.
+// lets the run go on. The error that stops the run shows the failure as
+// a symbol's line does, Schwab's words and the text around them masked,
+// and wraps it.
 func TestStopPrices(t *testing.T) {
-	unauthorized := &schwab.Error{Status: 401, Message: "Client not authorized"}
+	unauthorized := &schwab.Error{Status: 401, Message: "Client not authorized for 61803398"}
 	for _, tc := range []struct {
 		name   string
 		err    error
 		want   string
 		record bool
 	}{
-		{"Schwab's 401", fmt.Errorf("GET /marketdata/v1/pricehistory: %w", unauthorized), "add the Market Data Production product", true},
-		{"a lapsed login", fmt.Errorf("%w, after the request got: %w", schwab.ErrLoginExpired, unauthorized), "run `schwabtx login` again", false},
+		{
+			"Schwab's 401", fmt.Errorf("GET /marketdata/v1/pricehistory?accountNumber=61803398: %w", unauthorized),
+			"GET /marketdata/v1/pricehistory?accountNumber=...398: HTTP 401 from Schwab: Client not authorized for ...398; " +
+				"Schwab refuses market data to this app: add the Market Data Production product", true,
+		},
+		{
+			"a lapsed login", fmt.Errorf("%w, after the request got: %w", schwab.ErrLoginExpired, unauthorized),
+			"after the request got: HTTP 401 from Schwab: Client not authorized for ...398; run `schwabtx login` again", false,
+		},
 		{"no login", schwab.ErrNotLoggedIn, "run `schwabtx login` first", false},
 		{"a 503", &schwab.Error{Status: 503}, "", false},
 		{"a 400", &schwab.Error{Status: 400}, "", false},
@@ -442,6 +454,9 @@ func TestStopPrices(t *testing.T) {
 			record, err := stopPrices(t.Context(), tc.err)
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) || record != tc.record {
 				t.Errorf("stopPrices: %v, recorded %v; want %q, recorded %v", err, record, tc.want, tc.record)
+			}
+			if err != nil && (strings.Contains(err.Error(), "61803398") || !errors.Is(err, tc.err)) {
+				t.Errorf("stopPrices: %v, which shows the number or does not wrap %v", err, tc.err)
 			}
 		})
 	}

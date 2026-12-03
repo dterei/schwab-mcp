@@ -1827,8 +1827,10 @@ A run with nothing to ask logs in to nothing.
   logs in to nothing and asks nothing; `-json` prints the same as JSON,
   with what the store made of each answer.
 - **Exit status.** A refusal of a symbol, or an empty answer, is no
-  failure. Two failures stop the run, saying what to do. A login that
-  fails records nothing, since no request reached Schwab's market data.
+  failure. Two failures stop the run, saying what to do, with the error
+  that stops it shown as a symbol's line shows it, Schwab's own words
+  masked. A login that fails records nothing, since no request reached
+  Schwab's market data.
   Schwab's 401 with a login that works, which is its answer to an app
   without the Market Data product (`add the Market Data Production product
   to it on developer.schwab.com`), is recorded, `refused`, with its status
