@@ -318,6 +318,9 @@ type account struct {
 	ends     []Day
 	endRest  int
 	endNotes []Reason
+	// none is the reason no_anchor of its days, once noAnchor has worked
+	// it out.
+	none *Reason
 }
 
 // accountsOf returns the accounts of in, in its order: each with its rows,

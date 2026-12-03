@@ -87,14 +87,20 @@
           "account": {
             "type": "string"
           },
-          "store_ref": {
-            "type": "string"
+          "account_hash": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "nickname": {
             "type": [
               "null",
               "string"
             ]
+          },
+          "store_ref": {
+            "type": "string"
           },
           "days": {
             "type": "object",
@@ -119,8 +125,9 @@
         },
         "required": [
           "account",
-          "store_ref",
+          "account_hash",
           "nickname",
+          "store_ref",
           "days"
         ],
         "additionalProperties": false
@@ -192,6 +199,9 @@
               "type": "object",
               "properties": {
                 "account": {
+                  "type": "string"
+                },
+                "store_ref": {
                   "type": "string"
                 },
                 "value": {
@@ -401,6 +411,7 @@
               },
               "required": [
                 "account",
+                "store_ref",
                 "value",
                 "mark",
                 "reasons"
@@ -432,6 +443,9 @@
             "type": "object",
             "properties": {
               "account": {
+                "type": "string"
+              },
+              "store_ref": {
                 "type": "string"
               },
               "start": {
@@ -592,6 +606,7 @@
             },
             "required": [
               "account",
+              "store_ref",
               "start",
               "end",
               "inflow",
@@ -796,6 +811,9 @@
           "account": {
             "type": "string"
           },
+          "store_ref": {
+            "type": "string"
+          },
           "instruments": {
             "type": [
               "null",
@@ -849,6 +867,7 @@
         "required": [
           "code",
           "account",
+          "store_ref",
           "instruments",
           "runs",
           "days",

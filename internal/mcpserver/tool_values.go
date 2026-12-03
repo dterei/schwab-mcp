@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -11,21 +12,22 @@ import (
 	"github.com/dterei/schwab-mcp/internal/history"
 	"github.com/dterei/schwab-mcp/internal/lookup"
 	"github.com/dterei/schwab-mcp/internal/nytime"
-	"github.com/dterei/schwab-mcp/internal/schwab"
 	"github.com/dterei/schwab-mcp/internal/valuation"
 )
 
 // get_value_history (design 11.2 of the valuation series) values each
 // calendar day of the accounts from the local history alone: one read of
-// the store (history.Reader.ValuationInput) and valuation.Compute, as
-// schwabtx values works it out, so that both give the same values, marks
-// and summary of the same store. It never asks Schwab, for prices neither:
-// a close that the store does not keep is no evidence of it, two calls
-// would differ from each other and from schwabtx values, and a call has 45
-// seconds; when closes are missing, the warning prices_missing names
-// schwabtx prices. Each page reads the store and works the series out
-// again, and holds the rows that fit; the summary and the gaps, which are
-// of every day, come on the first page.
+// the store (history.Reader.ValuationInput) and valuation.ComputeContext,
+// as schwabtx values works it out, so that both give the same values,
+// marks and summary of the same store. It asks Schwab only for the
+// accounts' hashes and nicknames, through the account directory, so that
+// it takes and names the accounts as list_accounts does; never for values
+// or prices: a close that the store does not keep is no evidence of it,
+// two calls would differ from each other and from schwabtx values, and a
+// call has 45 seconds; when closes are missing, the warning prices_missing
+// names schwabtx prices. Each page reads the store and works the series
+// out again, and holds the rows that fit; the summary and the gaps, which
+// are of every day, come on the first page.
 
 // registerValues registers get_value_history.
 func (s *Server) registerValues() {
@@ -33,9 +35,17 @@ func (s *Server) registerValues() {
 }
 
 // maxValueDays is the most days that one call values: twenty years, which
-// a store of a few accounts values in well under a call's budget (30
-// accounts, each from its own snapshot, in under half a second).
+// a store of a few accounts values well within a call's budget. Of the
+// store of internal/history's TestVolume, 12,000 rows of a year and daily
+// snapshots of three accounts over five years, the read takes 0.9 seconds
+// and valuation.Compute 0.4 seconds of twenty years. A call whose budget
+// ends first stops the work and fails with timed_out.
 const maxValueDays = 7320
+
+// maxFullAccounts is the most accounts that detail full shows: a day of a
+// snapshot of each, each account's holdings, notes and window_refs cut to
+// none, fits the cap at this many.
+const maxFullAccounts = 25
 
 // fullRowBytes is less than any row of detail full takes: its day, its
 // total, and an account's value, mark and detail, which hold its keys
@@ -56,8 +66,8 @@ var getValueHistoryDef = toolDef{
 	args: map[string]argRule{
 		"accounts": {
 			desc: "Only these accounts of the local history, each by its store ref (A1), the last 3 or more digits of its " +
-				"number (135 or ...135), its nickname, or its account_hash as the local history last saw it; every account " +
-				"when left out. The total is theirs.",
+				"number (135 or ...135), its nickname, or its account_hash, as list_accounts gives them; every account when " +
+				"left out. The total is theirs.",
 			maxItems: new(50), itemMaxLen: new(100),
 		},
 		"from": {desc: "The first New York date, YYYY-MM-DD; 365 days before to when left out. One call values at most " +
@@ -71,7 +81,7 @@ var getValueHistoryDef = toolDef{
 		},
 		"detail": {desc: "compact (the default) or full, which adds each account's cash, its known part, the snapshot and " +
 			"path its holdings come from, its notes, Schwab's own figures beside the day, and its holdings, each with its " +
-			"price and value."},
+			"price and value. full shows at most 25 accounts; name them in accounts when the local history holds more."},
 	},
 }
 
@@ -89,7 +99,7 @@ type getValueHistoryIn struct {
 type getValueHistoryOut struct {
 	envelope
 	page
-	cuts        // the gaps, the summary's accounts and refusals, and with detail full a day's holdings
+	cuts        // the gaps and the summary's lists, and with detail full each day's holdings, notes and window_refs
 	Rules int   `json:"rules"` // the version of valuation's rules that worked it out
 	From  Date  `json:"from"`  // the days asked, after the defaults
 	To    Date  `json:"to"`
@@ -110,12 +120,20 @@ func (o *getValueHistoryOut) dropRaw() bool { return false }
 
 // lists returns the lists that may be cut: the gaps, each gap's runs and
 // refs, the summary's accounts, each refusal and note list and each
-// refusal's refs, and each day's holdings, which detail full adds. The rows
-// and the accounts are never cut.
+// refusal's refs, and each account's holdings, notes and window_refs of
+// each day, which detail full adds. The rows and the accounts are never
+// cut. A list whose items hold lists is measured by its items without
+// them, so that the longest list is the one whose own items take the most:
+// a gap of many runs has its runs cut, and not the other gaps.
 func (o *getValueHistoryOut) lists() []cuttable {
 	var ls []cuttable
+	gaps := make([]valueGap, len(o.Gaps))
+	for i, g := range o.Gaps {
+		g.Runs, g.Refs = nil, nil
+		gaps[i] = g
+	}
 	ls = append(ls, cuttable{
-		path: "gaps", value: o.Gaps, count: func() int { return len(o.Gaps) },
+		path: "gaps", value: gaps, count: func() int { return len(o.Gaps) },
 		keep: func(n int) { o.Gaps = o.Gaps[:n] },
 	})
 	for i := range o.Gaps {
@@ -131,8 +149,13 @@ func (o *getValueHistoryOut) lists() []cuttable {
 			})
 	}
 	if s := o.Summary; s != nil {
+		accounts := make([]accountReturn, len(s.Accounts))
+		for i, a := range s.Accounts {
+			a.Refused, a.Notes = nil, nil
+			accounts[i] = a
+		}
 		ls = append(ls, cuttable{
-			path: "summary.accounts", value: s.Accounts, count: func() int { return len(s.Accounts) },
+			path: "summary.accounts", value: accounts, count: func() int { return len(s.Accounts) },
 			keep: func(n int) { s.Accounts = s.Accounts[:n] },
 		})
 		ls = append(ls, s.Total.lists("summary.total")...)
@@ -146,10 +169,22 @@ func (o *getValueHistoryOut) lists() []cuttable {
 			if d == nil {
 				continue
 			}
-			ls = append(ls, cuttable{
-				path: fmt.Sprintf("rows.%d.accounts.%d.detail.holdings", i, j), value: d.Holdings,
-				count: func() int { return len(d.Holdings) }, keep: func(n int) { d.Holdings = d.Holdings[:n] },
-			})
+			at := fmt.Sprintf("rows.%d.accounts.%d.detail", i, j)
+			ls = append(ls,
+				cuttable{
+					path: at + ".holdings", value: d.Holdings,
+					count: func() int { return len(d.Holdings) }, keep: func(n int) { d.Holdings = d.Holdings[:n] },
+				},
+				cuttable{
+					path: at + ".notes", value: d.Notes,
+					count: func() int { return len(d.Notes) }, keep: func(n int) { d.Notes = d.Notes[:n] },
+				})
+			if x := d.Schwab; x != nil {
+				ls = append(ls, cuttable{
+					path: at + ".schwab.window_refs", value: x.WindowRefs,
+					count: func() int { return len(x.WindowRefs) }, keep: func(n int) { x.WindowRefs = x.WindowRefs[:n] },
+				})
+			}
 		}
 	}
 	return ls
@@ -160,12 +195,14 @@ func (o *getValueHistoryOut) cutHint() string {
 	return "Fewer accounts, or fewer days, shows more of each; the user's schwabtx values -gaps lists every gap."
 }
 
-// A valueAccount is an account that the answer values.
+// A valueAccount is an account that the answer values: its number,
+// masked, its hash and its nickname, as list_accounts gives them, or, for
+// an account that Schwab does not list, no hash and the nickname that the
+// local history keeps; and its store ref.
 type valueAccount struct {
-	Account  MaskedNumber `json:"account"`   // "...135"
-	StoreRef Ident        `json:"store_ref"` // "A1", which accounts takes
-	Nickname *FreeText    `json:"nickname"`  // as the local history keeps it
-	Days     markCounts   `json:"days"`      // of every day from from to to
+	accountRef
+	StoreRef Ident      `json:"store_ref"` // "A1", which accounts takes
+	Days     markCounts `json:"days"`      // of every day from from to to
 }
 
 // markCounts count days by their mark.
@@ -190,18 +227,20 @@ type valueTotal struct {
 	// part, when each has one: shown, and never a value; null otherwise.
 	Known lookup.Money `json:"known"`
 	// Reasons are why it is missing, by code: account_missing, which
-	// MissingAccounts names, no_account or unpriced; [] when it is not.
-	Reasons         []Ident        `json:"reasons"`
-	MissingAccounts []MaskedNumber `json:"missing_accounts"`
+	// MissingAccounts names by their store refs, no_account or unpriced; []
+	// when it is not.
+	Reasons         []Ident `json:"reasons"`
+	MissingAccounts []Ident `json:"missing_accounts"`
 }
 
 // valueCell is one account's value of a day.
 type valueCell struct {
-	Account MaskedNumber `json:"account"`
-	Value   lookup.Money `json:"value"` // null on a missing day, never 0
-	Mark    Ident        `json:"mark"`
-	Reasons []Ident      `json:"reasons"` // why it is missing, by code; gaps says more of each
-	Detail  *valueDetail `json:"detail,omitempty"`
+	Account  MaskedNumber `json:"account"`
+	StoreRef Ident        `json:"store_ref"`
+	Value    lookup.Money `json:"value"` // null on a missing day, never 0
+	Mark     Ident        `json:"mark"`
+	Reasons  []Ident      `json:"reasons"` // why it is missing, by code; gaps says more of each
+	Detail   *valueDetail `json:"detail,omitempty"`
 }
 
 // valueDetail is what detail full adds to an account's day.
@@ -212,9 +251,11 @@ type valueDetail struct {
 	Known lookup.Money `json:"known"`
 	// Anchor is the snapshot that the holdings come from, S and its number,
 	// and Path how: at (a snapshot that stands for the day), back (from a
-	// later one) or forward (from an earlier one); or start, before the
-	// day the user's decision says the account started, or end, from the
-	// day it ended. Null for a day that no path reaches.
+	// later one) or forward (from an earlier one). Before the day that the
+	// user's decision says the account started, Path is start and Anchor
+	// the zero anchor, A, the account's id and :start; from the day it
+	// ended, Path is end and Anchor null. Both are null on a day that no
+	// path reaches.
 	Anchor *Ident `json:"anchor"`
 	Path   *Ident `json:"path"`
 	// Notes say what an exact or rebuilt day rests on, by code, such as
@@ -276,7 +317,8 @@ type valueSummary struct {
 
 // accountReturn is the summary of one account.
 type accountReturn struct {
-	Account MaskedNumber `json:"account"`
+	Account  MaskedNumber `json:"account"`
+	StoreRef Ident        `json:"store_ref"`
 	valueReturn
 }
 
@@ -287,8 +329,11 @@ type valueReturn struct {
 	Start valueEnd `json:"start"`
 	End   valueEnd `json:"end"`
 	// Inflow and Outflow are what the flows after the first day and to the
-	// last moved in and out, each a sum at least 0, of those whose value is
-	// known; UnknownFlows counts the others, each refused flow_unvalued.
+	// last moved in and out, each a sum at least 0; null, never 0, unless
+	// every flow of those days is known: a day that no carrier covers, a
+	// flow whose value is not known, or a sum that does not fit makes them
+	// null, and Refused says which. UnknownFlows counts the flows whose
+	// value is not known, each refused flow_unvalued.
 	Inflow       lookup.Money `json:"inflow"`
 	Outflow      lookup.Money `json:"outflow"`
 	UnknownFlows int          `json:"unknown_flows"`
@@ -300,11 +345,18 @@ type valueReturn struct {
 	Notes   []valueNote    `json:"notes"` // what the summary rests on, which refuses nothing
 }
 
-// lists returns the lists of r, at path, that may be cut.
+// lists returns the lists of r, at path, that may be cut: its refusals,
+// measured without their refs, which may be cut on their own, and notes,
+// and each refusal's refs.
 func (r *valueReturn) lists(path string) []cuttable {
+	refused := make([]valueRefusal, len(r.Refused))
+	for i, x := range r.Refused {
+		x.Refs = nil
+		refused[i] = x
+	}
 	ls := []cuttable{
 		{
-			path: path + ".refused", value: r.Refused, count: func() int { return len(r.Refused) },
+			path: path + ".refused", value: refused, count: func() int { return len(r.Refused) },
 			keep: func(n int) { r.Refused = r.Refused[:n] },
 		},
 		{
@@ -360,6 +412,7 @@ type valueNote struct {
 type valueGap struct {
 	Code        Ident        `json:"code"`
 	Account     MaskedNumber `json:"account"`
+	StoreRef    Ident        `json:"store_ref"`
 	Instruments []Ident      `json:"instruments"`
 	Runs        []span       `json:"runs"` // the runs of days it makes missing, in order
 	Days        int          `json:"days"` // how many days the runs hold
@@ -423,10 +476,11 @@ type valueQuery struct {
 }
 
 // valueQueryOf checks in, get_value_history's arguments beyond the cursor,
-// applies their defaults, and picks the accounts of the store. The days of
-// a later page are its cursor's, which getValueHistory checks, so that a
-// day that ends between pages changes none of them. Its errors never quote
-// a value but as an account argument is shown.
+// applies their defaults, and picks the accounts of the store, which the
+// account directory names as list_accounts does. The days of a later page
+// are its cursor's, which getValueHistory checks, so that a day that ends
+// between pages changes none of them. Its errors never quote a value but
+// as an account argument is shown.
 func (c *call) valueQueryOf(ctx context.Context, in getValueHistoryIn) (valueQuery, error) {
 	q := valueQuery{full: in.Detail == "full", every: in.Every}
 	q.args = valueArgs{Accounts: []string{}, From: in.From, To: in.To, Every: in.Every, Detail: "compact"}
@@ -456,20 +510,22 @@ func (c *call) valueQueryOf(ctx context.Context, in getValueHistoryIn) (valueQue
 	case daysFrom(q.from, q.to)+1 > maxValueDays:
 		return q, c.failf(codeBadArgument, "from: one call values at most %d days; ask for fewer.", maxValueDays)
 	}
-	numbered, views, err := c.store.accounts(ctx)
+	v, err := c.accounts.learn(ctx, c)
+	if err != nil {
+		return q, err
+	}
+	c.warnDirectory(v)
+	err = v.storeErr
+	if err == nil {
+		err = c.store.read(ctx, func(*history.Reader) error { return nil })
+	}
 	if err != nil {
 		return q, c.storeError(err)
 	}
-	viewOf := map[int64]history.ReaderAccount{}
-	for _, v := range views {
-		viewOf[v.ID] = v
-	}
-	for _, n := range numbered {
-		v := viewOf[n.ID]
-		q.accounts = append(q.accounts, dirAccount{
-			number: n.Number, hash: schwab.AccountHash(v.Hash), nickname: v.Nickname, storeNickname: true,
-			storeID: n.ID, storeRef: v.Ref, kind: v.Kind, storeType: v.Type, notSharedSince: v.NotSharedSince,
-		})
+	for _, a := range v.accounts {
+		if a.storeID != 0 {
+			q.accounts = append(q.accounts, a)
+		}
 	}
 	byID := func(x, y dirAccount) int { return cmp.Compare(x.storeID, y.storeID) }
 	slices.SortFunc(q.accounts, byID)
@@ -486,6 +542,10 @@ func (c *call) valueQueryOf(ctx context.Context, in getValueHistoryIn) (valueQue
 		}
 	}
 	slices.SortFunc(q.picked, byID)
+	if q.full && len(q.picked) > maxFullAccounts {
+		return q, c.failf(codeBadArgument, "detail full shows at most %d accounts, and these are %d; name at most %d in accounts.",
+			maxFullAccounts, len(q.picked), maxFullAccounts)
+	}
 	if len(in.Accounts) > 0 {
 		for _, a := range q.picked {
 			q.args.Accounts = append(q.args.Accounts, a.storeRef)
@@ -495,17 +555,15 @@ func (c *call) valueQueryOf(ctx context.Context, in getValueHistoryIn) (valueQue
 }
 
 // valueAccountOf returns the account of the store, of accounts, that arg
-// names, or an error that lists them by their store refs: an account is
-// never guessed.
+// names, or an error that lists them by their store refs, which tell apart
+// even accounts whose numbers end in the same digits: an account is never
+// guessed.
 func (c *call) valueAccountOf(accounts []dirAccount, arg string) (dirAccount, error) {
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
 		return dirAccount{}, c.failf(codeBadArgument, "accounts takes accounts, none of them empty.")
 	}
-	got, err := matches(c, accounts, arg)
-	if err != nil {
-		return dirAccount{}, err
-	}
+	got, _ := matched(accounts, arg)
 	switch len(got) {
 	case 1:
 		return got[0], nil
@@ -526,7 +584,41 @@ func (c *call) valueAccountOf(accounts []dirAccount, arg string) (dirAccount, er
 		return dirAccount{}, c.failf(codeAccountNotFound, `No account of the local history matches "%s". It holds %s. Pass `+
 			"one of those.", c.shown(arg), c.mask.join(known, ", "))
 	}
-	return dirAccount{}, c.ambiguous(arg, got, "pass the store_ref or more of the last digits instead")
+	names := make([]FreeText, len(got))
+	for i, a := range got {
+		names[i] = c.mask.compose("%s (store_ref %s)", c.mask.masked(a.number), Ident(a.storeRef))
+	}
+	return dirAccount{}, c.failf(codeAccountAmbiguous, `"%s" matches %d accounts, %s; pass the store_ref of the one meant instead.`,
+		c.shown(arg), len(got), c.andList(names))
+}
+
+// valueNames name the accounts of an answer, by id: number, the masked
+// number, and ref, the store ref, as its fields name them; and label, as
+// its warnings' text does, the masked number, with the store ref when
+// another account of the answer's masked number is the same.
+type valueNames struct {
+	number map[int64]MaskedNumber
+	ref    map[int64]Ident
+	label  map[int64]FreeText
+	// byRef are the ids, by store ref.
+	byRef map[string]int64
+}
+
+// valueNamesOf returns the names of picked, the accounts of an answer.
+func (c *call) valueNamesOf(picked []dirAccount) valueNames {
+	n := valueNames{number: map[int64]MaskedNumber{}, ref: map[int64]Ident{}, label: map[int64]FreeText{}, byRef: map[string]int64{}}
+	shared := map[MaskedNumber]int{}
+	for _, a := range picked {
+		n.number[a.storeID], n.ref[a.storeID], n.byRef[a.storeRef] = c.mask.masked(a.number), Ident(a.storeRef), a.storeID
+		shared[n.number[a.storeID]]++
+	}
+	for id, number := range n.number {
+		n.label[id] = c.mask.compose("%s", number)
+		if shared[number] > 1 {
+			n.label[id] = c.mask.compose("%s (%s)", number, n.ref[id])
+		}
+	}
+	return n
 }
 
 // getValueHistory answers get_value_history: the series of the accounts,
@@ -593,14 +685,9 @@ func getValueHistory(ctx context.Context, c *call, in getValueHistoryIn) (getVal
 	if err != nil {
 		return getValueHistoryOut{}, err
 	}
-	names := map[int64]MaskedNumber{}
-	byRef := map[string]MaskedNumber{}
-	for _, a := range q.picked {
-		names[a.storeID] = c.mask.masked(a.number)
-		byRef[a.storeRef] = names[a.storeID]
-	}
+	names := c.valueNamesOf(q.picked)
 	for _, as := range s.Accounts {
-		if _, ok := names[as.AccountID]; !ok {
+		if _, ok := names.number[as.AccountID]; !ok {
 			return getValueHistoryOut{}, fmt.Errorf("the series values the account A%d, which the store did not list", as.AccountID)
 		}
 	}
@@ -609,21 +696,12 @@ func getValueHistory(ctx context.Context, c *call, in getValueHistoryIn) (getVal
 		if k < 0 {
 			return getValueHistoryOut{}, fmt.Errorf("the series does not value the account %s", a.storeRef)
 		}
-		r := c.ref(a)
-		out.Accounts = append(out.Accounts, valueAccount{
-			Account: r.Account, StoreRef: Ident(a.storeRef), Nickname: r.Nickname,
-			Days: countMarks(s.Accounts[k].Days),
-		})
+		out.Accounts = append(out.Accounts, valueAccount{accountRef: c.ref(a), StoreRef: Ident(a.storeRef), Days: countMarks(s.Accounts[k].Days)})
 	}
 	c.warnValues(s, names)
 	if start == 0 {
 		out.Summary = c.valueSummaryOf(s, names)
-		for _, is := range s.Issues {
-			out.Gaps = append(out.Gaps, valueGap{
-				Code: Ident(is.Code), Account: names[is.AccountID], Instruments: identList(is.IDs), Runs: spans(is.Runs),
-				Days: is.Days, Refs: c.mask.refList(is.Refs), Text: c.mask.stored(is.Text), Fix: c.mask.stored(is.Fix),
-			})
-		}
+		out.Gaps = c.valueGapsOf(s, names)
 	}
 
 	rows := make([]valueRow, 0, len(shown))
@@ -633,7 +711,7 @@ func getValueHistory(ctx context.Context, c *call, in getValueHistoryIn) (getVal
 		if total > c.s.o.PageBytes {
 			break // pageRows takes no more
 		}
-		row := c.valueRowOf(s, daysFrom(s.From, d), names, byRef, q.full)
+		row := c.valueRowOf(s, daysFrom(s.From, d), names, q.full)
 		b, err := encode(row)
 		if err != nil {
 			return getValueHistoryOut{}, err
@@ -658,8 +736,9 @@ func getValueHistory(ctx context.Context, c *call, in getValueHistoryIn) (getVal
 
 // valueSeries reads the store and works out the series of q's accounts,
 // with the holdings of holdings, the days that the page may show, when q
-// asks for the detail. valuation.Compute takes no context, so it runs on
-// its own goroutine, and the call ends with its budget though it does not.
+// asks for the detail. It works the series out on the call's own
+// goroutine, which holds the call's slot until the work stops, and the
+// work stops when the call's budget ends.
 func (c *call) valueSeries(ctx context.Context, q valueQuery, holdings []nytime.Date) (*valuation.Series, error) {
 	refs := make([]string, len(q.picked))
 	for i, a := range q.picked {
@@ -674,7 +753,7 @@ func (c *call) valueSeries(ctx context.Context, q valueQuery, holdings []nytime.
 		return err
 	})
 	if err != nil {
-		return nil, c.storeError(err)
+		return nil, c.valueTimedOut(ctx, c.storeError(err))
 	}
 	if newer {
 		c.warn("store_newer_rules", "A newer schwabtx derived the local history; ask the user to update schwab-mcp to the same version.")
@@ -683,19 +762,9 @@ func (c *call) valueSeries(ctx context.Context, q valueQuery, holdings []nytime.
 	if q.full {
 		o.Holdings = holdings
 	}
-	var s *valuation.Series
-	done := safeGo(ctx, "valuing the days", func(context.Context) error {
-		var err error
-		s, err = valuation.Compute(in, o)
-		return err
-	})
-	select {
-	case err := <-done:
-		if err != nil {
-			return nil, err
-		}
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	s, err := valuation.ComputeContext(ctx, in, o)
+	if err != nil {
+		return nil, c.valueTimedOut(ctx, err)
 	}
 	if s.From != q.from || s.To != q.to {
 		return nil, fmt.Errorf("the series runs from %s to %s, not from %s to %s", s.From, s.To, q.from, q.to)
@@ -703,15 +772,26 @@ func (c *call) valueSeries(ctx context.Context, q valueQuery, holdings []nytime.
 	return s, nil
 }
 
-// valueRowOf returns the row of the day i of s, the accounts named by
-// names, by id, and by byRef, by ref; full adds each account's detail.
-func (c *call) valueRowOf(s *valuation.Series, i int, names map[int64]MaskedNumber, byRef map[string]MaskedNumber, full bool) valueRow {
+// valueTimedOut returns err, a failure of valueSeries, or, when the call's
+// budget has ended, the failure timed_out, which says that the local
+// history, and not Schwab, took the time.
+func (c *call) valueTimedOut(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return c.failf(codeTimedOut, "Working out these days' values from the local history took longer than a call's %s; "+
+			"ask for fewer days or fewer accounts.", c.budget)
+	}
+	return err
+}
+
+// valueRowOf returns the row of the day i of s, whose accounts names
+// names; full adds each account's detail.
+func (c *call) valueRowOf(s *valuation.Series, i int, names valueNames, full bool) valueRow {
 	t := s.Total[i]
 	row := valueRow{
 		Day: Date(t.Day),
 		Total: valueTotal{
 			Value: moneyCents(t.Cents), Mark: Ident(t.Mark), Known: moneyCents(t.KnownCents), Reasons: reasonCodes(t.Reasons),
-			MissingAccounts: []MaskedNumber{},
+			MissingAccounts: []Ident{},
 		},
 		Accounts: make([]valueCell, len(s.Accounts)),
 	}
@@ -720,14 +800,17 @@ func (c *call) valueRowOf(s *valuation.Series, i int, names map[int64]MaskedNumb
 			continue
 		}
 		for _, ref := range r.Refs {
-			if name, ok := byRef[ref]; ok {
-				row.Total.MissingAccounts = append(row.Total.MissingAccounts, name)
+			if id, ok := names.byRef[ref]; ok {
+				row.Total.MissingAccounts = append(row.Total.MissingAccounts, names.ref[id])
 			}
 		}
 	}
 	for k, as := range s.Accounts {
 		d := as.Days[i]
-		cell := valueCell{Account: names[as.AccountID], Value: moneyCents(d.Cents), Mark: Ident(d.Mark), Reasons: reasonCodes(d.Reasons)}
+		cell := valueCell{
+			Account: names.number[as.AccountID], StoreRef: names.ref[as.AccountID], Value: moneyCents(d.Cents), Mark: Ident(d.Mark),
+			Reasons: reasonCodes(d.Reasons),
+		}
 		if full {
 			cell.Detail = c.valueDetailOf(d)
 		}
@@ -768,28 +851,47 @@ func (c *call) valueDetailOf(d valuation.Day) *valueDetail {
 }
 
 // valueSummaryOf returns the summary of s: what Series.Returns gives of
-// each account, named by names, by id, and of the total, over every day of
-// s, as schwabtx values gives it.
-func (c *call) valueSummaryOf(s *valuation.Series, names map[int64]MaskedNumber) *valueSummary {
+// each account, which names names, and of the total, over every day of s,
+// as schwabtx values gives it.
+func (c *call) valueSummaryOf(s *valuation.Series, names valueNames) *valueSummary {
 	sum := &valueSummary{Accounts: make([]accountReturn, len(s.Accounts))}
 	for k, as := range s.Accounts {
-		sum.Accounts[k] = accountReturn{Account: names[as.AccountID], valueReturn: c.valueReturnOf(s.Returns(as.AccountID, s.From, s.To))}
+		sum.Accounts[k] = accountReturn{
+			Account: names.number[as.AccountID], StoreRef: names.ref[as.AccountID],
+			valueReturn: c.valueReturnOf(s.Returns(as.AccountID, s.From, s.To)),
+		}
 	}
 	sum.Total = c.valueReturnOf(s.Returns(0, s.From, s.To))
 	return sum
 }
 
+// valueGapsOf returns the gaps of s, one of each of its issues, of the
+// accounts that names names, each with its refs as an answer shows them.
+func (c *call) valueGapsOf(s *valuation.Series, names valueNames) []valueGap {
+	gaps := make([]valueGap, len(s.Issues))
+	for i, is := range s.Issues {
+		gaps[i] = valueGap{
+			Code: Ident(is.Code), Account: names.number[is.AccountID], StoreRef: names.ref[is.AccountID], Instruments: identList(is.IDs),
+			Runs: spans(is.Runs), Days: is.Days, Refs: c.mask.refList(is.Refs), Text: c.mask.stored(is.Text), Fix: c.mask.stored(is.Fix),
+		}
+	}
+	return gaps
+}
+
 // valueReturnOf returns r as a summary: its texts and fixes masked as the
 // store's, which name rows by refs and instruments by ids, and no number
-// that is not masked.
+// that is not masked; its inflow and outflow null unless every flow of its
+// days is known.
 func (c *call) valueReturnOf(r valuation.ReturnsInput) valueReturn {
 	end := func(d valuation.Day) valueEnd {
 		return valueEnd{Day: Date(d.Day), Value: moneyCents(d.Cents), Mark: Ident(d.Mark)}
 	}
 	v := valueReturn{
-		Start: end(r.Start), End: end(r.End), Inflow: lookup.FromCents(r.InCents), Outflow: lookup.FromCents(r.OutCents),
-		UnknownFlows: r.Unknown, Gain: moneyCents(r.GainCents),
+		Start: end(r.Start), End: end(r.End), UnknownFlows: r.Unknown, Gain: moneyCents(r.GainCents),
 		Refused: make([]valueRefusal, len(r.Refused)), Notes: make([]valueNote, len(r.Notes)),
+	}
+	if r.FlowsKnown {
+		v.Inflow, v.Outflow = lookup.FromCents(r.InCents), lookup.FromCents(r.OutCents)
 	}
 	for i, x := range r.Refused {
 		v.Refused[i] = valueRefusal{
@@ -803,15 +905,16 @@ func (c *call) valueReturnOf(r valuation.ReturnsInput) valueReturn {
 	return v
 }
 
-// warnValues adds the warnings of s, whose accounts names names, by id:
-// days missing, closes the store lacks or may yet change, days rebuilt
-// across days that only transactions -json files cover, and flows whose
-// value is not known. Each is of every day of s, the same on every page.
-func (c *call) warnValues(s *valuation.Series, names map[int64]MaskedNumber) {
+// warnValues adds the warnings of s, whose accounts names names: days
+// missing, closes the store lacks or may yet change, days rebuilt across
+// days that only transactions -json files cover, flows whose value is not
+// known, and flows not known, so that what flowed in and out is not. Each
+// is of every day of s, the same on every page.
+func (c *call) warnValues(s *valuation.Series, names valueNames) {
 	var missing []FreeText
 	for _, as := range s.Accounts {
 		if n := countMarks(as.Days).Missing; n > 0 {
-			missing = append(missing, c.mask.compose("%s on %d of the %d days", names[as.AccountID], n, len(as.Days)))
+			missing = append(missing, c.mask.compose("%s on %d of the %d days", names.label[as.AccountID], n, len(as.Days)))
 		}
 	}
 	switch total := countMarks(s.Total).Missing; {
@@ -844,7 +947,7 @@ func (c *call) warnValues(s *valuation.Series, names map[int64]MaskedNumber) {
 			}
 		}
 		if rested {
-			weak = append(weak, c.mask.compose("%s", names[as.AccountID]))
+			weak = append(weak, names.label[as.AccountID])
 		}
 	}
 	if len(noPrices) > 0 {
@@ -863,15 +966,31 @@ func (c *call) warnValues(s *valuation.Series, names map[int64]MaskedNumber) {
 			"only, and would leave them wrong.", c.shortList(weak, "accounts"))
 	}
 
-	var unvalued []FreeText
+	var unvalued, unknown []FreeText
 	for _, as := range s.Accounts {
-		if r := s.Returns(as.AccountID, s.From, s.To); r.Unknown > 0 {
-			unvalued = append(unvalued, c.mask.compose("%d of %s", r.Unknown, names[as.AccountID]))
+		r := s.Returns(as.AccountID, s.From, s.To)
+		if r.Unknown > 0 {
+			unvalued = append(unvalued, c.mask.compose("%d of %s", r.Unknown, names.label[as.AccountID]))
+		}
+		if !r.FlowsKnown {
+			unknown = append(unknown, names.label[as.AccountID])
 		}
 	}
 	if len(unvalued) > 0 {
 		c.warn("flows_unvalued", "The value of flows is not known (%s), so the gain over these days is null; summary's "+
 			"refused names each flow, and what would value it.", c.shortList(unvalued, "accounts"))
+	}
+	totalKnown := s.Returns(0, s.From, s.To).FlowsKnown
+	switch {
+	case len(unknown) > 0 && !totalKnown:
+		c.warn("flows_unknown", "Not every flow of %s over these days is known, so what flowed in and out of each, and of the "+
+			"total, is not known: summary's inflow and outflow are null, never 0, and its refused says why.", c.shortList(unknown, "accounts"))
+	case len(unknown) > 0:
+		c.warn("flows_unknown", "Not every flow of %s over these days is known, so what flowed in and out of each is not known: "+
+			"summary's inflow and outflow are null, never 0, and its refused says why.", c.shortList(unknown, "accounts"))
+	case !totalKnown:
+		c.warn("flows_unknown", "Not every flow of the total over these days is known, so what flowed in and out of it is not "+
+			"known: summary's inflow and outflow are null, never 0, and its refused says why.")
 	}
 }
 

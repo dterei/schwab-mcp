@@ -2,6 +2,7 @@ package valuation
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -531,6 +532,23 @@ func Compute(in *history.ValuationInput, o Options) (*Series, error) {
 	return s, err
 }
 
+// errStopped is what compute returns when the done of its options closes
+// before it ends.
+var errStopped = errors.New("valuation: stopped before the series was worked out")
+
+// ComputeContext is Compute, which stops once ctx ends, between one day of
+// an account and the next and between its steps, and then returns ctx's
+// error and no series: so that a caller whose time is up stops the work,
+// rather than leave it running on its own.
+func ComputeContext(ctx context.Context, in *history.ValuationInput, o Options) (*Series, error) {
+	o.done = ctx.Done()
+	s, _, err := compute(in, o, nil)
+	if errors.Is(err, errStopped) {
+		return nil, ctx.Err()
+	}
+	return s, err
+}
+
 // compute works out the series of in that o asks for, as Compute does, each
 // holding priced as pr says, or, when pr is nil, by the prices step, and
 // returns it with the accounts that it works it out of. An account's days
@@ -574,6 +592,9 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*acc
 	for i, a := range accounts {
 		places[i] = make([]place, len(days))
 		for j, c := range days {
+			if o.stopped() {
+				return nil, nil, errStopped
+			}
 			places[i][j] = a.place(c)
 		}
 		a.check(places[i], in.Instruments)
@@ -600,6 +621,9 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*acc
 		slices.SortFunc(priced, func(x, y calendarDay) int { return cmp.Compare(x.day, y.day) })
 		priced = slices.Compact(priced)
 	}
+	if o.stopped() {
+		return nil, nil, errStopped
+	}
 	if pr == nil {
 		pr = pricesOf(in, priced, accounts, placed)
 	}
@@ -624,6 +648,9 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*acc
 			as.Anchors = append(as.Anchors, a.start.Anchor)
 		}
 		for _, p := range places[i] {
+			if o.stopped() {
+				return nil, nil, errStopped
+			}
 			as.Days = append(as.Days, a.mark(p, pr, in.Instruments, keep[p.day]))
 		}
 		as.Flows = flowsOf(in.Flows, from, to, func(f history.CashFlow) bool { return f.AccountID == a.ID })
@@ -634,6 +661,9 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*acc
 	s.Total = totalOf(s.Accounts, days)
 	s.TotalFlows = flowsOf(in.Flows, from, to, func(f history.CashFlow) bool { return !f.Internal })
 	s.FlowWarnings = warningsOf(in.Flows, from, to)
+	if o.stopped() {
+		return nil, nil, errStopped
+	}
 	s.Issues = issuesOf(s)
 	return s, accounts, nil
 }

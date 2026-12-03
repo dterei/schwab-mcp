@@ -9,6 +9,10 @@
     {
       "code": "history_not_established",
       "message": "Days of ...135 are rebuilt across days whose transactions only schwabtx transactions -json files give, which nothing has established whole; a file made with -types holds some types only, and would leave them wrong."
+    },
+    {
+      "code": "flows_unknown",
+      "message": "Not every flow of ...398 and ...783 over these days is known, so what flowed in and out of each, and of the total, is not known: summary's inflow and outflow are null, never 0, and its refused says why."
     }
   ],
   "next_cursor": null,
@@ -21,8 +25,9 @@
   "accounts": [
     {
       "account": "...135",
+      "account_hash": "742C51B544655B85F41224019A82CD7AB3C6BABDB67BF80531E82B306CB5F691",
+      "nickname": "Individual",
       "store_ref": "A1",
-      "nickname": null,
       "days": {
         "exact": 4,
         "rebuilt": 12,
@@ -31,8 +36,9 @@
     },
     {
       "account": "...398",
+      "account_hash": "1C56D4AFB6D63159948EDC251323B17E5BDD4905D5174675786F7C637B43EA31",
+      "nickname": "Options & Margin",
       "store_ref": "A2",
-      "nickname": null,
       "days": {
         "exact": 4,
         "rebuilt": 0,
@@ -41,8 +47,9 @@
     },
     {
       "account": "...783",
+      "account_hash": "8C2F1DD750834DC72D2B65A2497B6A003E30CF6559B79586433150D303FDC9DA",
+      "nickname": "Contributory",
       "store_ref": "A3",
-      "nickname": null,
       "days": {
         "exact": 0,
         "rebuilt": 0,
@@ -61,19 +68,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 4912.33,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -82,6 +91,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -100,19 +110,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 4927.94,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -121,6 +133,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -139,19 +152,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 4909.57,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -160,6 +175,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -178,19 +194,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6937.75,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -199,6 +217,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -217,19 +236,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6945.90,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -238,6 +259,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -256,19 +278,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6945.90,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -277,6 +301,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -295,19 +320,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6945.90,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -316,6 +343,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -334,19 +362,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6968.34,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -355,6 +385,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -373,19 +404,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6974.01,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -394,6 +427,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -412,19 +446,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6965.25,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -433,6 +469,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -451,19 +488,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6986.41,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -472,6 +511,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -490,24 +530,27 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...783"
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6994.25,
           "mark": "exact",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": 5500.44,
           "mark": "exact",
           "reasons": []
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -526,24 +569,27 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...783"
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6994.25,
           "mark": "exact",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": 5500.44,
           "mark": "exact",
           "reasons": []
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -562,24 +608,27 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...783"
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6994.25,
           "mark": "exact",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": 5500.44,
           "mark": "exact",
           "reasons": []
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -598,19 +647,21 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...398",
-          "...783"
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 7020.74,
           "mark": "rebuilt",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -620,6 +671,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -638,24 +690,27 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...783"
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 7003.69,
           "mark": "exact",
           "reasons": []
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": 5505.94,
           "mark": "exact",
           "reasons": []
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -669,6 +724,7 @@
     "accounts": [
       {
         "account": "...135",
+        "store_ref": "A1",
         "start": {
           "day": "2026-10-26",
           "value": 4912.33,
@@ -697,6 +753,7 @@
       },
       {
         "account": "...398",
+        "store_ref": "A2",
         "start": {
           "day": "2026-10-26",
           "value": null,
@@ -707,8 +764,8 @@
           "value": 5505.94,
           "mark": "exact"
         },
-        "inflow": 0.00,
-        "outflow": 0.00,
+        "inflow": null,
+        "outflow": null,
         "unknown_flows": 0,
         "gain": null,
         "refused": [
@@ -733,6 +790,7 @@
       },
       {
         "account": "...783",
+        "store_ref": "A3",
         "start": {
           "day": "2026-10-26",
           "value": null,
@@ -743,8 +801,8 @@
           "value": null,
           "mark": "missing"
         },
-        "inflow": 0.00,
-        "outflow": 0.00,
+        "inflow": null,
+        "outflow": null,
         "unknown_flows": 0,
         "gain": null,
         "refused": [
@@ -786,8 +844,8 @@
         "value": null,
         "mark": "missing"
       },
-      "inflow": 2000.00,
-      "outflow": 0.00,
+      "inflow": null,
+      "outflow": null,
       "unknown_flows": 0,
       "gain": null,
       "refused": [
@@ -845,6 +903,7 @@
     {
       "code": "before_history",
       "account": "...398",
+      "store_ref": "A2",
       "instruments": [],
       "runs": [
         {
@@ -864,6 +923,7 @@
     {
       "code": "not_whole",
       "account": "...398",
+      "store_ref": "A2",
       "instruments": [],
       "runs": [
         {
@@ -879,6 +939,7 @@
     {
       "code": "no_anchor",
       "account": "...783",
+      "store_ref": "A3",
       "instruments": [],
       "runs": [
         {

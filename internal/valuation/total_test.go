@@ -1,6 +1,8 @@
 package valuation
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -293,5 +295,37 @@ func TestCompute(t *testing.T) {
 	again, err := Compute(in, Options{From: "2026-05-01", Now: at("2026-05-07", 12, 0)})
 	if err != nil || !reflect.DeepEqual(again, s) {
 		t.Errorf("the same input, valued again, gives another series (%v)", err)
+	}
+}
+
+// ComputeContext gives what Compute gives while its context lives, and
+// once the context has ended, cancelled or past its deadline, it stops
+// and returns the context's error and no series.
+func TestComputeContext(t *testing.T) {
+	t.Parallel()
+	now := nyAt(t, "2026-11-11", 12, 0)
+	o := Options{From: "2026-11-02", Now: now, Holdings: []nytime.Date{"2026-11-06"}}
+	want, err := Compute(demoInput(t), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ComputeContext(t.Context(), demoInput(t), o); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("ComputeContext of a live context gives another series than Compute (%v)", err)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	expired, stop := context.WithDeadline(t.Context(), now)
+	defer stop()
+	for _, c := range []struct {
+		what string
+		ctx  context.Context
+		want error
+	}{
+		{"a cancelled context", cancelled, context.Canceled},
+		{"a context past its deadline", expired, context.DeadlineExceeded},
+	} {
+		if s, err := ComputeContext(c.ctx, demoInput(t), o); s != nil || !errors.Is(err, c.want) {
+			t.Errorf("ComputeContext of %s gives %v and the error %v, want no series and %v", c.what, s != nil, err, c.want)
+		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -367,6 +368,7 @@ func (t *tool[In, Out]) answer(c *call, out *Out) ([]byte, error) {
 		}
 		total := longest.count()
 		longest.keep(total / 2)
+		record.Cut = slices.DeleteFunc(record.Cut, func(cl cutList) bool { return dropped(string(cl.Path), longest.path, total/2) })
 		i := slices.IndexFunc(record.Cut, func(cl cutList) bool { return cl.Path == Ident(longest.path) })
 		if i < 0 {
 			record.Cut = append(record.Cut, cutList{Path: Ident(longest.path), Shown: total / 2, Total: total})
@@ -383,6 +385,19 @@ func (t *tool[In, Out]) answer(c *call, out *Out) ([]byte, error) {
 		}
 	}
 	return b, nil
+}
+
+// dropped reports whether path names a list in an item of the list at
+// parent that a cut to its first kept items dropped: a list that the
+// answer no longer holds, whose record of a cut would name nothing.
+func dropped(path, parent string, kept int) bool {
+	rest, ok := strings.CutPrefix(path, parent+".")
+	if !ok {
+		return false
+	}
+	item, _, _ := strings.Cut(rest, ".")
+	i, err := strconv.Atoi(item)
+	return err == nil && i >= kept
 }
 
 // encodeOut encodes out with the call's warnings, through the backstop,

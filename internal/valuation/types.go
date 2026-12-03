@@ -31,6 +31,19 @@ type Options struct {
 	Now time.Time
 	// Holdings are the days whose holdings each Day keeps.
 	Holdings []nytime.Date
+	// done, once it is closed, stops the work: ComputeContext sets it to
+	// its context's.
+	done <-chan struct{}
+}
+
+// stopped reports whether o's done has closed, so that the work stops.
+func (o Options) stopped() bool {
+	select {
+	case <-o.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // A Series is the value of each calendar day of a set of accounts, and of

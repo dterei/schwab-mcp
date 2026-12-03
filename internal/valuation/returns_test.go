@@ -70,7 +70,7 @@ func refusedCodes(in ReturnsInput) []string {
 // day without a session, is a day of the series like any other, so that
 // every calendar day has a value and the time-weighted return through
 // internal/returns, 0.666667%, bridges no gap; and the gain is what the
-// account made, 10.00.
+// account made, 10.00, every flow of the period known.
 func TestReturnsGoodFriday(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -99,9 +99,11 @@ func TestReturnsGoodFriday(t *testing.T) {
 	if got := percent(t, "RM example 6", r, 6); got != "0.666667%" {
 		t.Errorf("RM example 6: the time-weighted return is %s, want 0.666667%%", got)
 	}
-	if len(r.Refused) > 0 || worth(r.GainCents) != "10.00" || r.InCents != 50000 || r.OutCents != 0 || r.Unknown != 0 || len(r.Notes) > 0 {
-		t.Errorf("RM example 6: a gain of %s, %s in, %s out, %d unknown, refused %+v, notes %+v; want a gain of 10.00, 500.00 in, "+
-			"nothing refused and no note", worth(r.GainCents), formatCents(r.InCents), formatCents(r.OutCents), r.Unknown, r.Refused, r.Notes)
+	if len(r.Refused) > 0 || worth(r.GainCents) != "10.00" || r.InCents != 50000 || r.OutCents != 0 || r.Unknown != 0 || !r.FlowsKnown ||
+		len(r.Notes) > 0 {
+		t.Errorf("RM example 6: a gain of %s, %s in, %s out, %d unknown, flows known %v, refused %+v, notes %+v; want a gain of 10.00, "+
+			"500.00 in, the flows known, nothing refused and no note", worth(r.GainCents), formatCents(r.InCents), formatCents(r.OutCents),
+			r.Unknown, r.FlowsKnown, r.Refused, r.Notes)
 	}
 }
 
@@ -325,8 +327,9 @@ func TestReturnsNoAccount(t *testing.T) {
 // TestReturnsFlowsUnknown holds that a period is refused when a day of it
 // that no carrier covers, whose flows are not known, follows its first
 // day (flows_unknown), naming the days and the History export that would
-// cover them, though both ends have a value; and that the first day
-// itself, whose flows its value holds, refuses nothing.
+// cover them, though both ends have a value, and its flows are not known
+// (FlowsKnown); and that the first day itself, whose flows its value
+// holds, refuses nothing.
 func TestReturnsFlowsUnknown(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -350,12 +353,13 @@ func TestReturnsFlowsUnknown(t *testing.T) {
 			"or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, " +
 			"if it holds every type and symbol",
 	}
-	if !reflect.DeepEqual(r.Refused, []Refusal{want}) || r.GainCents != nil || r.Start.Cents == nil || r.End.Cents == nil {
-		t.Errorf("refused %+v, gain %s, from %s to %s; want %+v, no gain, both ends valued", r.Refused, worth(r.GainCents),
-			worth(r.Start.Cents), worth(r.End.Cents), want)
+	if !reflect.DeepEqual(r.Refused, []Refusal{want}) || r.GainCents != nil || r.Start.Cents == nil || r.End.Cents == nil || r.FlowsKnown {
+		t.Errorf("refused %+v, gain %s, from %s to %s, flows known %v; want %+v, no gain, both ends valued, the flows not known",
+			r.Refused, worth(r.GainCents), worth(r.Start.Cents), worth(r.End.Cents), r.FlowsKnown, want)
 	}
-	if r := s.Returns(1, "2026-05-02", "2026-05-04"); len(r.Refused) > 0 || worth(r.GainCents) != "0.00" {
-		t.Errorf("from 2026-05-02: refused %+v, gain %s; want nothing refused and 0.00", r.Refused, worth(r.GainCents))
+	if r := s.Returns(1, "2026-05-02", "2026-05-04"); len(r.Refused) > 0 || worth(r.GainCents) != "0.00" || !r.FlowsKnown {
+		t.Errorf("from 2026-05-02: refused %+v, gain %s, flows known %v; want nothing refused, 0.00 and the flows known", r.Refused,
+			worth(r.GainCents), r.FlowsKnown)
 	}
 }
 
@@ -571,7 +575,7 @@ func TestReturnsUnexplainedUncrossable(t *testing.T) {
 // store could not read, which also keeps a rebuild from crossing the
 // stretch between the period's two snapshots, so that the period, whose
 // ends come from either side of it, is refused as its values may hold the
-// deposit (values_unexplained).
+// deposit (values_unexplained). Its flows are not known (FlowsKnown).
 func TestReturnsFlowUnvalued(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -596,9 +600,10 @@ func TestReturnsFlowUnvalued(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := s.Returns(1, "2026-05-01", "2026-05-04")
-	if worth(r.Start.Cents) != "3000.00" || worth(r.End.Cents) != "2000.00" || r.Unknown != 2 || len(r.Flows) > 0 || r.GainCents != nil {
-		t.Fatalf("from %s to %s, %d flows unknown, %d known, gain %s; want 3000.00 to 2000.00, 2 unknown, none known, no gain",
-			worth(r.Start.Cents), worth(r.End.Cents), r.Unknown, len(r.Flows), worth(r.GainCents))
+	if worth(r.Start.Cents) != "3000.00" || worth(r.End.Cents) != "2000.00" || r.Unknown != 2 || len(r.Flows) > 0 || r.GainCents != nil ||
+		r.FlowsKnown {
+		t.Fatalf("from %s to %s, %d flows unknown, %d known, gain %s, flows known %v; want 3000.00 to 2000.00, 2 unknown, none known, "+
+			"no gain, the flows not known", worth(r.Start.Cents), worth(r.End.Cents), r.Unknown, len(r.Flows), worth(r.GainCents), r.FlowsKnown)
 	}
 	aapl := s.Accounts[0].valued["T1"].why
 	want := []Refusal{
@@ -626,6 +631,38 @@ func TestReturnsFlowUnvalued(t *testing.T) {
 	}
 	if aapl[0].Code != "no_candle" || !strings.HasPrefix(want[1].Fix, "schwabtx prices -symbols AAPL -from 2026-05-04") {
 		t.Errorf("T1's value is wanting for %+v, fixed by %q; want no_candle, fixed by a read of AAPL's prices from 2026-05-04", aapl[0], want[1].Fix)
+	}
+}
+
+// TestReturnsFlowsDoNotFit holds that a period whose flows in sum to more
+// than cents can hold is refused (flow_unvalued), each flow's value known
+// but not their sum, so that its flows are not known (FlowsKnown) and
+// InCents and OutCents are 0, no sum of them.
+func TestReturnsFlowsDoNotFit(t *testing.T) {
+	t.Parallel()
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	in := stocksInput("2026-04-27", "2026-05-08", nil, map[string]*history.ValPrices{
+		"VTI": readOf(t, "P1", "2026-04-30", "2026-05-04", at("2026-05-05", 7, 0), map[nytime.Date]float64{"2026-04-30": 100, "2026-05-01": 100, "2026-05-04": 100}),
+	}, &history.FlowReport{Flows: []history.CashFlow{
+		cashFlow(1, "T1", "2026-05-02", "deposit", 6_000_000_000_000_000_000),
+		cashFlow(1, "T2", "2026-05-03", "deposit", 6_000_000_000_000_000_000),
+	}},
+		snapshotOf(t, "S1", 1, at("2026-05-01", 16, 5), 100_000, held{"VTI", 10_000_000, 100}),
+		snapshotOf(t, "S2", 1, at("2026-05-04", 16, 5), 100_000, held{"VTI", 10_000_000, 100}))
+	s, err := Compute(in, Options{From: "2026-05-01", To: "2026-05-04", Now: at("2026-05-05", 12, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := s.Returns(1, "2026-05-01", "2026-05-04")
+	want := []Refusal{{
+		Code: "flow_unvalued", Text: "Schwab ...001: the sum of the period's flows in, or of those out, does not fit in cents",
+		Fix: "none: a shorter period: -from, -to",
+	}}
+	if !reflect.DeepEqual(r.Refused, want) || r.Unknown != 0 || len(r.Flows) != 2 || r.FlowsKnown || r.InCents != 0 || r.OutCents != 0 ||
+		r.GainCents != nil {
+		t.Errorf("refused %+v, %d flows unknown, %d known, flows known %v, %s in, %s out, gain %s; want %+v, none unknown, 2 known, "+
+			"the flows not known, 0.00 in and out, no gain", r.Refused, r.Unknown, len(r.Flows), r.FlowsKnown, formatCents(r.InCents),
+			formatCents(r.OutCents), worth(r.GainCents), want)
 	}
 }
 

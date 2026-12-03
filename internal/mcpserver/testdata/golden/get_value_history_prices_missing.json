@@ -9,6 +9,10 @@
     {
       "code": "prices_missing",
       "message": "The local history holds no daily close of AAPL, VTI and META on some of these days, which are missing; ask the user to run schwabtx prices, which fetches them (gaps gives the command of each), and call again."
+    },
+    {
+      "code": "flows_unknown",
+      "message": "Not every flow of ...135, ...398 and ...783 over these days is known, so what flowed in and out of each, and of the total, is not known: summary's inflow and outflow are null, never 0, and its refused says why."
     }
   ],
   "next_cursor": null,
@@ -21,8 +25,9 @@
   "accounts": [
     {
       "account": "...135",
-      "store_ref": "A1",
+      "account_hash": "742C51B544655B85F41224019A82CD7AB3C6BABDB67BF80531E82B306CB5F691",
       "nickname": "Individual",
+      "store_ref": "A1",
       "days": {
         "exact": 0,
         "rebuilt": 0,
@@ -31,8 +36,9 @@
     },
     {
       "account": "...398",
-      "store_ref": "A2",
+      "account_hash": "1C56D4AFB6D63159948EDC251323B17E5BDD4905D5174675786F7C637B43EA31",
       "nickname": "Options & Margin",
+      "store_ref": "A2",
       "days": {
         "exact": 0,
         "rebuilt": 0,
@@ -41,8 +47,9 @@
     },
     {
       "account": "...783",
-      "store_ref": "A3",
+      "account_hash": "8C2F1DD750834DC72D2B65A2497B6A003E30CF6559B79586433150D303FDC9DA",
       "nickname": "Contributory",
+      "store_ref": "A3",
       "days": {
         "exact": 0,
         "rebuilt": 0,
@@ -61,14 +68,15 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...135",
-          "...398",
-          "...783"
+          "A1",
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -77,6 +85,7 @@
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -85,6 +94,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -103,14 +113,15 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...135",
-          "...398",
-          "...783"
+          "A1",
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -119,6 +130,7 @@
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -127,6 +139,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -145,14 +158,15 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...135",
-          "...398",
-          "...783"
+          "A1",
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -161,6 +175,7 @@
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -169,6 +184,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -187,14 +203,15 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...135",
-          "...398",
-          "...783"
+          "A1",
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -204,6 +221,7 @@
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -212,6 +230,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -230,14 +249,15 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...135",
-          "...398",
-          "...783"
+          "A1",
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -246,6 +266,7 @@
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -254,6 +275,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -272,14 +294,15 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...135",
-          "...398",
-          "...783"
+          "A1",
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -288,6 +311,7 @@
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -296,6 +320,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -314,14 +339,15 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...135",
-          "...398",
-          "...783"
+          "A1",
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -330,6 +356,7 @@
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -338,6 +365,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -356,14 +384,15 @@
           "account_missing"
         ],
         "missing_accounts": [
-          "...135",
-          "...398",
-          "...783"
+          "A1",
+          "A2",
+          "A3"
         ]
       },
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -372,6 +401,7 @@
         },
         {
           "account": "...398",
+          "store_ref": "A2",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -380,6 +410,7 @@
         },
         {
           "account": "...783",
+          "store_ref": "A3",
           "value": null,
           "mark": "missing",
           "reasons": [
@@ -393,6 +424,7 @@
     "accounts": [
       {
         "account": "...135",
+        "store_ref": "A1",
         "start": {
           "day": "2026-01-02",
           "value": null,
@@ -403,8 +435,8 @@
           "value": null,
           "mark": "missing"
         },
-        "inflow": 0.00,
-        "outflow": 0.00,
+        "inflow": null,
+        "outflow": null,
         "unknown_flows": 0,
         "gain": null,
         "refused": [
@@ -436,6 +468,7 @@
       },
       {
         "account": "...398",
+        "store_ref": "A2",
         "start": {
           "day": "2026-01-02",
           "value": null,
@@ -446,8 +479,8 @@
           "value": null,
           "mark": "missing"
         },
-        "inflow": 0.00,
-        "outflow": 0.00,
+        "inflow": null,
+        "outflow": null,
         "unknown_flows": 0,
         "gain": null,
         "refused": [
@@ -479,6 +512,7 @@
       },
       {
         "account": "...783",
+        "store_ref": "A3",
         "start": {
           "day": "2026-01-02",
           "value": null,
@@ -489,8 +523,8 @@
           "value": null,
           "mark": "missing"
         },
-        "inflow": 0.00,
-        "outflow": 0.00,
+        "inflow": null,
+        "outflow": null,
         "unknown_flows": 0,
         "gain": null,
         "refused": [
@@ -532,8 +566,8 @@
         "value": null,
         "mark": "missing"
       },
-      "inflow": 0.00,
-      "outflow": 0.00,
+      "inflow": null,
+      "outflow": null,
       "unknown_flows": 0,
       "gain": null,
       "refused": [
@@ -594,6 +628,7 @@
     {
       "code": "not_whole",
       "account": "...135",
+      "store_ref": "A1",
       "instruments": [],
       "runs": [
         {
@@ -613,6 +648,7 @@
     {
       "code": "no_price_read",
       "account": "...135",
+      "store_ref": "A1",
       "instruments": [
         "AAPL"
       ],
@@ -630,6 +666,7 @@
     {
       "code": "no_price_read",
       "account": "...135",
+      "store_ref": "A1",
       "instruments": [
         "VTI"
       ],
@@ -647,6 +684,7 @@
     {
       "code": "zero_mark",
       "account": "...135",
+      "store_ref": "A1",
       "instruments": [
         "00507V109"
       ],
@@ -666,6 +704,7 @@
     {
       "code": "not_whole",
       "account": "...398",
+      "store_ref": "A2",
       "instruments": [],
       "runs": [
         {
@@ -685,6 +724,7 @@
     {
       "code": "no_price_read",
       "account": "...398",
+      "store_ref": "A2",
       "instruments": [
         "META"
       ],
@@ -702,6 +742,7 @@
     {
       "code": "no_anchor",
       "account": "...783",
+      "store_ref": "A3",
       "instruments": [],
       "runs": [
         {

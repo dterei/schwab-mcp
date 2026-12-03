@@ -39,9 +39,14 @@ type ReturnsInput struct {
 	Flows []returns.Flow
 	// InCents and OutCents are what Flows moved in and out, in cents, out
 	// as a sum above 0; Unknown counts the flows of (From, To] whose value
-	// is not known, each refused flow_unvalued.
+	// is not known, each refused flow_unvalued. FlowsKnown says that
+	// InCents and OutCents are what every flow of the period moved: false
+	// when no carrier covers some of its days, so that their flows are not
+	// known (flows_unknown), when Unknown is above 0, or when a sum does
+	// not fit in cents, which leaves both at 0 (flow_unvalued).
 	InCents, OutCents int64
 	Unknown           int
+	FlowsKnown        bool
 	// GainCents is End's value less Start's, less what flowed in net of
 	// what flowed out, in cents; nil whenever a return would be refused.
 	GainCents *int64
@@ -257,9 +262,10 @@ func (s *Series) Returns(account int64, from, to nytime.Date) ReturnsInput {
 			Fix: "a period whose first day is on or before its last: -from, -to",
 		})
 	}
+	uncovered := false
 	for _, as := range set {
 		if r, ok := unknownFlows(as, from, to); ok {
-			out.Refused = append(out.Refused, r)
+			out.Refused, uncovered = append(out.Refused, r), true
 		}
 	}
 	for _, as := range set {
@@ -299,6 +305,7 @@ func (s *Series) Returns(account int64, from, to nytime.Date) ReturnsInput {
 	outSum, outFits := sumCents(outCents)
 	if inFits && outFits {
 		out.InCents, out.OutCents = inSum, outSum
+		out.FlowsKnown = !uncovered && out.Unknown == 0
 	} else {
 		out.Refused = append(out.Refused, Refusal{
 			Code: "flow_unvalued",

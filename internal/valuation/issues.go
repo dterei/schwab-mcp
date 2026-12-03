@@ -25,8 +25,12 @@ func issuesOf(s *Series) []Issue {
 	for _, as := range s.Accounts {
 		var issues []*Issue
 		index := map[string]*Issue{}
-		// reasons are each issue's reasons, one of each text, in order of day.
+		// reasons are each issue's reasons, one of each text, in order of day,
+		// and refs the refs that each holds, so that a cause that names an
+		// anchor of each of many days, such as Schwab's mark of 0 at each,
+		// adds each ref once in a time that grows with its days alone.
 		reasons := map[*Issue][]Reason{}
+		refs := map[*Issue]map[string]bool{}
 		for _, d := range as.Days {
 			if d.Mark != Missing {
 				continue
@@ -39,9 +43,11 @@ func issuesOf(s *Series) []Issue {
 					is = &Issue{AccountID: as.AccountID, Code: r.Code, IDs: r.IDs}
 					index[key] = is
 					issues = append(issues, is)
+					refs[is] = map[string]bool{}
 				}
 				for _, ref := range r.Refs {
-					if !slices.Contains(is.Refs, ref) {
+					if !refs[is][ref] {
+						refs[is][ref] = true
 						is.Refs = append(is.Refs, ref)
 					}
 				}

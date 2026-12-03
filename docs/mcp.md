@@ -380,15 +380,21 @@ from Schwab or the local history, which it reads first, even on a
 session's first call; its `option` still names the contract, the strike
 a price, as `get_option_chain` lists such a contract's strike.
 
-`get_value_history` reads the local history alone and never asks Schwab,
-for prices neither: it works the days out by the rules of `schwabtx
-values`, from one read of the store, so the two give the same values,
-marks, summary and gaps of the same store, and `rules` names the rules'
-version. A day's value is its cash and each holding at the close of the
+`get_value_history` values the days from the local history alone: it
+asks Schwab only for the accounts' hashes and nicknames, as
+`list_accounts` does, so that it takes and names the accounts as that
+does, and never for values or prices. It works the days out by the rules
+of `schwabtx values`, from one read of the store, so the two give the
+same values, marks, summary and gaps of the same store, and `rules` names
+the rules' version. Each account, in each row, gap and summary, has its
+store ref, `store_ref`, beside its masked number, which two accounts can
+share; a warning names such an account with its store ref, as `...000
+(A1)`. A day's value is its cash and each holding at the close of the
 day's last session, or, on a day that a snapshot stands for, at the
 snapshot's mark of what has no close, such as an option; a missing day's
 value is null, never 0, and the total is missing on any day that an
-account is, `missing_accounts` naming them. [Values](store.md#values)
+account is, `missing_accounts` naming them by their store refs.
+[Values](store.md#values)
 says what a day rests on. A close that the store does not keep leaves
 its days missing, and the warning `prices_missing` names the symbols and
 `schwabtx prices`, which fetches them; a call never fetches them itself,
@@ -402,12 +408,17 @@ to 62 days and else `month`. `summary` is of every day from `from` to
 `to`, whatever the rows: each account's value, and the total's, on the
 first and the last, what the flows between moved in and out, those whose
 value is not known, and the gain, null with each reason in `refused` and
-the command that settles it, as `schwabtx values` prints them. `gaps`
+the command that settles it, as `schwabtx values` prints them; what
+flowed in and out is null, never 0, unless every flow of those days is
+known, and the warning `flows_unknown` names the accounts of which it is
+not. `detail: "full"` shows at most 25 accounts. `gaps`
 lists each cause of an account's missing days, with its runs of days and
 the command that fills them, as `schwabtx values -gaps` does. Each page
 reads the store and works the days out again; the summary and the gaps
 come on the first page only, and a later page keeps the first page's
-`from` and `to`, though a day ends between them.
+`from` and `to`, though a day ends between them. A call whose 45 seconds
+end before the days are worked out stops the work and fails with
+`timed_out`, which says that the local history took the time.
 
 ## Arguments and answers
 
@@ -418,9 +429,9 @@ come on the first page only, and a later page keeps the first page's
   guessed: an argument that matches none is `account_not_found`, which
   lists the accounts, and one that matches several is
   `account_ambiguous`. `get_value_history` takes a list, `accounts`, of
-  the local history's accounts, each as `account` takes one, its hash
-  the one the local history last saw, and lists them by their store refs
-  when one matches none.
+  the local history's accounts, each as `account` takes one, and names
+  them by their store refs, when one matches none or several: two
+  accounts whose numbers end in the same digits are told apart by those.
 - **Detail.** Answers are compact; `detail: "full"` adds fields.
 - **Pages.** `get_positions`, `get_transactions`, `get_orders`,
   `get_quotes`, `get_price_history`, `get_option_chain`,
@@ -467,10 +478,13 @@ come on the first page only, and a later page keeps the first page's
   `get_option_chain`, the dates of `get_option_expirations`, a date's
   products of `get_market_hours`, the movers of `get_movers`, and the
   gaps of `get_value_history`, each gap's runs and refs, its summary's
-  accounts, refusals and notes, and with `detail: "full"` a day's
-  holdings. `cut` names each list, with how many items it shows of how
-  many, and the warning `list_cut` says so. The accounts, the coverage,
-  the totals and the days of `get_value_history` are never cut.
+  accounts, refusals and notes, and each refusal's refs, and with
+  `detail: "full"` each account's holdings, notes and `window_refs` of a
+  day. A list whose items hold lists is measured by its items alone, so
+  that a gap of many runs has its runs cut, not the other gaps. `cut`
+  names each list, with how many items it shows of how many, and the
+  warning `list_cut` says so. The accounts, the coverage, the totals and
+  the days of `get_value_history` are never cut.
 - **Missing figures.** A figure Schwab did not send is null, never 0, and
   a total with a missing part is null; a warning says which.
 - **Times and money.** Times are New York time with their offset; dates
@@ -588,6 +602,7 @@ answers the first one's error.
 | `prices_provisional` | The closes of the symbols named were read before Schwab settled their candles, which it does by 06:00 New York the next day, so they may yet change: `schwabtx prices` reads them again. |
 | `history_not_established` | Days of the accounts named are rebuilt across days whose transactions only `schwabtx transactions -json` files give, which nothing has established whole: a file made with `-types` holds some types only, and would leave them wrong. |
 | `flows_unvalued` | The value of some flows of the accounts named is not known, so the gain over the days is null; `summary`'s `refused` names each flow and what would value it. |
+| `flows_unknown` | Not every flow of the accounts named, or of the total, over the days is known: no carrier covers some of their days, a flow's value is not known, or a sum does not fit. What flowed in and out of each, `summary`'s `inflow` and `outflow`, is null, never 0, and `refused` says why. |
 | `account_failed` | One account could not be read; its row has the error's code. |
 | `types_filter` | `types` leaves out the local history's rows of History exports, which have no Schwab type. |
 | `raw_omitted` | Schwab's JSON was left out to stay under the size cap. |
@@ -665,7 +680,8 @@ bug report.
 - One call of `get_market_hours` asks Schwab once for each date of its
   page, at most 14, of at most 31 dates from 7 days back to a year ahead.
 - One call of `get_value_history` values at most 7,320 days, twenty
-  years, and `accounts` names at most 50.
+  years, and `accounts` names at most 50; `detail: "full"` shows at most
+  25 accounts.
 
 ## Troubleshooting
 

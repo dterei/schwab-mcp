@@ -632,8 +632,20 @@ func (a *account) windows(places []place) int {
 }
 
 // noAnchor returns the reason no_anchor of a, which has no admitted
-// anchor: its snapshots, each with why it was refused.
+// anchor: its snapshots, each with why it was refused. It is the same on
+// each of a's days, so that it is worked out once, and its refs are not
+// shared with a reason that appends to them.
 func (a *account) noAnchor() Reason {
+	if a.none == nil {
+		a.none = new(a.noAnchorOf())
+	}
+	r := *a.none
+	r.Refs = slices.Clip(r.Refs)
+	return r
+}
+
+// noAnchorOf returns noAnchor's reason of a.
+func (a *account) noAnchorOf() Reason {
 	r := Reason{Code: "no_anchor", Text: "the store holds no snapshot of the account"}
 	if len(a.anchors) == 0 {
 		return r

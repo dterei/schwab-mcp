@@ -17,8 +17,9 @@
   "accounts": [
     {
       "account": "...135",
+      "account_hash": "742C51B544655B85F41224019A82CD7AB3C6BABDB67BF80531E82B306CB5F691",
+      "nickname": "Individual",
       "store_ref": "A1",
-      "nickname": null,
       "days": {
         "exact": 4,
         "rebuilt": 12,
@@ -39,6 +40,7 @@
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 4912.33,
           "mark": "rebuilt",
           "reasons": []
@@ -57,6 +59,7 @@
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6945.90,
           "mark": "rebuilt",
           "reasons": []
@@ -75,6 +78,7 @@
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 6994.25,
           "mark": "exact",
           "reasons": []
@@ -93,6 +97,7 @@
       "accounts": [
         {
           "account": "...135",
+          "store_ref": "A1",
           "value": 7003.69,
           "mark": "exact",
           "reasons": []
@@ -104,6 +109,7 @@
     "accounts": [
       {
         "account": "...135",
+        "store_ref": "A1",
         "start": {
           "day": "2026-10-26",
           "value": 4912.33,

@@ -10,7 +10,7 @@
         "type": "string",
         "maxLength": 100
       },
-      "description": "Only these accounts of the local history, each by its store ref (A1), the last 3 or more digits of its number (135 or ...135), its nickname, or its account_hash as the local history last saw it; every account when left out. The total is theirs.",
+      "description": "Only these accounts of the local history, each by its store ref (A1), the last 3 or more digits of its number (135 or ...135), its nickname, or its account_hash, as list_accounts gives them; every account when left out. The total is theirs.",
       "maxItems": 50
     },
     "from": {
@@ -34,7 +34,7 @@
     },
     "detail": {
       "type": "string",
-      "description": "compact (the default) or full, which adds each account's cash, its known part, the snapshot and path its holdings come from, its notes, Schwab's own figures beside the day, and its holdings, each with its price and value.",
+      "description": "compact (the default) or full, which adds each account's cash, its known part, the snapshot and path its holdings come from, its notes, Schwab's own figures beside the day, and its holdings, each with its price and value. full shows at most 25 accounts; name them in accounts when the local history holds more.",
       "enum": [
         "compact",
         "full"
