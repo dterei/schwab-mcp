@@ -391,7 +391,9 @@ func TestSchemaRefuses(t *testing.T) {
 // of schema 1's tables, evidence and derived, as it held them, so nothing
 // was derived again. The store is a copy of the Reader's as schema 1
 // leaves it: schema 2 only adds, so dropping what it adds gives schema 1
-// whole, as a database made by 001.sql alone shows.
+// whole, as a database made by 001.sql alone shows. A dry run of a
+// restore counts the evidence of the store of schema 1, and of its backup,
+// neither of which has a table of price reads.
 func TestMigrateToSchema2(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -444,6 +446,16 @@ func TestMigrateToSchema2(t *testing.T) {
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// A dry run of a restore counts the evidence of a store of schema 1,
+	// which has no table of price reads and so holds none, and leaves it
+	// as it is, for Open to update.
+	held := Counts{
+		Accounts: len(before["account"]), Transactions: len(before["api_txn"]), Snapshots: len(before["snapshot"]),
+		Files: len(before["import_file"]), Decisions: len(before["decision"]),
+	}
+	if r, err := Restore(ctx, Options{Path: path}, copyTemplate(t), true); err != nil || r.Before != held || r.After != (Counts{}) {
+		t.Errorf("a dry run of a restore into the store of schema 1: %+v, %v; want it to have held %+v", r, err, held)
+	}
 
 	var warned []string
 	s, err := Open(ctx, Options{Path: path, Now: fixedNow, Warn: func(m string) { warned = append(warned, m) }})
@@ -483,6 +495,11 @@ func TestMigrateToSchema2(t *testing.T) {
 	}
 	if got := contents(saved); !maps.EqualFunc(got, before, slices.Equal) || len(schema(saved)) != len(schema(one)) {
 		t.Error("the backup is not the store as it was")
+	}
+	// The backup of schema 1 can be restored: a dry run counts its
+	// evidence, which is the store's.
+	if r, err := Restore(ctx, Options{Path: path}, backup, true); err != nil || r.Before != held || r.After != held {
+		t.Errorf("a dry run of a restore of the backup of schema 1: %+v, %v; want %+v before and after", r, err, held)
 	}
 }
 

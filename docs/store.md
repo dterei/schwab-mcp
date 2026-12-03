@@ -2239,14 +2239,19 @@ backup holds:
 
 ```
 $ schwabtx store restore -dry-run history-backup.db
-the store held 3 accounts, 14 API transactions, 18 snapshots, 4 imported files, 7 decisions
-the backup holds 3 accounts, 14 API transactions, 18 snapshots, 4 imported files, 5 decisions
+the store held 3 accounts, 14 API transactions, 18 snapshots, 4 imported files, 7 decisions, 12 price reads
+the backup holds 3 accounts, 14 API transactions, 18 snapshots, 4 imported files, 5 decisions, 8 price reads
 nothing was changed (-dry-run)
 $ schwabtx store restore history-backup.db
 warning: restored the store from /home/you/history-backup.db (taken 2026-11-12T12:40:43.143Z); what was recorded since is gone
-the store held 3 accounts, 14 API transactions, 18 snapshots, 4 imported files, 7 decisions
-it now holds 3 accounts, 14 API transactions, 18 snapshots, 4 imported files, 5 decisions
+the store held 3 accounts, 14 API transactions, 18 snapshots, 4 imported files, 7 decisions, 12 price reads
+it now holds 3 accounts, 14 API transactions, 18 snapshots, 4 imported files, 5 decisions, 8 price reads
 ```
+
+The counts are of the evidence that a restore replaces: the accounts,
+Schwab's transactions, the snapshots, the imported files, your decisions
+and the reads of price history, whose candles Schwab may not serve again
+as they were once it adjusts its history.
 
 The backup is read first: it must be a schwabtx store, sound, and not
 written by a newer `schwabtx`; one of an older schema or rules is brought up
@@ -2324,11 +2329,16 @@ maps every key ever seen to today's `security_key`.
 Each column is `free`, text masked when it was stored, or `id`, which cannot
 hold an account number.
 
-A `history.Reader` reads these views, and the accounts' full numbers in one
-read of its own, for a program that masks them. `Reader.Ledger` is the paged
-read of the ledger: newest first, by day, time, ref and account, which is a
-total order, since a ref is unique within an account only, so that a page
-that starts after the last row of the one before repeats and skips no row.
+A `history.Reader` reads these views and, beside them, only columns of the
+tables that hold no account number: the store's versions, each entry's
+status, which files are filtered, and, for `Reader.ValuationInput`, your
+decisions, the entries' flags and quantities, the securities' keys, the
+snapshots' fields and positions, and the price evidence. It reads the
+accounts' full numbers in one read of its own, for a program that masks
+them. `Reader.Ledger` is the paged read of the ledger: newest first, by
+day, time, ref and account, which is a total order, since a ref is unique
+within an account only, so that a page that starts after the last row of
+the one before repeats and skips no row.
 It chooses in the same read transaction which accounts it reads: one
 marked `IfWhole` only when its `api` and `file` coverage, merged where runs
 meet or overlap, holds every day asked, and any other whatever its

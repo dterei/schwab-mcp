@@ -171,7 +171,8 @@ func TestRestore(t *testing.T) {
 // Restore in one process: a dry run reports and changes nothing, nor
 // makes a missing store; a restore of a backup of this build's versions,
 // one made before a schema changed and kept beside the store, brings the
-// store back to it and says what it held before and after. Refused, each
+// store back to it and says what it held before and after, a read of price
+// history recorded since the backup among what it held. Refused, each
 // changing nothing: the store itself or its journal named as the backup; a
 // missing database beside its -wal (a store moved aside without its
 // journal); another program's file; a file that is not SQLite's; a
@@ -194,6 +195,7 @@ func TestRestoreRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	addAccounts(t, s, "30000002", "30000003")
+	recordPrices(t, s, priceRead(t, "XYZ", "2026-11-02", "2026-11-02", time.Date(2026, time.November, 3, 15, 0, 0, 0, time.UTC), candlesJSON("XYZ")))
 	var warned []string
 	o := Options{Path: s.Path(), Now: fixedNow, Warn: func(m string) { warned = append(warned, m) }}
 
@@ -209,7 +211,8 @@ func TestRestoreRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := Restore(ctx, o, backup, true)
-	if err != nil || r.Before.Accounts != 3 || r.After.Accounts != 1 || r.Updated || len(warned) > 0 {
+	if err != nil || r.Before.Accounts != 3 || r.Before.PriceReads != 1 || r.After.Accounts != 1 || r.After.PriceReads != 0 ||
+		r.Updated || len(warned) > 0 {
 		t.Errorf("a dry run: %+v, %v, warned %q", r, err, warned)
 	}
 	if runtime.GOOS != "windows" && mode(t, s.Path()) != 0o644 {
@@ -222,7 +225,8 @@ func TestRestoreRefuses(t *testing.T) {
 		t.Errorf("after a dry run the store holds %d accounts, want 3", n)
 	}
 	r, err = Restore(ctx, o, backup, false)
-	if err != nil || r.Before.Accounts != 3 || r.After.Accounts != 1 || r.Updated || r.Taken.IsZero() {
+	if err != nil || r.Before.Accounts != 3 || r.Before.PriceReads != 1 || r.After.Accounts != 1 || r.After.PriceReads != 0 ||
+		r.Updated || r.Taken.IsZero() {
 		t.Errorf("a restore: %+v, %v", r, err)
 	}
 	if len(warned) != 1 || !strings.Contains(warned[0], "restored the store from "+backup) {
@@ -230,6 +234,9 @@ func TestRestoreRefuses(t *testing.T) {
 	}
 	if n := storeInt(t, s, "SELECT count(*) FROM account"); n != 1 {
 		t.Errorf("after the restore the open store reads %d accounts, want 1", n)
+	}
+	if n := storeInt(t, s, "SELECT count(*) FROM price_read"); n != 0 {
+		t.Errorf("after the restore the open store reads %d price reads, want none", n)
 	}
 	addAccounts(t, s, "30000004")
 

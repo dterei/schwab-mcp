@@ -152,13 +152,15 @@ func (s *Store) DecideAll(ctx context.Context, ds []Decision) ([]Decided, error)
 	var out []Decided
 	err := s.withWrite(ctx, op, func(w *wtx) error {
 		out = make([]Decided, len(ds))
-		// A start or an end that is no day is refused at its own check,
-		// and leaves the other as the log does.
+		// A start or an end that is no day, or on a subject that is not
+		// the store's (acct:01:start), is refused at its own check, and
+		// leaves the other as the log does.
 		w.lives = map[string]string{}
 		for _, d := range ds {
 			acct, side, life := strings.Cut(strings.TrimPrefix(d.Subject, "acct:"), ":")
-			if id, err := strconv.ParseInt(acct, 10, 64); err == nil && life && d.Kind == "account" && (d.Value == "auto" || isDay(d.Value)) {
-				w.lives[lifeSubject(id, side)] = d.Value
+			id, err := strconv.ParseInt(acct, 10, 64)
+			if err == nil && life && d.Kind == "account" && d.Subject == lifeSubject(id, side) && (d.Value == "auto" || isDay(d.Value)) {
+				w.lives[d.Subject] = d.Value
 			}
 		}
 		before, err := entryStates(w)
@@ -281,7 +283,9 @@ func checkDecision(w *wtx, d Decision) (sql.NullString, error) {
 			return refuse("an account decision is on acct:<account>, or its start or end (acct:<account>:start, acct:<account>:end), not %q",
 				mask.Text(d.Subject))
 		}
-		if ok, err := rowExists(w, "SELECT 1 FROM account WHERE account_id = ?", id); err != nil || !ok {
+		// Every reader matches the subject as the store writes it, so an
+		// account written otherwise (acct:01, acct:+1) is none of its own.
+		if ok, err := rowExists(w, "SELECT 1 FROM account WHERE account_id = ?", id); err != nil || !ok || acct != strconv.FormatInt(id, 10) {
 			return refuseOr(err, "no account %s in the store", mask.Text("acct:"+acct))
 		}
 		if life {

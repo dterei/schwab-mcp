@@ -95,7 +95,9 @@ func recordPrices(t *testing.T, s *Store, r PriceHistoryRead) PricesRecorded {
 // fewer days is the basis alone: the view holds only its days, and it
 // records absent only days inside them. An index's candle of volume 0,
 // stamped again overnight and the same in every figure, is kept beside the
-// evening's, and the view takes its new stamp.
+// evening's, and the view takes its new stamp. A store that holds these
+// reads alone holds evidence, as Evidence counts it, and so is not as a
+// new one.
 func TestRecordPriceHistory(t *testing.T) {
 	t.Parallel()
 	s := newStore(t, Options{})
@@ -267,6 +269,11 @@ func TestRecordPriceHistory(t *testing.T) {
 		PricesRecorded{Ref: "P15", Changed: 1, First: fri, Last: fri})
 	if got := storeRows(t, s, "SELECT stamp_ms, volume FROM prices WHERE symbol = '$SPX'"); fmt.Sprint(got) != fmt.Sprintf("[[%d 0]]", chicago(fri)) {
 		t.Errorf("the index's price is %v, want its stamp %d", got, chicago(fri))
+	}
+
+	// The store holds no evidence but these reads, and is no new store.
+	if c, err := s.Evidence(t.Context()); err != nil || c != (Counts{PriceReads: 15}) {
+		t.Errorf("the store's evidence is %+v, %v; want its 15 price reads alone", c, err)
 	}
 }
 

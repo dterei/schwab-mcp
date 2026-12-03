@@ -493,8 +493,8 @@ func TestRestoreCommand(t *testing.T) {
 	mustRun(t, "import", second)
 
 	out, _ = mustRun(t, "store", "restore", "-dry-run", backup)
-	if want := "the store held 2 accounts, 0 API transactions, 3 snapshots, 0 imported files, 0 decisions\n" +
-		"the backup holds 1 account, 0 API transactions, 1 snapshot, 0 imported files, 0 decisions\nnothing was changed (-dry-run)\n"; out != want {
+	if want := "the store held 2 accounts, 0 API transactions, 3 snapshots, 0 imported files, 0 decisions, 0 price reads\n" +
+		"the backup holds 1 account, 0 API transactions, 1 snapshot, 0 imported files, 0 decisions, 0 price reads\nnothing was changed (-dry-run)\n"; out != want {
 		t.Errorf("restore -dry-run printed %q, want %q", out, want)
 	}
 	out, stderr := mustRun(t, "store", "restore", backup)

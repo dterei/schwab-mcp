@@ -320,17 +320,20 @@ func TestPairDecisionsAcrossAccounts(t *testing.T) {
 }
 
 // Decide refuses, with a sentence, a kind it does not take, a subject the
-// store does not hold and a value the kind does not take, the value and the
-// kind masked as free text is, and records nothing; DecideAll, given a
-// decision it refuses after one it takes, records neither. They record the
-// rest, with what each changed: whether an entry counts, its category, its
-// security, an account's kind (masked in the log too), and that two keys
-// are one security. An account's start and end are days, the end after the
-// start, neither on the other's day, as your latest decisions of them say,
-// or as the decisions recorded with them leave them, in either order, so
-// that both move past the end before together, the start first, and both
-// before the start before, the end first, and a start moves past an end
-// withdrawn with it; a decision withdrawn, auto, leaves the other free.
+// store does not hold, an account written otherwise than the store writes
+// it (acct:01) among them, and a value the kind does not take, the value
+// and the kind masked as free text is, and records nothing; DecideAll,
+// given a decision it refuses after one it takes, records neither. They
+// record the rest, with what each changed: whether an entry counts, its
+// category, its security, an account's kind (masked in the log too), and
+// that two keys are one security. An account's start and end are days, the
+// end after the start, neither on the other's day, as your latest
+// decisions of them say, or as the decisions recorded with them leave
+// them, in either order, so that both move past the end before together,
+// the start first, and both before the start before, the end first, and a
+// start moves past an end withdrawn with it; a start refused for its
+// subject leaves an end recorded with it to the log's start; a decision
+// withdrawn, auto, leaves the other free.
 // They book nothing otherwise, and the account's detail shows them, named
 // so. The day from which a key's security was worth nothing is a day of a
 // key the store holds; recorded and withdrawn, it groups no keys and
@@ -369,6 +372,11 @@ func TestDecide(t *testing.T) {
 		{Decision{Kind: "account", Subject: "acct:1", Value: "kind="}, `an account decision is kind=TEXT or auto, not "kind="`},
 		{Decision{Kind: "account", Subject: "acct:9:start", Value: "2024-01-02"}, "no account acct:9 in the store"},
 		{Decision{Kind: "account", Subject: "acct:1:begin", Value: "2024-01-02"}, "an account decision is on acct:<account>, or its start or end"},
+		// An account written otherwise than the store writes it, which
+		// every reader matches, is none of the store's.
+		{Decision{Kind: "account", Subject: "acct:01:start", Value: "2024-01-02"}, "no account acct:01 in the store"},
+		{Decision{Kind: "account", Subject: "acct:+1:end", Value: "2024-01-02"}, "no account acct:+1 in the store"},
+		{Decision{Kind: "account", Subject: "acct:01", Value: "auto"}, "no account acct:01 in the store"},
 		// No such day; its eight digits are masked, as any eight are.
 		{Decision{Kind: "account", Subject: "acct:1:start", Value: "2024-02-30"}, `an account's start is a day, YYYY-MM-DD, or auto, not "...230"`},
 		// A value typed in the wrong place may hold an account number,
@@ -490,6 +498,15 @@ func TestDecide(t *testing.T) {
 		{Kind: "account", Subject: "acct:1:start", Value: "2024-06-03"},
 	}); err == nil || !strings.HasSuffix(err.Error(), "started on 2024-06-03, by your decision, so it ended after that day, not on 2024-05-01") {
 		t.Errorf("an end before the start recorded with it, the end first: %v", err)
+	}
+	// A start on acct:01:start is refused at its own check, and the end
+	// recorded with it, after the log's start, is checked against that
+	// start, not against it.
+	if _, err := s.DecideAll(t.Context(), []Decision{
+		{Kind: "account", Subject: "acct:1:end", Value: "2024-08-01"},
+		{Kind: "account", Subject: "acct:01:start", Value: "2024-09-02"},
+	}); err == nil || err.Error() != "no account acct:01 in the store" {
+		t.Errorf("an end and a start on acct:01:start together, the end first: %v", err)
 	}
 	// The start withdrawn, an end before the day it was holds.
 	decide(t, s, Decision{Kind: "account", Subject: "acct:1:start", Value: "auto"})
