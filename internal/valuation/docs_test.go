@@ -67,63 +67,143 @@ func TestTextsNameTheRoadmapsQuestions(t *testing.T) {
 	}
 }
 
-// The open questions of docs/ROADMAP.md that the valuation waits on, which
-// have no probe of their own, say what would settle each, and the
-// paragraph before them names those of them that a probe above would
-// settle, and those probes: a question among them cites a probe, as
-// "probe Q11" or "(probe Q3)", and one that is not cites none. Every probe
-// that a question cites is a question of the section, of the same label,
-// as the live mode labels its probes.
+// TestRoadmapsQuestionsNameTheirProbes holds that the open questions of
+// docs/ROADMAP.md name their probes as the live mode labels them. Each
+// question before the paragraph on the valuation series either cites a
+// probe of its own label, as "Probe: Q8", and no other, or says "No
+// probe:"; the questions that cite their own are exactly the probes of
+// docs/live.md's table, and each names the run that the table gives its
+// probe, the default run or the probe's flag. Each question that the
+// valuation waits on says what would settle it, or that no probe would,
+// and cites a probe above only as what would settle it, in a sentence
+// that names it, as "probe Q11", before the words "would settle it", so
+// that it never cites one that asks a like question of other figures;
+// the paragraph before them names the questions that cite one, and the
+// probes that they cite.
 func TestRoadmapsQuestionsNameTheirProbes(t *testing.T) {
 	t.Parallel()
-	section := roadmapQuestions(t)
-	var labels []string
-	for _, m := range questionHead.FindAllStringSubmatch(section, -1) {
-		labels = append(labels, m[1])
-	}
-	cites := regexp.MustCompile(`\b[Pp]robe:?\s+(Q[0-9]+)\b`)
-	for _, m := range cites.FindAllStringSubmatch(section, -1) {
-		if !slices.Contains(labels, m[1]) {
-			t.Errorf("docs/ROADMAP.md's open questions cite probe %s, which heads none of them", m[1])
-		}
-	}
-	_, valuation, ok := strings.Cut(section, "\nThe valuation series of milestone 4")
+	before, valuation, ok := strings.Cut(roadmapQuestions(t), "\nThe valuation series of milestone 4")
 	if !ok {
 		t.Fatal("docs/ROADMAP.md's open questions have no paragraph on the valuation series")
 	}
-	intro, questions, _ := strings.Cut(valuation, "\n\n")
+	cites := regexp.MustCompile(`\b[Pp]robe:? (Q[0-9]+)\b`)
+	runs := liveRuns(t)
+	var probes []string
+	for _, q := range questionsOf(before) {
+		own := false
+		for _, c := range cites.FindAllStringSubmatch(q.text, -1) {
+			if c[1] != q.label {
+				t.Errorf("docs/ROADMAP.md's question %s cites probe %s, of another label", q.label, c[1])
+			}
+			own = own || c[1] == q.label
+		}
+		if own == strings.Contains(q.text, "No probe:") {
+			t.Errorf("docs/ROADMAP.md's question %s must cite its own probe or say \"No probe:\", and not both", q.label)
+		}
+		if !own {
+			continue
+		}
+		probes = append(probes, q.label)
+		switch run, ok := runs[q.label]; {
+		case !ok:
+			t.Errorf("docs/ROADMAP.md's question %s cites its own probe, which docs/live.md's table of the probes lacks", q.label)
+		case !strings.Contains(q.text, run):
+			t.Errorf("docs/ROADMAP.md's question %s does not name the run of its probe, %s, as docs/live.md's table gives it", q.label, run)
+		}
+	}
+	for l := range runs {
+		if !slices.Contains(probes, l) {
+			t.Errorf("docs/live.md's table of the probes has %s, which no question of docs/ROADMAP.md cites as its own probe", l)
+		}
+	}
+
+	intro, rest, _ := strings.Cut(valuation, "\n\n")
 	m := regexp.MustCompile(`which for ([^.]*?) is a probe above, ([^,]*), run over`).FindStringSubmatch(strings.Join(strings.Fields(intro), " "))
 	if m == nil {
 		t.Fatalf("the paragraph on the valuation series does not say which of its questions a probe above would settle:\n%s", intro)
 	}
-	probed, probes := textLabel.FindAllString(m[1], -1), textLabel.FindAllString(m[2], -1)
-	var cited, citing []string
-	heads := questionHead.FindAllStringSubmatchIndex(questions, -1)
-	if len(heads) == 0 {
+	probed, named := textLabel.FindAllString(m[1], -1), textLabel.FindAllString(m[2], -1)
+	settles := regexp.MustCompile(`\b[Pp]robe (Q[0-9]+)\b(?:[^.?!]|[.?!]\S)*?\bwould settle it\b`)
+	var settled, settling []string
+	questions := questionsOf(rest)
+	if len(questions) == 0 {
 		t.Fatal("docs/ROADMAP.md lists no question that the valuation waits on")
 	}
+	for _, q := range questions {
+		if !strings.Contains(q.text, "would settle it") && !strings.Contains(q.text, "No probe:") {
+			t.Errorf("docs/ROADMAP.md's question %s says neither what would settle it nor that no probe would", q.label)
+		}
+		settle := map[int]bool{}
+		for _, c := range settles.FindAllStringSubmatchIndex(q.text, -1) {
+			settle[c[0]] = true
+			if l := q.text[c[2]:c[3]]; !slices.Contains(settling, l) {
+				settling = append(settling, l)
+			}
+			if !slices.Contains(settled, q.label) {
+				settled = append(settled, q.label)
+			}
+		}
+		for _, c := range cites.FindAllStringSubmatchIndex(q.text, -1) {
+			switch l := q.text[c[2]:c[3]]; {
+			case !slices.Contains(probes, l):
+				t.Errorf("docs/ROADMAP.md's question %s cites probe %s, which is not a probe of a question above", q.label, l)
+			case !settle[c[0]]:
+				t.Errorf("docs/ROADMAP.md's question %s cites probe %s other than as what would settle it", q.label, l)
+			}
+		}
+	}
+	for _, l := range [][]string{probed, named, settled, settling} {
+		slices.Sort(l)
+	}
+	if !slices.Equal(probed, settled) || !slices.Equal(named, settling) {
+		t.Errorf("the paragraph on the valuation series says that a probe above, %v, would settle %v; its questions that say a probe would are %v, by %v",
+			named, probed, settled, settling)
+	}
+}
+
+// A roadmapQuestion is a question of docs/ROADMAP.md's open questions: its
+// label, and its text from its head to the next question or the end of
+// its part, its words joined by single spaces.
+type roadmapQuestion struct {
+	label, text string
+}
+
+// questionsOf returns the questions of part, a part of docs/ROADMAP.md's
+// open questions, in order.
+func questionsOf(part string) []roadmapQuestion {
+	heads := questionHead.FindAllStringSubmatchIndex(part, -1)
+	out := make([]roadmapQuestion, len(heads))
 	for i, h := range heads {
-		end := len(questions)
+		end := len(part)
 		if i+1 < len(heads) {
 			end = heads[i+1][0]
 		}
-		label := questions[h[2]:h[3]]
-		for _, c := range cites.FindAllStringSubmatch(questions[h[0]:end], -1) {
-			if !slices.Contains(cited, c[1]) {
-				cited = append(cited, c[1])
-			}
-			if !slices.Contains(citing, label) {
-				citing = append(citing, label)
-			}
+		out[i] = roadmapQuestion{part[h[2]:h[3]], strings.Join(strings.Fields(part[h[0]:end]), " ")}
+	}
+	return out
+}
+
+// liveRuns returns the probes of docs/live.md's table of the probes, by
+// label, each with the words that name the run it takes: "default run",
+// or its flag, as "`-live.watch=balances`".
+func liveRuns(t *testing.T) map[string]string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "live.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := map[string]string{}
+	for _, r := range regexp.MustCompile(`(?m)^\| (Q[0-9]+) \| ([^|]*?) \|`).FindAllStringSubmatch(strings.ReplaceAll(string(b), "\r\n", "\n"), -1) {
+		run := "default run"
+		if r[2] != "default" {
+			run = "`-live." + strings.TrimPrefix(strings.Trim(r[2], "`"), "-live.") + "`"
 		}
+		runs[r[1]] = run
 	}
-	for _, l := range [][]string{probed, probes, citing, cited} {
-		slices.Sort(l)
+	if len(runs) == 0 {
+		t.Fatal("docs/live.md has no table of the probes")
 	}
-	if !slices.Equal(probed, citing) || !slices.Equal(probes, cited) {
-		t.Errorf("the paragraph on the valuation series says that a probe above, %v, would settle %v; its questions that cite one are %v, citing %v",
-			probes, probed, citing, cited)
-	}
+	return runs
 }
 
 // A codeText is a string of the package's code, at pos.

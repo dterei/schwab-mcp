@@ -804,12 +804,12 @@ account answers it.
 
 The valuation series of milestone 4 (`schwabtx values`) waits on the
 questions below as well, which have no probe of their own yet. Each says
-what would settle it, which for S4, S8, S10 and S13 is a probe above, Q11
-or Q3, run over the events that it asks about. Until one is settled, the
-series leaves missing the days that its answer could change, unless a
-stretch between two snapshots that agree settles them, and its reasons and
-fixes name it by its label, as "open question S7": a label, not a
-snapshot's ref.
+what would settle it, which for S4, S8 and S10 is a probe above, Q11, run
+over the events that it asks about. Until one is settled, the series
+leaves missing the days that its answer could change, unless a stretch
+between two snapshots that agree settles them, and its reasons and fixes
+name it by its label, as "open question S7": a label, not a snapshot's
+ref.
 
 - **S2. Does Schwab restate a trade's quantity after a later split, in the
   API's rows or in a later History export?** The series takes an API row's
@@ -869,12 +869,13 @@ snapshot's ref.
   of the session before its market date, and notes a difference
   (`prev_session_differs`), as `prev_session_agrees` of `schwabtx values
   -json` says. It does not compare them where a stretch that does not agree
-  shows that the rows do not explain the snapshots, but a position that no
-  row moves, before any stretch shows it, differs as an answer of no would.
-  Snapshots fetched after the close of a session in which the account
-  traded, before the next session opens and after it opens, would settle
-  it, and with it when such a quantity moves to the next session (probe
-  Q3).
+  lies on the way back to that session or holds it in doubt, which shows
+  that the rows do not explain what the snapshots held on the way, but a
+  position that no row moves, before any stretch shows it, differs as an
+  answer of no would. Snapshots fetched after the close of a session in
+  which the account traded, before the next session opens and after it
+  opens, would settle it, and with it when such a quantity moves to the
+  next session, as Q3 asks of the initial balances.
 - **U3. Should the series join the store's securities by their ids, the
   ticker, OCC symbol or CUSIP that the exports give, or by the store's own
   keys?** It joins them by their ids, noting it (`joined_by_id`), and never
