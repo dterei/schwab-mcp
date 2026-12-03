@@ -554,7 +554,7 @@ func TestBasis(t *testing.T) {
 			reason: Reason{
 				Code: "adjustment_unknown", IDs: []string{"GHI"}, Refs: []string{"P1", "P2"},
 				Text: "P2's closes of GHI before 2026-06-08 are P1's times 0.97, which is no split's ratio, as an adjustment for a dividend would be, " +
-					"which Schwab is not known to make (Q8): its closes are not used before 2026-06-08, by when it took effect",
+					"which Schwab is not known to make (open question Q8): its closes are not used before 2026-06-08, by when it took effect",
 			},
 		},
 		{
@@ -563,7 +563,7 @@ func TestBasis(t *testing.T) {
 			reason: Reason{
 				Code: "adjustment_unknown", IDs: []string{"GHI"}, Refs: []string{"P1", "P2"},
 				Text: "P2's closes of GHI before 2026-06-08 are P1's times 0.73, which is no split's ratio, as an adjustment for a dividend would be, " +
-					"which Schwab is not known to make (Q8): its closes are not used before 2026-06-08, by when it took effect",
+					"which Schwab is not known to make (open question Q8): its closes are not used before 2026-06-08, by when it took effect",
 			},
 		},
 		{
@@ -572,7 +572,7 @@ func TestBasis(t *testing.T) {
 			reason: Reason{
 				Code: "adjustment_unknown", IDs: []string{"GHI"}, Refs: []string{"P1", "P2"},
 				Text: "P2's closes of GHI before 2026-06-08 are P1's times 1.07, which is no split's ratio, and raises them, as no adjustment that Schwab " +
-					"is known to make does (Q8): its closes are not used before 2026-06-08, by when it took effect",
+					"is known to make does (open question Q8): its closes are not used before 2026-06-08, by when it took effect",
 			},
 		},
 		{
@@ -795,7 +795,7 @@ func TestBasisRead(t *testing.T) {
 			reason: Reason{
 				Code: "adjustment_unknown", IDs: []string{"VTI"}, Refs: []string{"P1", "P2"},
 				Text: "P2's closes of VTI on every day that both served are P1's times 0.97, which is no split's ratio, as an adjustment for a dividend would be, " +
-					"which Schwab is not known to make (Q8): its closes are not used before 2026-06-08, by when it took effect",
+					"which Schwab is not known to make (open question Q8): its closes are not used before 2026-06-08, by when it took effect",
 			},
 		},
 		{
@@ -2390,7 +2390,7 @@ func TestShareEvents(t *testing.T) {
 				Text: "C1.1, a Stock Div Dist of VTI on 2026-06-05, moved its shares without cash, so that the closes before its first session on the " +
 					"basis after it, which may be any of the five either side of it, may be on the basis of the shares before it or after it: it took " +
 					"what the account held of it, by the rows from S0, from 100 to 125, a ratio of 1.25, too near 1 for a check of a price, whose band " +
-					"is 0.8 to 1.25, to tell the two bases apart from a day's move (R8); its days of VTI before 2026-06-15 are not priced",
+					"is 0.8 to 1.25, to tell the two bases apart from a day's move; its days of VTI before 2026-06-15 are not priced",
 			},
 		},
 		{
@@ -2604,7 +2604,7 @@ func TestSpinOffs(t *testing.T) {
 	parent := Reason{
 		Code: "spin_off_parent", IDs: []string{"MMM"}, Refs: []string{"C1.1"},
 		Text: "C1.1, a Spin-off on 2026-06-05, may have spun shares off MMM, which the account held across it, and whether Schwab adjusts " +
-			"the closes of a spin-off's parent before it is not known (S6): its days of MMM before then are not priced",
+			"the closes of a spin-off's parent before it is not known (open question S6): its days of MMM before then are not priced",
 	}
 	window := Reason{
 		Code: "spin_off_window", IDs: []string{"SOLV"}, Refs: []string{"C1.1"},

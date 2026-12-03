@@ -318,7 +318,7 @@ func (a *account) rowDoubt(r *row) *doubt {
 			d.alt.addMicros(id, 2*m)
 		}
 		text = fmt.Sprintf("%s, a History %s row, takes the sign that History wrote, which neither an opening row of the contract "+
-			"nor an anchor holding it before its expiration settles (S3), and no stretch whose snapshots agree shows that it is right", r.Ref, r.Kind)
+			"nor an anchor holding it before its expiration settles (open question S3), and no stretch whose snapshots agree shows that it is right", r.Ref, r.Kind)
 	case r.Status == "PENDING":
 		code = "pending_row"
 		text = r.Ref + " is PENDING, so that Schwab may not have booked it, and no stretch whose snapshots agree shows that it did"
@@ -334,12 +334,12 @@ func (a *account) rowDoubt(r *row) *doubt {
 			r.Ref, flag, fmt.Sprintf(settles[flag], r.Ref))
 	case slices.Contains(r.Flags, "unpaired_sweep"):
 		code = "sweep_unpaired"
-		text = fmt.Sprintf("%s is a sweep without its opposite, so that whether the cash it moved left the account's value is in doubt (S7), "+
+		text = fmt.Sprintf("%s is a sweep without its opposite, so that whether the cash it moved left the account's value is in doubt (open question S7), "+
 			"and no stretch whose snapshots agree shows that it did", r.Ref)
 	case r.Kind == "MONEY_MARKET" && !shares && r.moved.cash != 0:
 		// A dollar a share, in millionths of a share.
 		code, d.alt = "money_market_cash", holdings{micros: map[string]int64{unseen("money market fund", ""): -r.moved.cash * 10_000}}
-		text = fmt.Sprintf("%s, a MONEY_MARKET row of cash and no fund's shares, may have moved as many shares of a money market fund (S8), "+
+		text = fmt.Sprintf("%s, a MONEY_MARKET row of cash and no fund's shares, may have moved as many shares of a money market fund (open question S8), "+
 			"and no stretch whose snapshots agree shows that it did not", r.Ref)
 	case slices.Contains(r.Flags, "tda_history") && tdaTrade.MatchString(r.Description) && len(r.Moves) == 0:
 		m := tdaTrade.FindStringSubmatch(r.Description)
@@ -349,7 +349,7 @@ func (a *account) rowDoubt(r *row) *doubt {
 		}
 		code, d.alt = "tda_trade", holdings{micros: map[string]int64{unseen("tda_trade", strings.ToUpper(strings.TrimSpace(m[2]))): way}}
 		text = fmt.Sprintf("%s, a row of TD Ameritrade's history whose description is a trade, moved no shares, so that the shares it traded "+
-			"may be in no row of the store (S12), and no stretch whose snapshots agree shows that they are", r.Ref)
+			"may be in no row of the store (open question S12), and no stretch whose snapshots agree shows that they are", r.Ref)
 	case slices.Contains(r.Flags, "symbol_unsure") && shares:
 		code, d.alt = "symbol_unsure", holdings{}
 		for id, m := range r.moved.micros {

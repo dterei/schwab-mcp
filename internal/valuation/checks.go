@@ -416,7 +416,7 @@ func (a *account) negative(id string, v history.ValInstrument) Reason {
 	case slices.ContainsFunc(a.rows, func(r *row) bool {
 		return r.Source == "file" && slices.Contains(identityChanges, strings.ToLower(r.Kind)) && r.moved.micros[id] != 0
 	}):
-		cause = "a change of its identity, which History writes as two rows of two securities, the new one's shares in and the old CUSIP's out (D24)"
+		cause = "a change of its identity, which History writes as two rows of two securities, the new one's shares in and the old CUSIP's out"
 	case v.Conflict != "":
 		cause = "two securities that share its id: " + v.Conflict
 	}
@@ -552,7 +552,7 @@ func (a *account) pairs(instruments map[string]history.ValInstrument) []pair {
 				out = append(out, pair{r, o, Reason{
 					Code: "sweep_split", Refs: []string{r.Ref, o.Ref},
 					Text: fmt.Sprintf("%s and %s, a sweep and its opposite, are booked on %s and %s, so that on the days between, one of them moves "+
-						"the account's cash and the other does not, though where a swept balance sits is not known (S7)", r.Ref, o.Ref, r.Day, o.Day),
+						"the account's cash and the other does not, though where a swept balance sits is not known (open question S7)", r.Ref, o.Ref, r.Day, o.Day),
 				}})
 			}
 		}
@@ -588,7 +588,7 @@ func (a *account) pairs(instruments map[string]history.ValInstrument) []pair {
 			out = append(out, pair{r, o, Reason{
 				Code: "assignment_unaligned", IDs: []string{id, v.Underlying}, Refs: []string{r.Ref, o.Ref},
 				Text: fmt.Sprintf("%s ends %s on %s, and %s trades %s of %s at its strike on %s, as an assignment or an exercise brings, "+
-					"so that on the days between, the account holds neither (S4)", r.Ref, id, r.Day, o.Ref, formatMicros(shares), v.Underlying, o.Day),
+					"so that on the days between, the account holds neither (open question S4)", r.Ref, id, r.Day, o.Ref, formatMicros(shares), v.Underlying, o.Day),
 			}})
 			break
 		}

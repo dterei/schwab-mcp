@@ -3,6 +3,8 @@ package valuation
 import (
 	"fmt"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -310,7 +312,10 @@ func TestIssuesOfManyRefs(t *testing.T) {
 
 // Each code's issue names its fix (§9 of the design): the command, with the
 // instrument, row or first day that it needs; or "none:" and why nothing
-// can; or "none yet:" and the open question that would. Of the basis of a
+// can; or "none yet:" and the rule to come, or the open question of
+// docs/ROADMAP.md, named "open question" and its label, that would. So
+// each fix names a command of schwabtx or starts "none:" or "none yet:",
+// which a case of each code that fix tells apart shows. Of the basis of a
 // price, a read of the prices after the split's fifth session settles
 // split_not_in_prices, but for a change of the closes about the split other
 // than the split of them that shows it, which no later read can settle,
@@ -321,7 +326,8 @@ func TestIssuesOfManyRefs(t *testing.T) {
 // before the issue's first, and one that a mark or a trade contradicts by
 // a later day, or by none. A share event is no share
 // event once you book its row a transfer, and its basis is else settled by
-// nothing yet; a spin-off's parent by a probe of S6. A doubt is settled by
+// nothing yet; and a spin-off's parent, whatever it is, by nothing yet but
+// the answer to open question S6. A doubt is settled by
 // the edit that counts its row as it should, with schwabtx status -review
 // -all, which lists the flags for information too, where its flag may be
 // one, as tda_history and not_in_files are; by -same when the two symbols
@@ -374,10 +380,12 @@ func TestIssueFixes(t *testing.T) {
 			{Ref: "T9", Why: "pending", Settle: "schwabtx edit T9 -count no, if Schwab did not book it"},
 		}},
 	}}
+	var tried []string
 	for _, c := range []struct {
 		issue Issue
 		fix   string
 	}{
+		{Issue{Code: "no_anchor", Refs: []string{"S3"}}, "a snapshot with current balances: schwabtx snapshot, then schwabtx import"},
 		{Issue{Code: "disagrees", Refs: []string{"S1", "S2"}}, "schwabtx edit C1.1 -link none, if no API row is it; or schwabtx edit C1.3 -link none, if no API row is it"},
 		{
 			Issue{Code: "disagrees", Refs: []string{"S2", "S3"}},
@@ -393,7 +401,11 @@ func TestIssueFixes(t *testing.T) {
 			"schwabtx edit T9 -count no, if Schwab did not book it; or schwabtx edit A2 -start auto, which withdraws your decision, " +
 				"when the account held something before the day it names",
 		},
-		{Issue{Code: "unknown_row", Refs: []string{"T7"}}, "schwabtx edit T7 -count no, if it moved nothing; else none yet: open question U10"},
+		{
+			Issue{Code: "unknown_row", Refs: []string{"T7"}},
+			"schwabtx edit T7 -count no, if it moved nothing; else none yet: open question U10, " +
+				"whether the series rounds an amount or a quantity that the store could not read",
+		},
 		{
 			Issue{
 				Code: "not_whole", Runs: [][2]nytime.Date{{"2026-08-04", "2026-11-05"}},
@@ -436,6 +448,10 @@ func TestIssueFixes(t *testing.T) {
 			Issue{Code: "fund_unverified", IDs: []string{"SWPPX"}},
 			"none for the days past; a snapshot of each day from now on prices it by its mark: schwabtx snapshot, then schwabtx import",
 		},
+		{
+			Issue{Code: "unpriced", IDs: []string{"912797LB1"}},
+			"none for the days past; a snapshot of each day from now on prices it by its mark: schwabtx snapshot, then schwabtx import",
+		},
 		{Issue{Code: "future", IDs: []string{"/ESZ26"}}, "none: the series does not value a future, or an option on one"},
 		{
 			Issue{Code: "zero_mark", IDs: []string{"00507V109"}, Refs: []string{"S1", "S7"}, Runs: [][2]nytime.Date{{"2026-11-06", "2026-11-08"}, {"2026-11-10", "2026-11-10"}}},
@@ -448,16 +464,28 @@ func TestIssueFixes(t *testing.T) {
 				"which withdraws your decision",
 		},
 		{
+			Issue{Code: "no_price_read", IDs: []string{"AAPL"}, Runs: [][2]nytime.Date{{"2026-05-08", "2026-05-10"}}},
+			"schwabtx prices -symbols AAPL -from 2026-05-08",
+		},
+		{
 			Issue{Code: "no_candle", IDs: []string{"AAPL"}, Runs: [][2]nytime.Date{{"2026-05-08", "2026-05-10"}}},
 			"schwabtx prices -symbols AAPL -from 2026-05-08, which reads the sessions of its days again; none for a halt",
 		},
 		{
 			Issue{Code: "share_event", IDs: []string{"VTI"}, Refs: []string{"T1"}},
 			"schwabtx edit T1 -category transfer_in, or -category transfer_out, when the row is a transfer of shares; else none yet: a decision " +
-				"of the event's basis, which a later version of the series' rules adds, or probe S6, whether Schwab adjusts its daily closes for a stock dividend",
+				"of the event's basis, which a later version of the series' rules adds, or open question S6, whether Schwab adjusts its daily closes " +
+				"for a stock dividend",
 		},
-		{Issue{Code: "spin_off_parent", IDs: []string{"MMM"}, Refs: []string{"C1.1"}}, "a probe of S6 (MMM's daily bars around 2024-04-01)"},
-		{Issue{Code: "spin_off_window", IDs: []string{"SOLV"}, Refs: []string{"C1.1"}}, "none yet: the spin-off's ex-date, which no row of the store gives (S6)"},
+		{
+			Issue{Code: "spin_off_parent", IDs: []string{"GE"}, Refs: []string{"C1.1"}},
+			"none yet: open question S6, whether Schwab adjusts the daily closes of a spin-off's parent, as GE may be, for the spin-off, " +
+				"which MMM's daily bars around its spin-off of 2024-04-01 would show",
+		},
+		{
+			Issue{Code: "spin_off_window", IDs: []string{"SOLV"}, Refs: []string{"C1.1"}},
+			"none yet: the spin-off's ex-date, which no row of the store gives (open question S6)",
+		},
 		{
 			Issue{Code: "quantity_basis_unknown", IDs: []string{"VTI"}, Refs: []string{"C1.2"}},
 			"none yet: a decision of the quantity of C1.2, which a later version of the series' rules adds; " +
@@ -465,7 +493,8 @@ func TestIssueFixes(t *testing.T) {
 		},
 		{
 			Issue{Code: "id_conflict", IDs: []string{"XYZ"}},
-			"schwabtx edit K:… -same K:…, of two keys of XYZ that are one security; if they are two, none yet: the series joins securities by their ids (U3)",
+			"schwabtx edit K:… -same K:…, of two keys of XYZ that are one security; if they are two, none yet: the series joins securities by their ids " +
+				"(open question U3)",
 		},
 		{
 			Issue{Code: "waiting_row", Refs: []string{"C1.3"}},
@@ -483,17 +512,22 @@ func TestIssueFixes(t *testing.T) {
 		},
 		{
 			Issue{Code: "sweep_unpaired", Refs: []string{"T7"}},
-			"schwabtx edit T7 -pair REF2, REF2 its opposite; else none yet: probe S7, where a swept balance sits in a snapshot",
+			"schwabtx edit T7 -pair REF2, REF2 its opposite; else none yet: open question S7, where a swept balance sits in a snapshot",
 		},
-		{Issue{Code: "money_market_cash", Refs: []string{"T8"}}, "none yet: probe S8, whether a MONEY_MARKET row moves a money market fund's shares"},
+		{
+			Issue{Code: "money_market_cash", Refs: []string{"T8"}},
+			"none yet: open question S8, whether a MONEY_MARKET row moves a money market fund's shares",
+		},
 		{
 			Issue{Code: "option_end_sign", IDs: []string{"XYZ260619P00045000"}, Refs: []string{"C1.6"}},
 			"export the account's History of the days of the option's opening trade on schwab.com, of every type and no symbol, then " +
-				"schwabtx import -all-types FILE, whose opening row settles its sign; else none yet: probe S3, the sign that History writes of an option's end",
+				"schwabtx import -all-types FILE, whose opening row settles its sign; else none yet: open question S3, the sign that History writes " +
+				"of an option's end",
 		},
 		{
 			Issue{Code: "tda_trade", Refs: []string{"C1.7"}},
-			"schwabtx status -review -all, which lists C1.7; none yet for the shares that it traded, which no row of the store moves (S12)",
+			"schwabtx status -review -all, which lists C1.7; none yet for the shares that it traded, which no row of the store moves " +
+				"(open question S12)",
 		},
 		{
 			Issue{Code: "symbol_unsure", Refs: []string{"C1.8"}},
@@ -513,13 +547,15 @@ func TestIssueFixes(t *testing.T) {
 		{
 			Issue{Code: "option_without_end", IDs: []string{"XYZ260619P00045000"}},
 			"export the account's History of the days of the option's end on schwab.com, of every type and no symbol, then schwabtx import " +
-				"-all-types FILE, which holds its Expired, Assigned or Exercised row; else none yet: probe S10, whether every option's end has a row",
+				"-all-types FILE, which holds its Expired, Assigned or Exercised row; else none yet: open question S10, whether every option's end " +
+				"has a row",
 		},
 		{
 			Issue{Code: "assignment_unaligned", IDs: []string{"XYZ220218P00045000", "XYZ"}, Refs: []string{"C2.10", "C2.11"}},
-			"none yet: aligning an assignment's or an exercise's trade with its option's end waits for a later version of the series' rules (S4)",
+			"none yet: aligning an assignment's or an exercise's trade with its option's end waits for a later version of the series' rules " +
+				"(open question S4)",
 		},
-		{Issue{Code: "sweep_split", Refs: []string{"T9", "T10"}}, "none yet: probe S7, where a swept balance sits in a snapshot"},
+		{Issue{Code: "sweep_split", Refs: []string{"T9", "T10"}}, "none yet: open question S7, where a swept balance sits in a snapshot"},
 		{
 			Issue{Code: "split_ratio_unknown", IDs: []string{"VTI"}, Refs: []string{"C1.1"}},
 			"none yet: a decision of the split's ratio, which a later version of the series' rules adds; " +
@@ -557,11 +593,24 @@ func TestIssueFixes(t *testing.T) {
 		if c.issue.AccountID == 0 {
 			c.issue.AccountID = 1
 		}
-		if got := s.fix(&c.issue); got != c.fix {
+		got := s.fix(&c.issue)
+		if got != c.fix {
 			t.Errorf("%s %v %v: the fix is\n%q, want\n%q", c.issue.Code, c.issue.IDs, c.issue.Refs, got, c.fix)
+		}
+		if !strings.HasPrefix(got, "none:") && !strings.HasPrefix(got, "none yet:") && !schwabtxCommand.MatchString(got) {
+			t.Errorf("%s: the fix %q names no command of schwabtx, and does not start none: or none yet:", c.issue.Code, got)
+		}
+		tried = append(tried, c.issue.Code)
+	}
+	for _, code := range switchCodes(t, "issues.go", "fix") {
+		if !slices.Contains(tried, code) {
+			t.Errorf("no case tries the fix of %s", code)
 		}
 	}
 }
+
+// schwabtxCommand matches a command of schwabtx in a text.
+var schwabtxCommand = regexp.MustCompile(`\bschwabtx [a-z]+\b`)
 
 // zeroFix returns the fix of zero_mark of 00507V109 whose first day is
 // first.

@@ -534,7 +534,9 @@ func TestReturnsUnexplainedUncrossable(t *testing.T) {
 	})
 	check("T2's amount unknown", s, refusal("a row of unknown amount or quantity keeps a rebuild from crossing it: the rows posted between them "+
 		"leave -750.40 of cash unexplained, what the store could not read of T2 taken as none",
-		"schwabtx edit T2 -count no, if it moved nothing; else none yet: open question U10; or schwabtx edit C1.1 -link none, if no API row is it"),
+		"schwabtx edit T2 -count no, if it moved nothing; else none yet: open question U10, "+
+			"whether the series rounds an amount or a quantity that the store could not read; "+
+			"or schwabtx edit C1.1 -link none, if no API row is it"),
 		[][2]nytime.Date{{"2026-04-24", "2026-05-08"}, {"2026-05-01", "2026-05-08"}, {"2026-05-04", "2026-05-06"}},
 		[][2]nytime.Date{{"2026-04-24", "2026-05-04"}, {"2026-05-06", "2026-05-10"}})
 
@@ -615,7 +617,8 @@ func TestReturnsFlowUnvalued(t *testing.T) {
 				"the rows posted between them leave nothing unexplained but what the store could not read of T2; the values of the period " +
 				"come from either side of it, and its flows, which are the rows', may not hold what they differ by, so that a " +
 				"return across the stretch may count it as gain or loss",
-			Fix: "schwabtx edit T2 -count no, if it moved nothing; else none yet: open question U10",
+			Fix: "schwabtx edit T2 -count no, if it moved nothing; else none yet: open question U10, " +
+				"whether the series rounds an amount or a quantity that the store could not read",
 		},
 		{
 			Code: "flow_unvalued", IDs: []string{"AAPL"}, Refs: []string{"T1"},
@@ -625,7 +628,8 @@ func TestReturnsFlowUnvalued(t *testing.T) {
 		{
 			Code: "flow_unvalued", Refs: []string{"T2"},
 			Text: "Schwab ...001: T2, a flow of 2026-05-04, has no value: the store could not read its amount exactly",
-			Fix:  "schwabtx edit T2 -count no, if it moved nothing; else none yet: open question U10",
+			Fix: "schwabtx edit T2 -count no, if it moved nothing; else none yet: open question U10, " +
+				"whether the series rounds an amount or a quantity that the store could not read",
 		},
 	}
 	if len(aapl) != 1 || !slices.Equal(aapl[0].IDs, []string{"AAPL"}) || !reflect.DeepEqual(r.Refused, want) {
@@ -706,7 +710,8 @@ func TestReturnsUnclassifiedRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := s.Returns(1, "2026-05-01", "2026-05-05")
-	unknownRow := "schwabtx edit %s -count no, if it moved nothing; else none yet: open question U10"
+	unknownRow := "schwabtx edit %s -count no, if it moved nothing; else none yet: open question U10, " +
+		"whether the series rounds an amount or a quantity that the store could not read"
 	want := []Refusal{
 		{
 			Code: "flows_unclassified", Refs: []string{"T1", "T2", "T8"},

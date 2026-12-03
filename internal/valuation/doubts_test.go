@@ -200,18 +200,18 @@ func TestDoubtfulRows(t *testing.T) {
 		}},
 		{sweep, true, holdingsOf(-50000), Reason{
 			Code: "sweep_unpaired", Refs: []string{"T2"},
-			Text: "T2 is a sweep without its opposite, so that whether the cash it moved left the account's value is in doubt (S7), " +
+			Text: "T2 is a sweep without its opposite, so that whether the cash it moved left the account's value is in doubt (open question S7), " +
 				"and no stretch whose snapshots agree shows that it did",
 		}},
 		{moneyMarket, true, holdingsOf(-50000), Reason{
 			Code: "money_market_cash", Refs: []string{"T3"},
-			Text: "T3, a MONEY_MARKET row of cash and no fund's shares, may have moved as many shares of a money market fund (S8), " +
+			Text: "T3, a MONEY_MARKET row of cash and no fund's shares, may have moved as many shares of a money market fund (open question S8), " +
 				"and no stretch whose snapshots agree shows that it did not",
 		}},
 		{tda, true, holdingsOf(-123400), Reason{
 			Code: "tda_trade", Refs: []string{"C1.2"},
 			Text: "C1.2, a row of TD Ameritrade's history whose description is a trade, moved no shares, so that the shares it traded " +
-				"may be in no row of the store (S12), and no stretch whose snapshots agree shows that they are",
+				"may be in no row of the store (open question S12), and no stretch whose snapshots agree shows that they are",
 		}},
 		{linked, false, holdings{}, Reason{
 			Code: "linked_api_uncounted", Refs: []string{"C1.3"},
@@ -592,7 +592,7 @@ func TestOptionEndSign(t *testing.T) {
 	want := Reason{
 		Code: "option_end_sign", IDs: []string{call}, Refs: []string{"C1.1"},
 		Text: "C1.1, a History Expired row, takes the sign that History wrote, which neither an opening row of the contract nor an anchor holding it " +
-			"before its expiration settles (S3), and no stretch whose snapshots agree shows that it is right",
+			"before its expiration settles (open question S3), and no stretch whose snapshots agree shows that it is right",
 	}
 	if r := reasonOf(t, s, "2026-05-07", "option_end_sign"); !sameReason(r, want) {
 		t.Errorf("an Expired row that nothing settles: the reason is\n%+v, want\n%+v", r, want)

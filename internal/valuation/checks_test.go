@@ -170,7 +170,7 @@ func TestReverseSplitRows(t *testing.T) {
 		Code: "negative_holding", IDs: []string{"123456789"},
 		Text: "a path holds 123456789 below 0, by more than History's places allow, from a day on which no row opens a short of it, and on the " +
 			"market date of no anchor that holds it short as much as the path does: likely a change of its identity, which History writes as two rows " +
-			"of two securities, the new one's shares in and the old CUSIP's out (D24); the row at fault may be on any day between there and the " +
+			"of two securities, the new one's shares in and the old CUSIP's out; the row at fault may be on any day between there and the " +
 			"path's anchor, so that none of the path's days is known",
 	}
 	if r := reasonOf(t, s, "2026-06-04", "negative_holding"); !sameReason(r, want) {
@@ -365,7 +365,7 @@ func TestAssignmentWindow(t *testing.T) {
 	want := Reason{
 		Code: "assignment_unaligned", IDs: []string{put, "XYZ"}, Refs: []string{"C2.10", "C2.11"},
 		Text: "C2.10 ends " + put + " on 2022-02-18, and C2.11 trades 100 of XYZ at its strike on 2022-02-23, as an assignment or an exercise brings, " +
-			"so that on the days between, the account holds neither (S4)",
+			"so that on the days between, the account holds neither (open question S4)",
 	}
 	if r := reasonOf(t, s, "2022-02-18", "assignment_unaligned"); !sameReason(r, want) {
 		t.Errorf("the reason is\n%+v, want\n%+v", r, want)
@@ -397,7 +397,7 @@ func TestSweepSplit(t *testing.T) {
 	want := Reason{
 		Code: "sweep_split", Refs: []string{"T1", "T2"},
 		Text: "T1 and T2, a sweep and its opposite, are booked on 2026-05-04 and 2026-05-05, so that on the days between, one of them moves " +
-			"the account's cash and the other does not, though where a swept balance sits is not known (S7)",
+			"the account's cash and the other does not, though where a swept balance sits is not known (open question S7)",
 	}
 	if r := reasonOf(t, s, "2026-05-04", "sweep_split"); !sameReason(r, want) {
 		t.Errorf("the reason is\n%+v, want\n%+v", r, want)

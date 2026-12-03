@@ -468,6 +468,7 @@ type Issue struct {
 	// cause once, naming the anchors or the reads of Refs: each when they
 	// are three or fewer, else how many and the first and the last. Fix is
 	// the command that fixes it, or "none:" and why, or "none yet:" and the
-	// open question that would (§9 of the design).
+	// rule to come, or the open question of docs/ROADMAP.md, that would
+	// (§9 of the design).
 	Text, Fix string
 }

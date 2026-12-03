@@ -148,7 +148,7 @@ var settles = map[string]string{
 	"unpaired_sweep":     "schwabtx edit %s -pair REF2, REF2 its opposite",
 	"pending":            "schwabtx edit %s -count no, if Schwab did not book it",
 	"posting_assumed":    "none: the store does not know when %s was posted",
-	"unknown_row":        "schwabtx edit %s -count no, if it moved nothing; else none yet: open question U10",
+	"unknown_row":        "schwabtx edit %s -count no, if it moved nothing; else none yet: open question U10, whether the series rounds an amount or a quantity that the store could not read",
 }
 
 // candidates returns the rows that may explain Δ, delta, of the stretch

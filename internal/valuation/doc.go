@@ -256,10 +256,10 @@
 // day before it may come from, or may have held when rows in doubt, or
 // rows whose quantity may be restated, leave what it held so, may be its
 // parent, whose closes Schwab may adjust for it by a factor that the store
-// cannot measure (S6), so that its days before it are unpriced
-// (spin_off_parent); and the new shares' days within five sessions either
-// side of it, where the parent's drop and their arrival may fall on
-// different days (spin_off_window). A counted row whose
+// cannot measure (open question S6 of docs/ROADMAP.md), so that its days
+// before it are unpriced (spin_off_parent); and the new shares' days within
+// five sessions either side of it, where the parent's drop and their
+// arrival may fall on different days (spin_off_window). A counted row whose
 // quantity another export gives otherwise may be on the basis of a later
 // split (quantity_basis_unknown): its own price, checked against its day's
 // close times B, settles it, or a stretch whose snapshots agree, and else
@@ -278,10 +278,11 @@
 // verifies no fund's closes. A History row linked to an API row never
 // counts, so that the API row's quantity is the one used, which RS §3.3
 // shows on its day's basis, though whether the API restates one is still
-// open (S2). A change of identity, as a reverse split, is two rows of two
-// securities (D24), which the uniform rule applies to, and whose old CUSIP
-// a path holds below 0. An id that two securities may share, which your
-// decision or two CUSIPs say, is never priced (id_conflict).
+// open (open question S2 of docs/ROADMAP.md). A change of identity, as a
+// reverse split, is two rows of two securities (D24), which the uniform
+// rule applies to, and whose old CUSIP a path holds below 0. An id that two
+// securities may share, which your decision or two CUSIPs say, is never
+// priced (id_conflict).
 //
 // Your decision that a security was worth nothing from a day (U5, as
 // revision F3 has it: schwabtx edit K:… -worthless DATE), as a delisted

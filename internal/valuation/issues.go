@@ -219,8 +219,9 @@ func refsText(refs []string, noun string) string {
 
 // fix returns what fixes the issue i of s, by its code (§9 of the design):
 // the command, with the instrument, row or day that it names; or "none:"
-// and why nothing can; or "none yet:" and the open question, or the rule
-// to come, that would.
+// and why nothing can; or "none yet:" and the rule to come, or the open
+// question of docs/ROADMAP.md, named "open question" and its label, that
+// would.
 func (s *Series) fix(i *Issue) string {
 	id, ref := "", ""
 	if len(i.IDs) > 0 {
@@ -286,18 +287,19 @@ func (s *Series) fix(i *Issue) string {
 		return fmt.Sprintf("schwabtx prices -symbols %s -from %s, which reads the sessions of its days again; none for a halt", id, i.Runs[0][0])
 	case "share_event":
 		return fmt.Sprintf("schwabtx edit %s -category transfer_in, or -category transfer_out, when the row is a transfer of shares; "+
-			"else none yet: a decision of the event's basis, which a later version of the series' rules adds, or probe S6, "+
+			"else none yet: a decision of the event's basis, which a later version of the series' rules adds, or open question S6, "+
 			"whether Schwab adjusts its daily closes for a stock dividend", ref)
 	case "spin_off_parent":
-		return "a probe of S6 (MMM's daily bars around 2024-04-01)"
+		return fmt.Sprintf("none yet: open question S6, whether Schwab adjusts the daily closes of a spin-off's parent, as %s may be, "+
+			"for the spin-off, which MMM's daily bars around its spin-off of 2024-04-01 would show", id)
 	case "spin_off_window":
-		return "none yet: the spin-off's ex-date, which no row of the store gives (S6)"
+		return "none yet: the spin-off's ex-date, which no row of the store gives (open question S6)"
 	case "quantity_basis_unknown":
 		return fmt.Sprintf("none yet: a decision of the quantity of %s, which a later version of the series' rules adds; "+
 			"schwabtx status -review names the export that gives it another", ref)
 	case "id_conflict":
 		return fmt.Sprintf("schwabtx edit K:… -same K:…, of two keys of %s that are one security; if they are two, none yet: "+
-			"the series joins securities by their ids (U3)", id)
+			"the series joins securities by their ids (open question U3)", id)
 	case "waiting_row":
 		return fmt.Sprintf("schwabtx edit %s -link T… with the API row that is it, or -link none to count it from the file; "+
 			"schwabtx status -review lists it", ref)
@@ -311,15 +313,16 @@ func (s *Series) fix(i *Issue) string {
 		return fmt.Sprintf(settles["pending"]+"; else a stretch over it whose snapshots agree, as, when it is posted after the account's last snapshot, "+
 			"one to a snapshot taken after it: schwabtx snapshot, then schwabtx import", ref)
 	case "sweep_unpaired":
-		return fmt.Sprintf(settles["unpaired_sweep"]+"; else none yet: probe S7, where a swept balance sits in a snapshot", ref)
+		return fmt.Sprintf(settles["unpaired_sweep"]+"; else none yet: open question S7, where a swept balance sits in a snapshot", ref)
 	case "money_market_cash":
-		return "none yet: probe S8, whether a MONEY_MARKET row moves a money market fund's shares"
+		return "none yet: open question S8, whether a MONEY_MARKET row moves a money market fund's shares"
 	case "option_end_sign":
 		return "export the account's History of the days of the option's opening trade on schwab.com, of every type and no symbol, then " +
-			"schwabtx import -all-types FILE, whose opening row settles its sign; else none yet: probe S3, the sign that History writes of an option's end"
+			"schwabtx import -all-types FILE, whose opening row settles its sign; else none yet: open question S3, the sign that History writes of an option's end"
 	case "tda_trade":
 		// tda_history is a flag for information, which -all lists.
-		return fmt.Sprintf("schwabtx status -review -all, which lists %s; none yet for the shares that it traded, which no row of the store moves (S12)", ref)
+		return fmt.Sprintf("schwabtx status -review -all, which lists %s; none yet for the shares that it traded, which no row of the store moves "+
+			"(open question S12)", ref)
 	case "symbol_unsure":
 		return "schwabtx edit K:… -same K:…, if one security changed its ticker; else schwabtx edit K:… -differ K:…, as schwabtx status -review names the keys"
 	case "posting_assumed":
@@ -335,11 +338,12 @@ func (s *Series) fix(i *Issue) string {
 			"none yet: an option's end, or a change of identity, which a later version of the series' rules chains"
 	case "option_without_end":
 		return "export the account's History of the days of the option's end on schwab.com, of every type and no symbol, then " +
-			"schwabtx import -all-types FILE, which holds its Expired, Assigned or Exercised row; else none yet: probe S10, whether every option's end has a row"
+			"schwabtx import -all-types FILE, which holds its Expired, Assigned or Exercised row; else none yet: open question S10, " +
+			"whether every option's end has a row"
 	case "assignment_unaligned":
-		return "none yet: aligning an assignment's or an exercise's trade with its option's end waits for a later version of the series' rules (S4)"
+		return "none yet: aligning an assignment's or an exercise's trade with its option's end waits for a later version of the series' rules (open question S4)"
 	case "sweep_split":
-		return "none yet: probe S7, where a swept balance sits in a snapshot"
+		return "none yet: open question S7, where a swept balance sits in a snapshot"
 	case "split_ratio_unknown":
 		return "none yet: a decision of the split's ratio, which a later version of the series' rules adds; " +
 			"or, when the rows around the credit lack one, export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE"

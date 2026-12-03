@@ -40,13 +40,14 @@ var shareActions = []string{"stock div dist"}
 // spinOff is the action of a History row of a spin-off, in lower case.
 const spinOff = "spin-off"
 
-// spinOffParentsUnadjusted is probe S6's answer, true once it shows that
-// Schwab serves a spin-off's parent's closes before the spin-off as they
-// happened, unadjusted for it, so that what an account held of the parent
-// is on their basis on every day. Until then, whether Schwab adjusts them,
-// by a factor that the store cannot measure, is not known, and an
-// account's days of each instrument that may be a parent are not priced
-// before the spin-off (spin_off_parent, R6).
+// spinOffParentsUnadjusted is the answer to open question S6 of
+// docs/ROADMAP.md, true once it shows that Schwab serves a spin-off's
+// parent's closes before the spin-off as they happened, unadjusted for it,
+// so that what an account held of the parent is on their basis on every
+// day. Until then, whether Schwab adjusts them, by a factor that the store
+// cannot measure, is not known, and an account's days of each instrument
+// that may be a parent are not priced before the spin-off (spin_off_parent,
+// R6).
 const spinOffParentsUnadjusted = false
 
 // isShareEvent reports whether x, a counted row, is a share event (D23):

@@ -1976,7 +1976,11 @@ that the series takes as one security by their id; `worthless`,
 `-gaps` groups each account's reasons by cause into issues, each with its
 runs of days, how many days it keeps missing and how many it alone does,
 and its fix, which names only commands that exist, or says that there is
-none yet, and why:
+none yet, and why: a rule that a later version of the series adds, or an
+[open question](ROADMAP.md#open-questions) that the series names by its
+label, as `open question S7`, which the roadmap states with what the series
+does until it is settled and what would settle it. A label is no
+snapshot's ref.
 
 | Code | Its fix |
 | --- | --- |
@@ -1987,23 +1991,23 @@ none yet, and why:
 | `before_calendar` | none: no session prices a day before 2000-01-03 |
 | `future` | none: the series does not value a future, or an option on one |
 | `disagrees` | the commands of the stretch's candidates, such as `schwabtx edit C… -link none`, `-count yes` or `-count no`; of a stretch from your start, `schwabtx edit A… -start auto` too |
-| `unknown_row` | `schwabtx edit REF -count no`, if it moved nothing; else none yet |
+| `unknown_row` | `schwabtx edit REF -count no`, if it moved nothing; else none yet: open question U10 |
 | `waiting_row`, `linked_api_uncounted` | `schwabtx edit REF -link T…` with the API row that is it, or `-link none`, which counts it from the file; of a linked row, `schwabtx edit T… -count yes` of the API row, if that stands |
-| `doubtful_row`, `tda_trade` | `schwabtx status -review -all`, then the edit of the row that the issue's text names; none yet for the shares that a TDA trade moved |
+| `doubtful_row`, `tda_trade` | `schwabtx status -review -all`, then the edit of the row that the issue's text names; none yet for the shares that a TDA trade moved: open question S12 |
 | `pending_row` | `schwabtx edit REF -count no`, if Schwab did not book it; else a stretch over it whose snapshots agree |
-| `sweep_unpaired` | `schwabtx edit REF -pair REF2`, REF2 its opposite; else none yet |
+| `sweep_unpaired` | `schwabtx edit REF -pair REF2`, REF2 its opposite; else none yet: open question S7 |
 | `symbol_unsure` | `schwabtx edit K:… -same K:…`, if one security changed its ticker; else `-differ` |
 | `posting_assumed` | none: only a stretch from the snapshot whose snapshots agree shows when the row was posted |
-| `option_end_sign` | a History export of the days of the option's opening trade; else none yet |
-| `negative_holding`, `option_without_end`, `split_without_row`, `split_ratio_unknown` | a History export of the days, of every type and no symbol, with the row that the store lacks; of a holding below 0, `schwabtx edit K:… -same K:…` when a row moves another key of the security; else none yet, as the fix says |
+| `option_end_sign` | a History export of the days of the option's opening trade; else none yet: open question S3 |
+| `negative_holding`, `option_without_end`, `split_without_row`, `split_ratio_unknown` | a History export of the days, of every type and no symbol, with the row that the store lacks; of a holding below 0, `schwabtx edit K:… -same K:…` when a row moves another key of the security; else none yet, as the fix says: of an option without its end, open question S10 |
 | `no_price_read`, `no_candle`, `split_not_in_prices` | `schwabtx prices -symbols SYM -from DATE`; of a split, run after the fifth session after its credit; none for a halt |
 | `basis_mismatch`, `price_check_failed` | a History export with the split's row; or `schwabtx edit K:… -differ K:…`, for a ticker that two companies used |
 | `unpriced`, `fund_unverified` | none for the days past; a snapshot of each day from now on prices it by its mark |
 | `zero_mark` | `schwabtx edit K:… -worthless DATE`, when the security was worth nothing from DATE |
 | `worthless_contradicted` | `schwabtx edit K:… -worthless DATE` of a later day, or `auto` |
-| `id_conflict` | `schwabtx edit K:… -same K:…`, of two keys that are one security |
-| `share_event` | `schwabtx edit REF -category transfer_in` or `transfer_out`, when the row is a transfer of shares; else none yet |
-| `quantity_basis_unknown`, `adjustment_unknown`, `spin_off_parent`, `spin_off_window`, `assignment_unaligned`, `sweep_split`, `money_market_cash` | none yet: a decision or a probe that a later version of the rules adds, as the fix says |
+| `id_conflict` | `schwabtx edit K:… -same K:…`, of two keys that are one security; of two securities, none yet: open question U3 |
+| `share_event` | `schwabtx edit REF -category transfer_in` or `transfer_out`, when the row is a transfer of shares; else none yet: a decision of its basis, or open question S6 |
+| `quantity_basis_unknown`, `adjustment_unknown`, `spin_off_parent`, `spin_off_window`, `assignment_unaligned`, `sweep_split`, `money_market_cash` | none yet: a decision that a later version of the rules adds, or open question Q8, S4, S6, S7 or S8, as the fix says |
 
 A command that a fix, a candidate or the table prints acts on the store
 that `values` read: with `-store PATH`, of a store other than the one that

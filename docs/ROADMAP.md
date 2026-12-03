@@ -799,6 +799,77 @@ it.
   refresh token. The login code copes either way, but each answer saves
   requests. Probe: Q15, in the default run.
 
+The valuation series of milestone 4 (`schwabtx values`) waits on the
+questions below as well, which the live mode has no probe for yet. Until
+one is settled, the series leaves missing the days that its answer could
+change, unless a stretch between two snapshots that agree settles them,
+and its reasons and fixes name it by its label, as "open question S7": a
+label, not a snapshot's ref.
+
+- **S2. Does Schwab restate a trade's quantity after a later split, in the
+  API's rows or in a later History export?** The series takes an API row's
+  quantity as of its day, and holds a History row whose quantity another
+  export gives otherwise in doubt (`quantity_basis_unknown`) until its own
+  price or such a stretch settles it. A `transactions -json` read and a
+  History export of the same trades, either side of a split, would settle
+  it.
+- **S3. Which sign does a History export give an option's Expired,
+  Assigned and Exercised rows, of a long and of a short?** The series takes
+  the sign that brings the contract to 0 from its opening row, or from a
+  snapshot that holds it before its expiration, and holds a row that
+  neither settles in doubt (`option_end_sign`). One real export with the end
+  of a long option and of a short one would settle it.
+- **S4. On which day do History and the API book the stock trade of an
+  assignment or an exercise?** When it is booked on a later day than the
+  option's end, the days between, on which the account holds neither, are
+  missing (`assignment_unaligned`). The same export, and probe Q11, would
+  settle it.
+- **S6. Do Schwab's daily closes adjust for a stock dividend or a spin-off,
+  as they do for a split?** A check of a price before a stock dividend
+  settles which basis its closes are on when one basis alone fits, and else
+  the days to five sessions after it are not priced (`share_event`); a
+  spin-off's parent is not priced before it (`spin_off_parent`), nor are the
+  new shares on the days within five sessions either side of it
+  (`spin_off_window`). The daily bars of AMC around 2022-08-22 and of MMM
+  around 2024-04-01, against the closes published then, would settle it.
+- **S7. Where does a bank sweep's balance sit in a snapshot (in `savings`,
+  in a position of the sweep's fund, or outside the account), and do sweep
+  rows move `cashBalance`?** The series nets a sweep with its opposite,
+  leaves the days between them missing when they are booked on two days
+  (`sweep_split`), and holds a sweep without its opposite in doubt
+  (`sweep_unpaired`). A snapshot and the transactions of an account with a
+  bank sweep would settle it.
+- **S8. Does a MONEY_MARKET row carry the fund's shares that it moves, and
+  is the purchase of a money market fund a TRADE row of a MUTUAL_FUND?** The
+  series holds a MONEY_MARKET row of cash and no shares in doubt
+  (`money_market_cash`), since it may have moved as many shares of such a
+  fund. Probe Q11, on an account that buys a money market fund, would
+  settle it.
+- **S10. Does every option that expires get a row of its end, in the API
+  and in History, or can a position just vanish?** A path that holds an
+  option after its expiration leaves its days missing
+  (`option_without_end`). Probe Q11 over the expiration of an option held,
+  with a snapshot before it and one after, would settle it.
+- **S12. Does a TD Ameritrade account's trade in History carry a symbol and
+  a quantity, or only its description?** The series holds such a row that
+  moves no shares in doubt (`tda_trade`), since the shares it traded may be
+  in no row of the store. One History export of an account converted from
+  TD Ameritrade would settle it.
+- **U3. Should the series join the store's securities by their ids, the
+  ticker, OCC symbol or CUSIP that the exports give, or by the store's own
+  keys?** It joins them by their ids, noting it (`joined_by_id`), and never
+  prices an id that two securities may share (`id_conflict`), as a ticker
+  that two companies used: when they are one, `schwabtx edit K:… -same K:…`
+  says so, and when they are two, the series cannot yet tell what an
+  account held of each. No probe: it is a question of design.
+- **U10. Should a row whose amount or quantity the store could not read
+  break the paths across it, or count at the figure its source gave,
+  rounded, with a note?** It breaks them (`unknown_row`), unless you say
+  that the row moved nothing (`schwabtx edit REF -count no`). Such rows are
+  rare: the store reads every figure that is exact, or within binary noise
+  of it (see [the store's units](store.md#units-and-times)). No probe: it is
+  a question of design.
+
 ## Risks
 
 - **Schwab changes the rules.** It could restrict API access for AI agents or

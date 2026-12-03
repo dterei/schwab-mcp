@@ -278,7 +278,9 @@ func testStretchCrossable(t *testing.T) {
 	undated := apiRow("T4", "", time.Time{}, 100)
 	s := stretchOf(t, week, []history.ValRow{between}, nil, s1, s2)
 	want := Stretch{AccountID: 1, From: "S1", To: "S2", Candidates: []Candidate{{
-		Ref: "T1", Why: "unknown_row", Settle: "schwabtx edit T1 -count no, if it moved nothing; else none yet: open question U10",
+		Ref: "T1", Why: "unknown_row",
+		Settle: "schwabtx edit T1 -count no, if it moved nothing; else none yet: open question U10, " +
+			"whether the series rounds an amount or a quantity that the store could not read",
 	}}}
 	if !reflect.DeepEqual(s, want) {
 		t.Errorf("a row of unknown amount between:\n%+v\nwant\n%+v", s, want)
@@ -298,7 +300,9 @@ func testStretchCrossable(t *testing.T) {
 	a := accounts(t, covering(inputOf([]history.ValRow{shares}, nil, s1, snapshotOf(t, "S2", 1, s2.FetchedAt, 90000)), "api", week...))[1]
 	ss := a.stretches
 	want = Stretch{AccountID: 1, From: "S1", To: "S2", Candidates: []Candidate{{
-		Ref: "T8", Why: "unknown_row", Settle: "schwabtx edit T8 -count no, if it moved nothing; else none yet: open question U10",
+		Ref: "T8", Why: "unknown_row",
+		Settle: "schwabtx edit T8 -count no, if it moved nothing; else none yet: open question U10, " +
+			"whether the series rounds an amount or a quantity that the store could not read",
 	}}}
 	if len(ss) != 1 || !reflect.DeepEqual(ss[0], want) {
 		t.Errorf("a row of unknown quantity between:\n%+v\nwant\n%+v", ss, want)

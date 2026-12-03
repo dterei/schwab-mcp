@@ -794,7 +794,7 @@ func (f *facts) spinOffs(ip *instrumentPrices, id string) {
 			k = cut{before: e.day, reason: Reason{
 				Code: "spin_off_parent", IDs: []string{id}, Refs: []string{r.Ref},
 				Text: fmt.Sprintf("%s, a %s on %s, may have spun shares off %s, which the account held across it, and whether Schwab adjusts "+
-					"the closes of a spin-off's parent before it is not known (S6): its days of %s before then are not priced", r.Ref, r.Kind, e.day, id, id),
+					"the closes of a spin-off's parent before it is not known (open question S6): its days of %s before then are not priced", r.Ref, r.Kind, e.day, id, id),
 			}}
 		case e.kind == eventSpun:
 			from, okFrom := session(e.day, -splitSessions)
@@ -845,9 +845,9 @@ func (f *facts) revisions(ip *instrumentPrices, id string) []*revision {
 			x.trusted = x.ratio.Num*5 <= x.ratio.Den*4 || x.ratio.Num*4 >= x.ratio.Den*5
 			continue
 		}
-		what := "as an adjustment for a dividend would be, which Schwab is not known to make (Q8)"
+		what := "as an adjustment for a dividend would be, which Schwab is not known to make (open question Q8)"
 		if a.Factor > 1 {
-			what = "and raises them, as no adjustment that Schwab is known to make does (Q8)"
+			what = "and raises them, as no adjustment that Schwab is known to make does (open question Q8)"
 		}
 		ip.cuts = append(ip.cuts, cut{before: x.last, reason: Reason{
 			Code: "adjustment_unknown", IDs: []string{id}, Refs: []string{a.Older, a.Newer},
@@ -1217,7 +1217,7 @@ func (c *credit) eventCut(id string, read *history.ValPriceRead) (cut, bool) {
 				"or two such checks disagree", took, formatFactor(f)))
 			if within25(c.rho) {
 				why = c.shareEvent(id, fmt.Sprintf("%s, a ratio of %s, too near 1 for a check of a price, whose band is 0.8 to 1.25, to tell "+
-					"the two bases apart from a day's move (R8)", took, formatFactor(f)))
+					"the two bases apart from a day's move", took, formatFactor(f)))
 			}
 		}
 		return cut{before: end, reason: why}, true
