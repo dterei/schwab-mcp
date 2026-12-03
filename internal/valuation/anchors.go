@@ -2,8 +2,10 @@ package valuation
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dterei/schwab-mcp/internal/history"
 	"github.com/dterei/schwab-mcp/internal/nyse"
@@ -313,6 +315,74 @@ func (a *account) open() {
 			Text: fmt.Sprintf("%s was fetched inside the posting window of %s, which it takes as posted by their posted dates: "+
 				"before it when posted on the day it was fetched, at or after 16:00 New York", x.Snapshot, strings.Join(refs, ", ")),
 		})
+	}
+}
+
+// prevSessions compares, of each of a's admitted snapshots, the quantities
+// of the session before its market date that Schwab sent in its positions,
+// previousSessionLongQuantity less previousSessionShortQuantity, summed by
+// instrument, with what a held of each instrument at the end of that
+// session's day by the path back from the anchor of a's chain fetched at
+// the snapshot's instant, which holds what the snapshot holds (conflicts):
+// they agree when each differs from it by no more than 50 millionths for
+// each History row of the instrument that enters that path, as a
+// stretch's quantities may (Anchor.PrevSessionAgrees), and else the
+// snapshot is noted prev_session_differs. That is the data of open
+// question S13, whether those quantities are what the account held at the
+// close of the session before, and nothing reads it: it changes no day's
+// value, mark or reasons. A snapshot is not compared when it has no
+// position, when one of its positions carries neither quantity, or when
+// something breaks the path back to the day (back): a day that no carrier
+// covers, a row of unknown amount, quantity or day that may enter it, or a
+// doubt that no stretch settles. It runs once a's doubts are settled.
+func (a *account) prevSessions() {
+	for _, x := range a.anchors {
+		if !x.Admitted || len(x.snap.Positions) == 0 {
+			continue
+		}
+		prev := map[string]int64{}
+		for _, p := range x.snap.Positions {
+			if p.PrevLongMicros == nil && p.PrevShortMicros == nil {
+				prev = nil
+				break
+			}
+			if p.PrevLongMicros != nil {
+				prev[p.Instrument] += *p.PrevLongMicros
+			}
+			if p.PrevShortMicros != nil {
+				prev[p.Instrument] -= *p.PrevShortMicros
+			}
+		}
+		k, _ := slices.BinarySearchFunc(a.chain, x.FetchedAt, func(y *anchor, t time.Time) int { return y.FetchedAt.Compare(t) })
+		for k < len(a.chain) && a.chain[k].FetchedAt.Equal(x.FetchedAt) && a.chain[k].Kind != KindSnapshot {
+			k++
+		}
+		d, ok := session(x.MarketDate, -1)
+		if prev == nil || k == len(a.chain) || !a.chain[k].FetchedAt.Equal(x.FetchedAt) || !ok || len(a.back(a.chain[k], d)) > 0 {
+			continue
+		}
+		y := a.chain[k]
+		rebuilt := y.open.clone()
+		rebuilt.add(a.sums.at(d), 1)
+		var ids, differ []string
+		for _, id := range slices.Sorted(maps.Keys(prev)) {
+			// The History rows of the instrument that enter the path are
+			// counted only when the difference may be within them.
+			diff := abs(prev[id] - rebuilt.micros[id])
+			if diff == 0 || diff <= historyTolerance*int64(len(a.history[id])) && diff <= historyTolerance*int64(a.historyRows(y, d, id)) {
+				continue
+			}
+			ids = append(ids, id)
+			differ = append(differ, fmt.Sprintf("%s %s, rebuilt %s", id, formatMicros(prev[id]), formatMicros(rebuilt.micros[id])))
+		}
+		x.PrevSessionAgrees = new(len(differ) == 0)
+		if len(differ) > 0 {
+			x.Notes = append(x.Notes, Reason{
+				Code: "prev_session_differs", IDs: ids, Refs: []string{x.Snapshot},
+				Text: fmt.Sprintf("%s's quantities of %s, the session before its market date, as Schwab sent them, are not those that the rows "+
+					"rebuild back from it at the end of that day: %s (open question S13)", x.Snapshot, d, strings.Join(differ, "; ")),
+			})
+		}
 	}
 }
 

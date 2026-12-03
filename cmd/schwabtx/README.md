@@ -592,7 +592,10 @@ it, each holding at the close of the day's last session, or, of what has
 no close, such as an option, at Schwab's mark in the snapshot; rebuilt when
 the rows rebuild its holdings from a snapshot before or after it, across
 days that Schwab's rows or a complete History export cover, each holding
-at its close; and missing otherwise, written `-`, never 0. The table has a
+at its close; and missing otherwise, written `-`, never 0. A dividend
+counts on its pay date, the day that its row is booked, since the store
+keeps no ex-dates: from its ex-date, on which the close drops by it, to
+its pay date, each day's value is short of the dividend. The table has a
 row for each day of up to 62 days, else for each month's last day, and
 both ends always; then each account's runs of marks; then, of each account
 and of the total, its value on the first and the last day, what flowed in

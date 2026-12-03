@@ -1,12 +1,15 @@
 package valuation
 
 import (
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dterei/schwab-mcp/internal/history"
+	"github.com/dterei/schwab-mcp/internal/nytime"
 )
 
 // demoSnapshots returns the demo store's first snapshot of each account as
@@ -294,4 +297,112 @@ func TestAnchorAdmission(t *testing.T) {
 	if a := admitted(withFund); !a.Admitted || a.CashCents != 150000 || a.CashFrom != cashFromLiquidation {
 		t.Errorf("the fallback, with a money market fund of 500.00 in the liquidation value: %+v, want admitted with cash 1500.00 from it", a.Anchor)
 	}
+}
+
+// TestPrevSession holds the comparison of open question S13: of each
+// admitted snapshot, the quantities of the session before its market date
+// that Schwab sent agree with what the rows rebuild back from it at the
+// end of that session's day, as of S1, with no trade between, and of S2,
+// whose day's buy of 2 VTI the path undoes; they differ, noted
+// prev_session_differs with both, as of S3, which says 10 VTI of the
+// session of that buy; and a History row on the path allows 50
+// millionths, so that S5's 40 agree and S6's 60 do not. A snapshot whose
+// path back crosses a day that no carrier covers, as S0's does, one with a
+// position that carries neither quantity, as S4, or one refused, as S7, is
+// not compared. Nothing else changes: the days, the total and the issues
+// are the same with no quantity of the session before.
+func TestPrevSession(t *testing.T) {
+	t.Parallel()
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	// prev returns v, whose first position gives micros as Schwab's
+	// quantity of the session before, or neither quantity when micros is
+	// nil.
+	prev := func(v history.ValSnapshot, micros *int64) history.ValSnapshot {
+		v.Positions = slices.Clone(v.Positions)
+		v.Positions[0].PrevLongMicros = micros
+		if micros == nil {
+			v.Positions[0].PrevShortMicros = nil
+		}
+		return v
+	}
+	refused := snapshotOf(t, "S7", 1, at("2026-11-06", 17, 5), 38000, held{"VTI", 12_000_000, 310})
+	refused.LiquidationCents = nil
+	in := inputOf([]history.ValRow{
+		apiRow("T1", "2026-11-04", at("2026-11-04", 10, 0), -62000, history.ValMove{Instrument: "VTI", Micros: new(int64(2_000_000)), Price: new(310.0)}),
+		ofAccount2(fileRow("C1", "2026-11-05", "2026-11-05", -62000, vtiMove(2_000_000))),
+	}, nil,
+		snapshotOf(t, "S0", 1, at("2026-11-02", 16, 5), 100000, held{"VTI", 10_000_000, 300}),
+		snapshotOf(t, "S1", 1, at("2026-11-03", 16, 5), 100000, held{"VTI", 10_000_000, 300}),
+		prev(snapshotOf(t, "S2", 1, at("2026-11-04", 16, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))),
+		prev(snapshotOf(t, "S3", 1, at("2026-11-05", 16, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))),
+		prev(snapshotOf(t, "S4", 1, at("2026-11-06", 16, 5), 38000, held{"VTI", 12_000_000, 310}), nil),
+		refused,
+		prev(snapshotOf(t, "S5", 2, at("2026-11-06", 0, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_040))),
+		prev(snapshotOf(t, "S6", 2, at("2026-11-06", 0, 10), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_060))))
+	covering(in, "api", dayRun{"2026-11-03", "2026-11-06"})
+	coveringOf(in, 2, "file", dayRun{"2026-11-02", "2026-11-06"})
+	in.Instruments = map[string]history.ValInstrument{"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI", AssetType: "EQUITY", Multiplier: 1}}
+	o := Options{From: "2026-11-02", To: "2026-11-06", Now: at("2026-11-07", 12, 0)}
+	s, err := Compute(in, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	differs := func(ref string, d nytime.Date, what string) []Reason {
+		return []Reason{{
+			Code: "prev_session_differs", IDs: []string{"VTI"}, Refs: []string{ref},
+			Text: ref + "'s quantities of " + string(d) + ", the session before its market date, as Schwab sent them, are not those that " +
+				"the rows rebuild back from it at the end of that day: " + what + " (open question S13)",
+		}}
+	}
+	want := map[string]struct {
+		agrees *bool
+		notes  []Reason
+	}{
+		"S0": {}, "S1": {agrees: new(true)}, "S2": {agrees: new(true)},
+		"S3": {agrees: new(false), notes: differs("S3", "2026-11-04", "VTI 10, rebuilt 12")},
+		"S4": {}, "S7": {}, "S5": {agrees: new(true)},
+		"S6": {agrees: new(false), notes: differs("S6", "2026-11-04", "VTI 10.00006, rebuilt 10")},
+	}
+	seen := 0
+	for _, as := range s.Accounts {
+		for _, x := range as.Anchors {
+			w := want[x.Snapshot]
+			if !reflect.DeepEqual(x.PrevSessionAgrees, w.agrees) || !reflect.DeepEqual(x.Notes, w.notes) {
+				t.Errorf("%s: agrees %s, notes %+v; want %s and %+v", x.Snapshot, show(x.PrevSessionAgrees), x.Notes, show(w.agrees), w.notes)
+			}
+			seen++
+		}
+	}
+	if seen != len(want) {
+		t.Errorf("the series lists %d snapshots, want %d", seen, len(want))
+	}
+
+	for i := range in.Snapshots {
+		in.Snapshots[i] = prev(in.Snapshots[i], nil)
+	}
+	none, err := Compute(in, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, as := range none.Accounts {
+		if !reflect.DeepEqual(as.Days, s.Accounts[i].Days) {
+			t.Errorf("account %d: the days change with the quantities of the session before", as.AccountID)
+		}
+		for _, x := range as.Anchors {
+			if x.PrevSessionAgrees != nil || len(x.Notes) > 0 {
+				t.Errorf("%s, of no quantity of the session before: agrees %s, notes %+v; want neither", x.Snapshot, show(x.PrevSessionAgrees), x.Notes)
+			}
+		}
+	}
+	if !reflect.DeepEqual(none.Total, s.Total) || !reflect.DeepEqual(none.Issues, s.Issues) {
+		t.Error("the total or the issues change with the quantities of the session before")
+	}
+}
+
+// show writes b, or nil when there is none.
+func show(b *bool) string {
+	if b == nil {
+		return "nil"
+	}
+	return strconv.FormatBool(*b)
 }

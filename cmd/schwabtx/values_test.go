@@ -276,22 +276,23 @@ func valuesStore(t *testing.T, store string) (twin string) {
 // -from the run took, and, of a total that no account has a value on, by no
 // fewer accounts. -on shows a day so, -gaps what keeps days missing and the
 // snapshots refused, -every the table's rows, by default each of 62 days
-// and each month's last of 63, and -json the series and the summary, its
-// money in dollars with two places; flags that do not go together, and a
-// day or an account that is not one, are refused, each with why. The
-// command that the table prints names the accounts by their refs, though
-// -account is given a full number. A twin whose last snapshot holds 250.00
-// more cash than the rows explain is missing the stretch's days as
-// disagrees, with the held-out deposit that explains it and the command
-// that settles it; and its ...135, and its total, from 2026-11-05 have no
-// gain, refused as crossing the stretch, whose 250.00 the values at either
-// end hold and the flows do not, with that command, where the math, which
-// bridges the missing days, would count the 250.00 in a gain of 267.28;
-// what flowed in and out of them is -, not known, rather than nothing.
-// Valued with -store, as the store that a command opens without -store is
-// not, every command that it prints names it, in the text and in -json. No
-// output holds a full account number. The cases run side by side, as
-// subtests.
+// and each month's last of 63, and -json the series, in which each of
+// ...135's snapshots gives quantities of the session before that the rows
+// rebuild, and the summary, its money in dollars with two places; flags
+// that do not go together, and a day or an account that is not one, are
+// refused, each with why. The command that the table prints names the
+// accounts by their refs, though -account is given a full number. A twin
+// whose last snapshot holds 250.00 more cash than the rows explain is
+// missing the stretch's days as disagrees, with the held-out deposit that
+// explains it and the command that settles it; and its ...135, and its
+// total, from 2026-11-05 have no gain, refused as crossing the stretch,
+// whose 250.00 the values at either end hold and the flows do not, with
+// that command, where the math, which bridges the missing days, would count
+// the 250.00 in a gain of 267.28; what flowed in and out of them is -, not
+// known, rather than nothing. Valued with -store, as the store that a
+// command opens without -store is not, every command that it prints names
+// it, in the text and in -json. No output holds a full account number. The
+// cases run side by side, as subtests.
 func TestValues(t *testing.T) {
 	valuesFake(t)
 	twin := valuesStore(t, newStoreFile(t))
@@ -622,7 +623,7 @@ Schwab ...783: S9, fetched 2026-11-10 16:05 New York
           "refused": [],
           "cash": 1532.17,
           "cash_from": "cash_balance",
-          "prev_session_agrees": null,
+          "prev_session_agrees": true,
           "notes": []
         },
         {
@@ -635,7 +636,7 @@ Schwab ...783: S9, fetched 2026-11-10 16:05 New York
           "refused": [],
           "cash": 1532.59,
           "cash_from": "cash_balance",
-          "prev_session_agrees": null,
+          "prev_session_agrees": true,
           "notes": []
         },
         {
@@ -648,7 +649,7 @@ Schwab ...783: S9, fetched 2026-11-10 16:05 New York
           "refused": [],
           "cash": 1303.59,
           "cash_from": "cash_balance",
-          "prev_session_agrees": null,
+          "prev_session_agrees": true,
           "notes": []
         }
       ],

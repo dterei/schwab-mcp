@@ -393,7 +393,12 @@ share; a warning names such an account with its store ref, as `...000
 day's last session, or, on a day that a snapshot stands for, at the
 snapshot's mark of what has no close, such as an option; a missing day's
 value is null, never 0, and the total is missing on any day that an
-account is, `missing_accounts` naming them by their store refs.
+account is, `missing_accounts` naming them by their store refs. A
+dividend counts on the day that its row is booked, its pay date, as the
+cash that it paid, since the store keeps no ex-dates: from its ex-date,
+on which the close drops by it, to its pay date, a day's value is short
+of it, and a gain over days that end between the two is short of it,
+which the gain over the days after holds.
 [Values](store.md#values)
 says what a day rests on. A close that the store does not keep leaves
 its days missing, and the warning `prices_missing` names the symbols and

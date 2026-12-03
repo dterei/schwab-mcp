@@ -1950,6 +1950,13 @@ snapshot's mark of an instrument with closes is checked against its close,
 from 0.8 to 1.25 times it, which catches a split that the store holds no
 row of.
 
+A dividend counts on the day that its row is booked, its pay date, as the
+cash that it paid: the values are on a cash basis for dividends, since the
+store keeps no ex-dates. From a dividend's ex-date, on which the close
+drops by it, to its pay date, a day's value is short of it, and a period
+that ends between the two has a gain short of it, which the next period's
+holds.
+
 ### Marks
 
 | Mark | The day |
@@ -1966,9 +1973,14 @@ of the day.
 
 Notes never change a mark. Beside `unconfirmed`, `one_sided` and
 `history_not_established`, they are `posting_assumed` and
-`cash_from_liquidation`, of an anchor; `close_provisional`, a close read
-before Schwab settled it overnight; `joined_by_id`, two keys of the store
-that the series takes as one security by their id; `worthless`,
+`cash_from_liquidation`, of an anchor, and `prev_session_differs`, of a
+snapshot whose quantities of the session before its market date, as Schwab
+sent them, are not those that the rows rebuild back from it at the end of
+that session's day, within 50 millionths of a share for each History row
+of an instrument on the way, which `-json` gives as `prev_session_agrees`
+([open question S13](ROADMAP.md#open-questions)); `close_provisional`, a
+close read before Schwab settled it overnight; `joined_by_id`, two keys of
+the store that the series takes as one security by their id; `worthless`,
 `account_start`, `account_end` and `cash_rounding`, of your decisions;
 `dust`, a holding within History's places of 0, taken as 0;
 `empty_before_history`; and `negative_cash`, of a cash account.
@@ -2200,8 +2212,13 @@ prints that day with its holdings.
     `kind` (`snapshot` or `start`), `snapshot` (its ref), `fetched_at`,
     `market_date`, `in_session`, `admitted`, `refused` (reasons), `cash`
     (null unless admitted), `cash_from` (`cash_balance` or `liquidation`;
-    left out of a zero anchor), `prev_session_agrees` (null when not
-    compared) and `notes`;
+    left out of a zero anchor), `prev_session_agrees` (of an admitted
+    snapshot, whether its positions' quantities of the session before its
+    market date are those that the rows rebuild back from it, as
+    `prev_session_differs` notes; null of a zero anchor, of a snapshot
+    refused or with no position, of one with a position that carries none,
+    and when something breaks the path back to that session's day, as a
+    day that no carrier covers does) and `notes`;
   - `splits`: `instrument`, `ex` and `credit` (left out when not known),
     `ratio` (`p/q`, null when not known), `from` (`revision`, `credit` or
     `decision`), `refs` and `applied`, whether the basis read of its prices

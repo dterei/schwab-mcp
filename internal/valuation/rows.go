@@ -446,6 +446,7 @@ func accountsOf(in *history.ValuationInput) ([]*account, error) {
 		}
 		a.stretches = a.stretchesOf()
 		a.doubtsOf()
+		a.prevSessions()
 	}
 	return out, nil
 }

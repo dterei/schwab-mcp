@@ -147,7 +147,12 @@
 // of, as of a halt, but within five sessions of a split's credit of it. A
 // market value of 0, as Schwab sent it, is no price (zero_mark), unless
 // your decision says that the security was worth nothing by then; a future
-// is never priced, and no trade's price is ever used.
+// is never priced, and no trade's price is ever used. A dividend counts on
+// the day that its row is booked, its pay date, as the cash that it paid
+// (cash basis), since the store keeps no ex-dates: from its ex-date, on
+// which the close drops by it, to its pay date, a day's value is short of
+// it, and a period that ends between the two has a gain short of it, which
+// the next period's holds.
 //
 // A close is the price of a share on the basis of its read, which Schwab
 // adjusts for every split it has applied, and a holding is worth its
@@ -338,7 +343,13 @@
 // cause in words that do not grow with its days, and its fix; a day that no
 // path reaches is never priced, so that fixing what keeps a path from it
 // may bring other reasons of the day to light. The stretches say what the
-// rows do not explain between each pair of anchors.
+// rows do not explain between each pair of anchors. Of each admitted
+// snapshot, the quantities of the session before its market date that
+// Schwab sent in its positions are compared with what the rows rebuild
+// back from it at the end of that session's day, within 50 millionths for
+// each History row of an instrument on that path, and a difference is
+// noted (prev_session_differs): the data of open question S13 of
+// docs/ROADMAP.md, on which no day's value, mark or reasons rest.
 //
 // Returns gives internal/returns what a return over a period takes, of an
 // account or of the set (D32, as revision R1/F1 has it): the values of

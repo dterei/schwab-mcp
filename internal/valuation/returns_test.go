@@ -292,6 +292,46 @@ func TestReturnsDUWeek(t *testing.T) {
 	}
 }
 
+// TestReturnsDividendCashBasis holds the cash basis of dividends that the
+// package doc states: a dividend of 1.00 a share on 10 VTI, whose close
+// drops by it on its ex-date, Tuesday, counts on its pay date, the Tuesday
+// after, the day that its row is booked, so that the days between are
+// 10.00 short of it, a period that ends between the two gains 10.00 less
+// than the account made, and the period after gains 10.00 more, the two
+// together what it made.
+func TestReturnsDividendCashBasis(t *testing.T) {
+	t.Parallel()
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	dividend := apiRow("T1", "2026-11-10", at("2026-11-10", 9, 0), 1000)
+	dividend.Kind = "DIVIDEND_OR_INTEREST"
+	in := stocksInput("2026-11-03", "2026-11-10", []history.ValRow{dividend},
+		map[string]*history.ValPrices{"VTI": readOf(t, "P1", "2026-11-02", "2026-11-10", at("2026-11-11", 7, 0), map[nytime.Date]float64{
+			"2026-11-02": 100, "2026-11-03": 99, "2026-11-04": 99, "2026-11-05": 99, "2026-11-06": 99, "2026-11-09": 99, "2026-11-10": 99,
+		})},
+		&history.FlowReport{},
+		snapshotOf(t, "S1", 1, at("2026-11-02", 16, 5), 0, held{"VTI", 10_000_000, 100}),
+		snapshotOf(t, "S2", 1, at("2026-11-10", 16, 5), 1000, held{"VTI", 10_000_000, 99}))
+	s, err := Compute(in, Options{From: "2026-11-02", To: "2026-11-10", Now: at("2026-11-11", 12, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameValues(t, "a dividend's ex-date to its pay date", s, map[string]string{
+		"2026-11-02": "1000.00", "2026-11-03..2026-11-09": "990.00", "2026-11-10": "1000.00",
+	})
+	for _, c := range []struct {
+		from, to nytime.Date
+		gain     string
+	}{
+		{"2026-11-02", "2026-11-06", "-10.00"},
+		{"2026-11-06", "2026-11-10", "10.00"},
+		{"2026-11-02", "2026-11-10", "0.00"},
+	} {
+		if r := s.Returns(1, c.from, c.to); len(r.Refused) > 0 || worth(r.GainCents) != c.gain {
+			t.Errorf("from %s to %s: the gain is %s, refused %v; want %s, nothing refused", c.from, c.to, worth(r.GainCents), refusedCodes(r), c.gain)
+		}
+	}
+}
+
 // TestReturnsNoAccount holds that the total of a set of no account, as of
 // an empty store, is refused at either end of a period, each fixed by the
 // import that adds an account, and not by a run of values or fewer

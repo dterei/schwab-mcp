@@ -320,15 +320,25 @@ type Anchor struct {
 	// anchor, whose cash your decision says is 0.
 	CashCents int64
 	CashFrom  string
-	// PrevSessionAgrees says whether the quantities of the session before,
-	// as Schwab sent them, are those rebuilt at the end of that session;
-	// nil when not compared.
+	// PrevSessionAgrees says, of an admitted snapshot, whether the
+	// quantities of the session before its market date that Schwab sent in
+	// its positions, previousSessionLongQuantity less
+	// previousSessionShortQuantity, are what the rows rebuild back from it
+	// at the end of that session's day, of each instrument that they name,
+	// within 50 millionths for each History row of it on that path: the
+	// data of open question S13, which nothing reads. It is nil when they
+	// are not compared: of a zero anchor or a snapshot refused, one with no
+	// position or with a position that carries neither quantity, or when
+	// something breaks the path back to that day, as a day that no carrier
+	// covers does.
 	PrevSessionAgrees *bool
 	// Notes say what its cash and holdings rest on: its cash from its
 	// liquidation value (cash_from_liquidation), the rows that its fetch
 	// fell inside the posting window of, placed by assumption
 	// (posting_assumed), or, of a zero anchor, your decision
-	// (account_start).
+	// (account_start); and, when PrevSessionAgrees is false, the
+	// instruments whose quantities of the session before differ, with both
+	// (prev_session_differs).
 	Notes []Reason
 }
 

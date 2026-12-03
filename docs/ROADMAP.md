@@ -855,6 +855,18 @@ label, not a snapshot's ref.
   moves no shares in doubt (`tda_trade`), since the shares it traded may be
   in no row of the store. One History export of an account converted from
   TD Ameritrade would settle it.
+- **S13. Is a position's quantity of the session before, as a snapshot
+  gives it (`previousSessionLongQuantity` and
+  `previousSessionShortQuantity`), what the account held at the close of
+  that session?** The series values no day by it, so that it leaves no day
+  missing: of each snapshot that anchors its account, it compares those
+  quantities with what the rows rebuild back from the snapshot at the end
+  of the session before its market date, and notes a difference
+  (`prev_session_differs`), as `prev_session_agrees` of `schwabtx values
+  -json` says. Snapshots fetched after the close of a session in which the
+  account traded, before the next session opens and after it opens, would
+  settle it, and with it when such a quantity moves to the next session
+  (probe Q3).
 - **U3. Should the series join the store's securities by their ids, the
   ticker, OCC symbol or CUSIP that the exports give, or by the store's own
   keys?** It joins them by their ids, noting it (`joined_by_id`), and never
