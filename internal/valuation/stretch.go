@@ -155,12 +155,15 @@ var settles = map[string]string{
 
 // candidates returns the rows that may explain Δ, delta, of the stretch
 // from x to y, whose counted rows posted between the anchors are posted
-// (postedIn), of which unknown are those of unknown amount or quantity, and
-// whose tolerance is tol; each with Explains when Δ, with what it moved
-// taken out or put back as below, alone or with another candidate's, is
-// within the tolerance and 50 millionths for each History row among them.
+// (postedIn), whose counted rows that keep it from being crossed, those of
+// unknown amount or quantity posted between the anchors and those of
+// unknown day of its account, are unknown, and whose tolerance is tol; each
+// with Explains when Δ, with what it moved taken out or put back as below,
+// alone or with another candidate's, is within the tolerance and 50
+// millionths for each History row among them.
 //
-// They are the rows of unknown amount or quantity, which keep the stretch
+// They are the rows of unknown amount or quantity posted between the
+// anchors, and the account's rows of unknown day, which keep the stretch
 // from being crossed; the uncounted rows posted between the anchors, or
 // whose posting window holds either fetch, which may count; the counted
 // rows posted between them that a flag, or PENDING, questions, which may

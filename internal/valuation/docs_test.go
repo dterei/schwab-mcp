@@ -174,11 +174,15 @@ func TestRoadmapsQuestionsNameTheirProbes(t *testing.T) {
 // back, as TestPrevSession's S25 and S27 hold. Each names what breaks the
 // path and a crossable stretch that does not agree, and no other stretch
 // that does not. And each doc that says what a crossable stretch is, S13,
-// the package doc, the comments of Stretch.Crossable and of stretch, and
-// docs/store.md, names all that keeps one from being crossable, as stretch
-// does and testStretchCrossable holds: a day of it that no carrier covers,
-// a counted row of unknown amount or quantity posted between its anchors,
-// and a counted row of unknown day of its account.
+// the package doc, the comments of Stretch.Crossable, of stretch and of
+// TestStretch, and docs/store.md, names all that keeps one from being
+// crossable, as stretch does and testStretchCrossable holds: a day of it
+// that no carrier covers, a counted row of unknown amount or quantity
+// posted between its anchors, and a counted row of unknown day of its
+// account; and the comment of candidates, wherever it names the rows of
+// unknown amount or quantity that keep the stretch from being crossed,
+// names its account's rows of unknown day too, which stretch passes it as
+// well.
 func TestPrevSessionDocsNameCrossableStretches(t *testing.T) {
 	t.Parallel()
 	read := func(path ...string) string {
@@ -304,10 +308,26 @@ func TestPrevSessionDocsNameCrossableStretches(t *testing.T) {
 		}
 		return out
 	}
+	// funcDoc returns the comment of the function or method name of the
+	// package's file path, "" when it has none.
+	funcDoc := func(path, name string) string {
+		t.Helper()
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range f.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == name && fn.Doc != nil {
+				return fn.Doc.Text()
+			}
+		}
+		return ""
+	}
 	defined := map[string][]string{
 		"docs/ROADMAP.md's S13":  definitions(passages["docs/ROADMAP.md's S13"]),
 		"the package doc":        definitions(doc),
 		"the comment of stretch": definitions(read("stretch.go")),
+		"TestStretch's comment":  definitions(funcDoc("stretch_test.go", "TestStretch")),
 		"docs/store.md":          definitions(store),
 	}
 	if p := fieldDoc("Stretch", "Crossable"); p != "" {
@@ -323,7 +343,7 @@ func TestPrevSessionDocsNameCrossableStretches(t *testing.T) {
 		{"a row of unknown amount or quantity posted between its anchors", regexp.MustCompile(`\brow of unknown amount or quantity was posted between\b`)},
 		{"a row of unknown day of its account", regexp.MustCompile(`\brow of unknown day\b`)},
 	}
-	for _, name := range []string{"docs/ROADMAP.md's S13", "the package doc", "Stretch.Crossable", "the comment of stretch", "docs/store.md"} {
+	for _, name := range []string{"docs/ROADMAP.md's S13", "the package doc", "Stretch.Crossable", "the comment of stretch", "TestStretch's comment", "docs/store.md"} {
 		if len(defined[name]) == 0 {
 			t.Errorf("%s: the test finds no passage that says what a crossable stretch is", name)
 		}
@@ -333,6 +353,19 @@ func TestPrevSessionDocsNameCrossableStretches(t *testing.T) {
 					t.Errorf("%s does not say that %s keeps a stretch from being crossable:\n%s", name, k.what, p)
 				}
 			}
+		}
+	}
+
+	// The comment of candidates says what its unknown holds, the rows that
+	// keep the stretch from being crossed, all of which stretch passes it.
+	candidates := strings.Join(strings.Fields(funcDoc("stretch.go", "candidates")), " ")
+	if !strings.Contains(candidates, "unknown amount or quantity") {
+		t.Errorf("the test finds no sentence of the comment of candidates that says what unknown holds:\n%s", candidates)
+	}
+	for s := range strings.SplitSeq(candidates, ". ") {
+		if strings.Contains(s, "unknown amount or quantity") && !strings.Contains(s, "unknown day") {
+			t.Errorf("the comment of candidates names the rows of unknown amount or quantity and not those of unknown day, "+
+				"which stretch passes it as well:\n%s", s)
 		}
 	}
 }

@@ -25,8 +25,9 @@ func stretchOf(t *testing.T, cov []dayRun, rows, uncounted []history.ValRow, sna
 // not explain of the difference between them: it agrees when that is 0,
 // within what History's four places and the rounding of market values
 // allow; when it does not, the rows that may explain it are listed; and it
-// can be crossed when its days are covered and no row of unknown amount or
-// quantity was posted inside it.
+// is crossable when every day of it is covered, no counted row of unknown
+// amount or quantity was posted between its anchors, and its account has no
+// counted row of unknown day.
 func TestStretch(t *testing.T) {
 	t.Parallel()
 	t.Run("RM's example 2", testStretchRM2)

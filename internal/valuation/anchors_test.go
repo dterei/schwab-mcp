@@ -338,9 +338,11 @@ func TestAnchorAdmission(t *testing.T) {
 // before, on which the account held nothing, as Schwab's 0 says. So does an
 // earlier stretch that does not agree and holds the session before in
 // doubt, though the snapshot's path back crosses only stretches that agree:
-// S23, of account 8, taken at 16:05, holds what S22, taken at 00:05 that
-// day, holds, so that the stretch from S21 to S22 holds that day, the
-// session before S23's market date, in doubt.
+// S23, of account 8, taken at 16:05 on 2026-11-04, holds what S22, taken at
+// 00:05 that day, holds, so that its path back crosses only the stretch
+// from S22, which agrees; but the stretch from S21 to S22, which no row
+// explains, holds 2026-11-03, the session before S23's market date, in
+// doubt.
 //
 // S18, account 7's first snapshot, taken on 2026-11-03, whose path back
 // crosses only covered days, is compared and agrees, as S1 does; and so do
@@ -496,11 +498,21 @@ func TestPrevSession(t *testing.T) {
 				from, s.Stretches)
 		}
 	}
+	if i := slices.IndexFunc(s.Stretches, func(x Stretch) bool { return x.From == "S22" }); i < 0 || s.Stretches[i].To != "S23" ||
+		!s.Stretches[i].Crossable || !s.Stretches[i].Agrees {
+		t.Errorf("the stretch from S22 to S23, which holds what S22 holds: %+v, want crossable and agreeing", s.Stretches)
+	}
+	// inDoubt is the day of each account that a stretch that does not agree
+	// holds in doubt, with the anchors of that stretch.
+	inDoubt := map[int64]struct {
+		day  nytime.Date
+		refs []string
+	}{6: {"2026-11-04", []string{"S15", "S16"}}, 8: {"2026-11-03", []string{"S21", "S22"}}}
 	for _, as := range s.Accounts {
+		w, ok := inDoubt[as.AccountID]
 		for _, d := range as.Days {
-			if as.AccountID == 6 && d.Day == "2026-11-04" &&
-				(summary(d) != "missing disagrees" || !reflect.DeepEqual(d.Reasons[0].Refs, []string{"S15", "S16"})) {
-				t.Errorf("account 6's 2026-11-04 is %+v, want missing, disagrees, naming S15 and S16", d)
+			if ok && d.Day == w.day && (summary(d) != "missing disagrees" || !reflect.DeepEqual(d.Reasons[0].Refs, w.refs)) {
+				t.Errorf("account %d's %s is %+v, want missing, disagrees, naming %v", as.AccountID, w.day, d, w.refs)
 			}
 		}
 	}
