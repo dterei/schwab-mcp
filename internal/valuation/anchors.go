@@ -334,13 +334,21 @@ func (a *account) open() {
 // position, when one of its positions carries neither quantity, when
 // something breaks the path back to the day (back): a day that no carrier
 // covers, a row of unknown amount, quantity or day that may enter it, or a
-// doubt that no stretch settles; or when a stretch that does not agree
-// holds the day in doubt (inDoubt), which shows that the rows do not
-// explain what the snapshots held about it, as when a position moved by
-// no row of the store, so that a difference would say that again and
-// nothing of S13. Without such a stretch, as before an account's first
-// two snapshots, nothing tells such a position from S13's answer. It runs
-// once a's doubts are settled.
+// doubt that no stretch settles; or when a crossable stretch that does not
+// agree lies on that path or holds the day in doubt, which shows that the
+// rows do not explain what the snapshots held on the way, as when a
+// position moved by no row of the store, so that a difference would say
+// that again and nothing of S13. The stretches on the path are those from
+// the latest anchor whose market date is on or before the day to the
+// snapshot's anchor: inDoubt gives the first of them, with any other that
+// holds the day, as one between two snapshots of the day does, but not
+// the rest, which lie between anchors of later market dates and so hold
+// no day as early: from a snapshot taken in the session of the snapshot's
+// market date, or at 16:05 when the snapshot was taken at 00:05, or from
+// the zero anchor of a start on a Sunday, of the Friday before, when the
+// snapshot was taken on Monday before the session opened. Without such a
+// stretch, as before an account's first two snapshots, nothing tells such
+// a position from S13's answer. It runs once a's doubts are settled.
 func (a *account) prevSessions() {
 	for _, x := range a.anchors {
 		if !x.Admitted || len(x.snap.Positions) == 0 {
@@ -364,8 +372,15 @@ func (a *account) prevSessions() {
 			k++
 		}
 		d, ok := session(x.MarketDate, -1)
-		if prev == nil || k == len(a.chain) || !a.chain[k].FetchedAt.Equal(x.FetchedAt) || !ok || len(a.back(a.chain[k], d)) > 0 ||
-			len(a.inDoubt(a.latest(d), calendarDay{day: d, session: d})) > 0 {
+		if prev == nil || k == len(a.chain) || !a.chain[k].FetchedAt.Equal(x.FetchedAt) || !ok || len(a.back(a.chain[k], d)) > 0 {
+			continue
+		}
+		// The stretches on the path back to the day are those from the
+		// latest anchor whose market date is on or before it to the
+		// snapshot's anchor.
+		l := a.latest(d)
+		path := a.stretches[min(max(l, 0), k):k]
+		if len(a.inDoubt(l, calendarDay{day: d, session: d})) > 0 || slices.ContainsFunc(path, func(s Stretch) bool { return s.Crossable && !s.Agrees }) {
 			continue
 		}
 		y := a.chain[k]

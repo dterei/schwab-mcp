@@ -2219,8 +2219,8 @@ prints that day with its holdings.
     refused or with no position, of one with a position that carries none,
     when something breaks the path back to that session's day, as a day
     that no carrier covers does, and when a stretch that does not agree
-    holds that day in doubt, which shows that the rows do not explain what
-    the snapshots held then) and `notes`;
+    lies on that path or holds that day in doubt, which shows that the rows
+    do not explain what the snapshots held on the way) and `notes`;
   - `splits`: `instrument`, `ex` and `credit` (left out when not known),
     `ratio` (`p/q`, null when not known), `from` (`revision`, `credit` or
     `decision`), `refs` and `applied`, whether the basis read of its prices

@@ -312,10 +312,22 @@ func TestAnchorAdmission(t *testing.T) {
 // not compared; nor is S9, of account 3, which holds 2 VTI more than S8
 // did two days before, moved by no row of the store, so that the stretch
 // from S8 does not agree and holds the session before in doubt, though
-// Schwab's 10 is what the account held then. S10 alone, the same of
-// account 4, is compared, since nothing shows the row that the store
-// lacks, and differs as though Schwab's quantity were wrong. Nothing else
-// changes: the days, the total and the issues are the same with no
+// Schwab's 10 is what the account held then. Nor is a snapshot whose path
+// back crosses such a stretch from an earlier anchor of its own market
+// date, which holds the session before in no doubt: S13, of account 5,
+// holds 2 VTI more than S12, taken in that day's session, though no row
+// moved them, so that the stretch between them holds no day at all; S16,
+// of account 6, taken at 00:05, holds 2 VTI more than S15, taken at 16:05
+// the day before, so that the stretch between them holds that day alone,
+// missing, disagrees; and S17, of an account that started on a Sunday,
+// taken at 09:00 on Monday, holds 10 VTI that no row moved, so that the
+// stretch from its zero anchor, of the Friday before, holds Friday to
+// Sunday in doubt but not Thursday, the session before, on which the
+// account held nothing, as Schwab's 0 says. S12 and S15, whose paths back
+// cross no such stretch, agree. S10, account 4's only snapshot, which
+// holds what S9 holds, is compared, since nothing shows the row that the
+// store lacks, and differs as though Schwab's quantity were wrong. Nothing
+// else changes: the days, the total and the issues are the same with no
 // quantity of the session before.
 func TestPrevSession(t *testing.T) {
 	t.Parallel()
@@ -347,12 +359,20 @@ func TestPrevSession(t *testing.T) {
 		prev(snapshotOf(t, "S6", 2, at("2026-11-06", 0, 10), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_060))),
 		snapshotOf(t, "S8", 3, at("2026-11-02", 16, 5), 38000, held{"VTI", 10_000_000, 300}),
 		prev(snapshotOf(t, "S9", 3, at("2026-11-04", 16, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))),
-		prev(snapshotOf(t, "S10", 4, at("2026-11-04", 16, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))))
+		prev(snapshotOf(t, "S10", 4, at("2026-11-04", 16, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))),
+		snapshotOf(t, "S11", 5, at("2026-11-02", 16, 5), 38000, held{"VTI", 10_000_000, 300}),
+		snapshotOf(t, "S12", 5, at("2026-11-04", 11, 0), 38000, held{"VTI", 10_000_000, 305}),
+		prev(snapshotOf(t, "S13", 5, at("2026-11-04", 16, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))),
+		snapshotOf(t, "S14", 6, at("2026-11-02", 16, 5), 38000, held{"VTI", 10_000_000, 300}),
+		snapshotOf(t, "S15", 6, at("2026-11-04", 16, 5), 38000, held{"VTI", 10_000_000, 310}),
+		prev(snapshotOf(t, "S16", 6, at("2026-11-05", 0, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))))
 	covering(in, "api", dayRun{"2026-11-03", "2026-11-06"})
 	coveringOf(in, 2, "file", dayRun{"2026-11-02", "2026-11-06"})
-	coveringOf(in, 3, "api", dayRun{"2026-11-02", "2026-11-06"})
-	coveringOf(in, 4, "api", dayRun{"2026-11-02", "2026-11-06"})
-	in.Instruments = map[string]history.ValInstrument{"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI", AssetType: "EQUITY", Multiplier: 1}}
+	for id := int64(3); id <= 6; id++ {
+		coveringOf(in, id, "api", dayRun{"2026-11-02", "2026-11-06"})
+	}
+	vti := map[string]history.ValInstrument{"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI", AssetType: "EQUITY", Multiplier: 1}}
+	in.Instruments = vti
 	o := Options{From: "2026-11-02", To: "2026-11-06", Now: at("2026-11-07", 12, 0)}
 	s, err := Compute(in, o)
 	if err != nil {
@@ -375,6 +395,8 @@ func TestPrevSession(t *testing.T) {
 		"S6": {agrees: new(false), notes: differs("S6", "2026-11-04", "VTI 10.00006, rebuilt 10")},
 		"S8": {}, "S9": {},
 		"S10": {agrees: new(false), notes: differs("S10", "2026-11-03", "VTI 10, rebuilt 12")},
+		"S11": {}, "S12": {agrees: new(true)}, "S13": {},
+		"S14": {}, "S15": {agrees: new(true)}, "S16": {},
 	}
 	seen := 0
 	for _, as := range s.Accounts {
@@ -389,9 +411,19 @@ func TestPrevSession(t *testing.T) {
 	if seen != len(want) {
 		t.Errorf("the series lists %d snapshots, want %d", seen, len(want))
 	}
-	if i := slices.IndexFunc(s.Stretches, func(x Stretch) bool { return x.From == "S8" }); i < 0 || s.Stretches[i].To != "S9" ||
-		!s.Stretches[i].Crossable || s.Stretches[i].Agrees {
-		t.Errorf("the stretch from S8, to a snapshot of 2 VTI more that no row moved: %+v", s.Stretches)
+	for from, to := range map[string]string{"S8": "S9", "S12": "S13", "S15": "S16"} {
+		if i := slices.IndexFunc(s.Stretches, func(x Stretch) bool { return x.From == from }); i < 0 || s.Stretches[i].To != to ||
+			!s.Stretches[i].Crossable || s.Stretches[i].Agrees {
+			t.Errorf("the stretch from %s, to a snapshot of 2 VTI more that no row moved: %+v", from, s.Stretches)
+		}
+	}
+	for _, as := range s.Accounts {
+		for _, d := range as.Days {
+			if as.AccountID == 6 && d.Day == "2026-11-04" &&
+				(summary(d) != "missing disagrees" || !reflect.DeepEqual(d.Reasons[0].Refs, []string{"S15", "S16"})) {
+				t.Errorf("account 6's 2026-11-04 is %+v, want missing, disagrees, naming S15 and S16", d)
+			}
+		}
 	}
 
 	for i := range in.Snapshots {
@@ -413,6 +445,22 @@ func TestPrevSession(t *testing.T) {
 	}
 	if !reflect.DeepEqual(none.Total, s.Total) || !reflect.DeepEqual(none.Issues, s.Issues) {
 		t.Error("the total or the issues change with the quantities of the session before")
+	}
+
+	started := covering(inputOf(nil, nil, prev(snapshotOf(t, "S17", 1, at("2026-11-02", 9, 0), 38000, held{"VTI", 10_000_000, 300}), new(int64(0)))),
+		"api", dayRun{"2026-10-26", "2026-11-06"})
+	started.Accounts[0].Start = "2026-11-01"
+	started.Instruments = vti
+	s = valued(t, started, "2026-10-29", "2026-11-01", at("2026-11-07", 12, 0), nil)
+	sameDays(t, "an account started on Sunday, whose snapshot at 09:00 on Monday holds what no row moved", s, map[string]string{
+		"2026-10-29":             "exact start A1:start account_start",
+		"2026-10-30..2026-11-01": "missing disagrees",
+	})
+	if i := slices.IndexFunc(s.Accounts[0].Anchors, func(x Anchor) bool { return x.Snapshot == "S17" }); i < 0 {
+		t.Errorf("the anchors are %+v, want S17 among them", s.Accounts[0].Anchors)
+	} else if x := s.Accounts[0].Anchors[i]; !x.Admitted || x.PrevSessionAgrees != nil || len(x.Notes) > 0 {
+		t.Errorf("S17, after a stretch from the zero anchor that does not agree: admitted %v, agrees %s, notes %+v; want admitted and neither",
+			x.Admitted, show(x.PrevSessionAgrees), x.Notes)
 	}
 }
 
