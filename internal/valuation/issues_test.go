@@ -2,11 +2,9 @@ package valuation
 
 import (
 	"fmt"
-	"math"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dterei/schwab-mcp/internal/history"
 	"github.com/dterei/schwab-mcp/internal/nyse"
@@ -168,7 +166,7 @@ func TestIssues(t *testing.T) {
 			Text: "10 anchors from S11 to S20 value OPT at a figure whose sign is not the quantity's, which is no price; " + option.Text, Fix: byMark,
 		},
 	}
-	if got, err := issuesOf(s, Options{}); err != nil || !reflect.DeepEqual(got, want) {
+	if got, _, err := issuesOf(s, Options{}); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("the issues are")
 		for _, is := range got {
 			t.Errorf("  %+v", is)
@@ -281,48 +279,32 @@ func TestNoAnchorOnce(t *testing.T) {
 // refs that it holds, so that what issuesOf costs grows with the refs that
 // the reasons name, and not with that times the refs of the issue: of an
 // account missing no_anchor on each of 200 days, by a reason that names
-// each of its snapshots, a scan of the issue's refs for each ref of each
-// day costs the days times the square of the snapshots. Sixteen times the
-// snapshots, 1,024 against 64, take at most 40 times the time, the least
-// of five tries each, as they take about 15 times it, where such a scan
-// takes a hundred times it or more.
+// each of its 1,024 snapshots, issuesOf looks at each ref of each day once,
+// 204,800 in all, where a scan of the issue's refs for each would look at
+// about 200 million. It counts the refs that it looks at, as windows counts
+// the rows that it visits, which holds on any machine, at any speed.
 func TestIssuesOfManyRefs(t *testing.T) {
 	t.Parallel()
-	// seriesOf returns the series of an account missing on 200 days for one
-	// reason, no_anchor of n snapshots, and the issue that it gives.
-	seriesOf := func(n int) (*Series, Issue) {
-		refs := make([]string, n)
-		for k := range refs {
-			refs[k] = fmt.Sprintf("S%d", k+1)
-		}
-		r := Reason{Code: "no_anchor", Refs: refs, Text: "none of the account's snapshots anchors it"}
-		as := AccountSeries{AccountID: 1}
-		for k := range 200 {
-			as.Days = append(as.Days, Day{Day: mustAddDays("2026-01-01", k), Mark: Missing, Reasons: []Reason{r}})
-		}
-		return &Series{Accounts: []AccountSeries{as}}, Issue{
-			AccountID: 1, Code: "no_anchor", Refs: refs, Runs: [][2]nytime.Date{{"2026-01-01", mustAddDays("2026-01-01", 199)}}, Days: 200, Recovers: 200,
-			Text: r.Text, Fix: "a snapshot with current balances: schwabtx snapshot, then schwabtx import",
-		}
+	const days, snapshots = 200, 1024
+	refs := make([]string, snapshots)
+	for k := range refs {
+		refs[k] = fmt.Sprintf("S%d", k+1)
 	}
-	// took returns the least time that issuesOf takes of the series of n
-	// snapshots, of five tries.
-	took := func(n int) time.Duration {
-		s, want := seriesOf(n)
-		least := time.Duration(math.MaxInt64)
-		for range 5 {
-			start := time.Now()
-			got, err := issuesOf(s, Options{})
-			least = min(least, time.Since(start))
-			if err != nil || !reflect.DeepEqual(got, []Issue{want}) {
-				t.Fatalf("the issues of %d snapshots are %+v (%v), want %+v", n, got, err, want)
-			}
-		}
-		return least
+	r := Reason{Code: "no_anchor", Refs: refs, Text: "none of the account's snapshots anchors it"}
+	as := AccountSeries{AccountID: 1}
+	for k := range days {
+		as.Days = append(as.Days, Day{Day: mustAddDays("2026-01-01", k), Mark: Missing, Reasons: []Reason{r}})
 	}
-	few, many := took(64), took(1024)
-	if many > 40*few {
-		t.Errorf("the issues of 1,024 snapshots take %v, more than 40 times the %v of 64", many, few)
+	want := Issue{
+		AccountID: 1, Code: "no_anchor", Refs: refs, Runs: [][2]nytime.Date{{"2026-01-01", mustAddDays("2026-01-01", days-1)}},
+		Days: days, Recovers: days, Text: r.Text, Fix: "a snapshot with current balances: schwabtx snapshot, then schwabtx import",
+	}
+	got, looks, err := issuesOf(&Series{Accounts: []AccountSeries{as}}, Options{})
+	if err != nil || !reflect.DeepEqual(got, []Issue{want}) {
+		t.Fatalf("the issues of %d snapshots are %+v (%v), want %+v", snapshots, got, err, want)
+	}
+	if most := days * snapshots; looks > most {
+		t.Errorf("the issues of %d days of %d snapshots look at %d refs, more than %d, once each ref of each day", days, snapshots, looks, most)
 	}
 }
 

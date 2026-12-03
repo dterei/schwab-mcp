@@ -626,7 +626,8 @@ func (c *call) valueNamesOf(picked []dirAccount) valueNames {
 // getValueHistory answers get_value_history: the series of the accounts,
 // worked out from one read of the store, and a page of its rows. The work
 // runs on a goroutine of its own (valueWork), so that the call fails with
-// timed_out once its budget ends, whatever step the work is at.
+// timed_out once its budget ends, whatever step the work is at, and keeps
+// the call's slot until it stops.
 func getValueHistory(ctx context.Context, c *call, in getValueHistoryIn) (getValueHistoryOut, error) {
 	q, err := c.valueQueryOf(ctx, in)
 	if err != nil {
@@ -693,9 +694,16 @@ func getValueHistory(ctx context.Context, c *call, in getValueHistoryIn) (getVal
 // valueWork runs work, a get_value_history call's, on a goroutine of its
 // own, and returns its failure, or, once the call's budget ends first,
 // timed_out, whatever step the work is at, so that the call answers by its
-// deadline. The work checks ctx between its steps, and stops at the next.
+// deadline. The work checks ctx between its steps, and stops at the next;
+// until it stops, it keeps the call's hold, its slot and its place among
+// the running calls that Close waits for, so that no more works run at
+// once than the slots allow.
 func (c *call) valueWork(ctx context.Context, work func(ctx context.Context) error) error {
-	done := safeGo(ctx, "valuing the days", work)
+	stopped := c.hold.keep()
+	done := safeGo(ctx, "valuing the days", func(ctx context.Context) error {
+		defer stopped()
+		return work(ctx)
+	})
 	select {
 	case err := <-done:
 		if err != nil {
@@ -721,10 +729,12 @@ func (c *call) valuePage(ctx context.Context, q valueQuery, days []nytime.Date, 
 	if q.full {
 		shown = shown[:min(len(shown), c.s.o.PageBytes/fullRowBytes+1)]
 	}
+	c.valueStep("read")
 	in, err := c.valueInput(ctx, q)
 	if err != nil {
 		return err
 	}
+	c.valueStep("series")
 	s, err := c.valueSeries(ctx, in, q, shown)
 	if err != nil {
 		return err
@@ -742,6 +752,7 @@ func (c *call) valuePage(ctx context.Context, q valueQuery, days []nytime.Date, 
 		}
 		out.Accounts = append(out.Accounts, valueAccount{accountRef: c.ref(a), StoreRef: Ident(a.storeRef), Days: countMarks(s.Accounts[k].Days)})
 	}
+	c.valueStep("returns")
 	rs, err := c.valueReturns(ctx, s)
 	if err != nil {
 		return err
@@ -751,10 +762,12 @@ func (c *call) valuePage(ctx context.Context, q valueQuery, days []nytime.Date, 
 		out.Summary = c.valueSummaryOf(s, names, rs)
 		out.Gaps = c.valueGapsOf(s, names)
 	}
+	c.valueStep("rows")
 	rows, sizes, err := c.valueRowsOf(ctx, s, shown, names, q.full)
 	if err != nil {
 		return err
 	}
+	c.valueStep("page")
 	out.AsOf, out.Warnings = instantOf(c.now), slices.Clone(c.warnings)
 	fixed, err := encode(out)
 	if err != nil {
@@ -769,6 +782,15 @@ func (c *call) valuePage(ctx context.Context, q valueQuery, days []nytime.Date, 
 		}
 	}
 	return nil
+}
+
+// valueStep tells the tests' hook, when the server has one, that the step
+// of valuePage named step begins: read, series, returns, rows, or page,
+// which measures the page and makes its cursor.
+func (c *call) valueStep(step string) {
+	if f := c.s.o.onValueStep; f != nil {
+		f(step)
+	}
 }
 
 // valueInput reads from the store what the series of q's accounts is

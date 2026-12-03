@@ -419,7 +419,8 @@ and the gaps come on the first page only, and a later page keeps the
 first page's `from` and `to`, though a day ends between them. A call
 whose 45 seconds end before its answer is ready fails with `timed_out`
 then, whatever step its work is at, and the work stops at its next step;
-the failure says that the local history took the time.
+the failure says that the local history took the time. Until its work
+stops, the call keeps its turn among the calls that run at once.
 
 ## Arguments and answers
 
@@ -671,7 +672,9 @@ bug report.
 - Each call has 45 seconds (`--call-timeout`, 5 s to 240 s); a walk over
   Schwab's windows that runs short answers with what it has.
 - 4 calls run at once (`--max-calls`, 1 to 16); a call waits at most 10
-  seconds for its turn, then answers `busy`. `auth_status` never waits.
+  seconds for its turn, then answers `busy`. `auth_status` never waits. A
+  call of `get_value_history` that answered `timed_out` keeps its turn
+  until its work stops, at the work's next step.
 - Schwab ends a login after 7 days.
 - One call reads at most 724 days of an account's transactions from
   Schwab, and asks for at most 364 days of orders.

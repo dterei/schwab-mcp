@@ -662,7 +662,10 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*acc
 	s.Total = totalOf(s.Accounts, days)
 	s.TotalFlows = flowsOf(in.Flows, from, to, func(f history.CashFlow) bool { return !f.Internal })
 	s.FlowWarnings = warningsOf(in.Flows, from, to)
-	if s.Issues, err = issuesOf(s, o); err != nil {
+	if o.grouping != nil {
+		o.grouping()
+	}
+	if s.Issues, _, err = issuesOf(s, o); err != nil {
 		return nil, nil, err
 	}
 	return s, accounts, nil

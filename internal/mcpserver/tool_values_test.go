@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1221,60 +1221,142 @@ func TestValueRefsMasked(t *testing.T) {
 	check("a note's refs", r.Notes[0].Refs)
 }
 
-// A call whose budget ends while it values the days from the local
-// history fails with timed_out, which says that the local history, and
-// not Schwab, took the time, and names the budget: each step of the work
-// that goes through the days or the accounts, the series, the returns and
-// the rows, stops once the call's context ends, and the call answers by its
-// deadline though its work, stuck in a step, has not stopped.
+// A call whose budget ends while its work is stuck in a step that does not
+// check the call's context answers timed_out then, which says that the
+// local history, and not Schwab, took the time, and names the budget. The
+// work runs on until its next step, and until it stops it keeps the call's
+// slot, so that another call is busy, and its place among the running
+// calls that Close waits for; it gives both back once it stops. Nothing is
+// timed: the work stays stuck until the call has answered, and only a call
+// that does not answer while its work is stuck waits out the 20 s after
+// which the work goes on regardless; the call's budget, a second, need only
+// outlast its way to the work, which a first call makes short.
 func TestValueHistoryOutlastsItsBudget(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, withValuesStore(fullValues))
-	c := &call{
-		s: e.srv, tool: "get_value_history", mask: e.srv.mask, accounts: e.srv.accounts, store: e.srv.store,
-		now: testNow, budget: 45 * time.Second,
-	}
-	picked := []dirAccount{{number: individual, storeID: 1, storeRef: "A1"}}
-	q := valueQuery{picked: picked, from: "2026-10-26", to: "2026-11-10"}
-	in, err := c.valueInput(t.Context(), q)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := c.valueSeries(t.Context(), in, q, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.deadline = time.Now().Add(300 * time.Millisecond)
-	ctx, cancel := context.WithDeadline(t.Context(), c.deadline)
-	defer cancel()
-	timedOut := func(what string, err error) {
-		t.Helper()
-		te, ok := errors.AsType[*toolErr](err)
-		if !ok || te.code != codeTimedOut || te.msg != "Working out these days' values from the local history took longer than a call's 45s; "+
-			"ask for fewer days or fewer accounts." {
-			t.Errorf("%s past the call's budget fails with %v", what, err)
+	var armed, outwaited atomic.Bool
+	reached, released := make(chan struct{}), make(chan struct{})
+	e := newEnv(t, withValuesStore(fullValues), withOptions(func(o *Options) {
+		o.MaxCalls, o.SlotWait, o.CallTimeout = 1, 50*time.Millisecond, time.Second
+		o.onValueStep = func(step string) {
+			if step != "read" || !armed.CompareAndSwap(true, false) {
+				return
+			}
+			close(reached)
+			select {
+			case <-released:
+			case <-time.After(20 * time.Second):
+				outwaited.Store(true)
+			}
 		}
-	}
-	// The stuck work ends with the test, or after 3 s.
-	stuck := make(chan struct{})
-	defer close(stuck)
-	timedOut("a call whose work is stuck", c.valueWork(ctx, func(context.Context) error {
-		select {
-		case <-stuck:
-		case <-time.After(3 * time.Second):
-		}
-		return nil
 	}))
-	if late := time.Since(c.deadline); late > 200*time.Millisecond {
-		t.Errorf("a call whose work is stuck answered %v after its deadline, more than 200 ms", late)
+	release := sync.OnceFunc(func() { close(released) })
+	defer release()
+	running := func() int {
+		e.srv.mu.Lock()
+		defer e.srv.mu.Unlock()
+		return e.srv.calls
 	}
-	_, err = c.valueSeries(ctx, in, q, nil)
-	timedOut("the series", err)
-	if _, err := c.valueReturns(ctx, s); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("the returns past the call's budget give the error %v, want the context's", err)
+	args := `{"accounts":["A1"],"from":"2026-10-26","to":"2026-11-10"}`
+	// A first call opens the store and learns the accounts, so that the
+	// stuck call's way to its work is short.
+	if r := e.call("get_value_history", args); r.isError {
+		t.Fatal(r.text)
 	}
-	if _, _, err := c.valueRowsOf(ctx, s, []nytime.Date{"2026-10-26"}, c.valueNamesOf(picked), false); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("the rows past the call's budget give the error %v, want the context's", err)
+	armed.Store(true)
+	r := e.call("get_value_history", args)
+	select {
+	case <-reached:
+	default:
+		t.Fatalf("the call answered before its work began: %s", r.text)
+	}
+	if outwaited.Load() {
+		t.Fatalf("the call answered only once its stuck work went on: %s", r.text)
+	}
+	if want := "[timed_out] Working out these days' values from the local history took longer than a call's 1s; " +
+		"ask for fewer days or fewer accounts."; r.text != want {
+		t.Errorf("a call whose work is stuck past its budget answers\n%s\nwant\n%s", r.text, want)
+	}
+	if b := e.call("get_value_history", args); b.text != "[busy] 1 calls are already running; try again in a moment." {
+		t.Errorf("a call while the stuck work runs on is not busy: %.100s", b.text)
+	}
+	if n := running(); n != 1 {
+		t.Errorf("%d calls run while the stuck work runs on, want 1: its call", n)
+	}
+	release()
+	select {
+	case e.srv.slots <- struct{}{}:
+		<-e.srv.slots
+	case <-time.After(20 * time.Second):
+		t.Fatal("the work kept its call's slot after it went on")
+	}
+	if n := running(); n != 0 {
+		t.Errorf("%d calls run once the work has stopped, want 0", n)
+	}
+}
+
+// Each step of get_value_history's work that goes through the days or the
+// accounts, the read, the series, the returns and the rows, stops once the
+// call's context ends, so that the work begins no later step: a call whose
+// context ends as a step begins answers timed_out, and its work gives the
+// call's slot back without beginning another. Unended, a call goes through
+// every step, the page last.
+func TestValueHistoryStopsAtEachStep(t *testing.T) {
+	t.Parallel()
+	steps := []string{"read", "series", "returns", "rows", "page"}
+	var mu sync.Mutex
+	var seen []string
+	var at string
+	var end context.CancelFunc
+	e := newEnv(t, withValuesStore(fullValues), withOptions(func(o *Options) {
+		o.MaxCalls = 1
+		o.onValueStep = func(step string) {
+			mu.Lock()
+			defer mu.Unlock()
+			seen = append(seen, step)
+			if step == at {
+				end()
+			}
+		}
+	}))
+	// endAt makes the next call's context end as step begins, none when it
+	// is "", and returns the context.
+	endAt := func(step string) context.Context {
+		ctx, cancel := context.WithCancel(t.Context())
+		t.Cleanup(cancel)
+		mu.Lock()
+		defer mu.Unlock()
+		seen, at, end = nil, step, cancel
+		return ctx
+	}
+	// gone returns the steps that the call's work began, once it has
+	// stopped and given back the call's slot.
+	gone := func() []string {
+		select {
+		case e.srv.slots <- struct{}{}:
+			<-e.srv.slots
+		case <-time.After(20 * time.Second):
+			t.Fatal("the work kept its call's slot")
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(seen)
+	}
+	call := e.srv.runners["get_value_history"]
+	args := json.RawMessage(`{"accounts":["A1"],"from":"2026-10-26","to":"2026-11-10"}`)
+	if _, te := call(endAt(""), args); te != nil {
+		t.Fatal(te)
+	}
+	if got := gone(); !slices.Equal(got, steps) {
+		t.Errorf("a call goes through the steps %v, want %v", got, steps)
+	}
+	for i, step := range steps[:len(steps)-1] {
+		_, te := call(endAt(step), args)
+		if te == nil || te.code != codeTimedOut {
+			t.Errorf("a call whose context ends as %s begins answers %v, want timed_out", step, te)
+		}
+		if got := gone(); !slices.Equal(got, steps[:i+1]) {
+			t.Errorf("the work of a call whose context ends as %s begins goes through %v, want %v", step, got, steps[:i+1])
+		}
 	}
 }
 

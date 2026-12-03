@@ -19,10 +19,14 @@ import (
 // one given twice, is one cause of the day. They are in order of account,
 // as s holds them, then of the days that give the cause alone, most first,
 // then of the days, most first, and then of their first day, code and
-// text. It stops between one day and the next once o's done closes, and
-// then returns errStopped.
-func issuesOf(s *Series, o Options) ([]Issue, error) {
+// text. It returns, beside them, how many refs it looks at: each ref of
+// each missing day's reasons once, as it looks a ref up in the set of its
+// issue's refs rather than look at each ref that the issue holds, as a
+// scan would. It stops between one day and the next once o's done closes,
+// and then returns errStopped.
+func issuesOf(s *Series, o Options) ([]Issue, int, error) {
 	var out []Issue
+	looks := 0
 	for _, as := range s.Accounts {
 		var issues []*Issue
 		index := map[string]*Issue{}
@@ -34,7 +38,7 @@ func issuesOf(s *Series, o Options) ([]Issue, error) {
 		refs := map[*Issue]map[string]bool{}
 		for _, d := range as.Days {
 			if o.stopped() {
-				return nil, errStopped
+				return nil, 0, errStopped
 			}
 			if d.Mark != Missing {
 				continue
@@ -49,6 +53,7 @@ func issuesOf(s *Series, o Options) ([]Issue, error) {
 					issues = append(issues, is)
 					refs[is] = map[string]bool{}
 				}
+				looks += len(r.Refs)
 				for _, ref := range r.Refs {
 					if !refs[is][ref] {
 						refs[is][ref] = true
@@ -88,7 +93,7 @@ func issuesOf(s *Series, o Options) ([]Issue, error) {
 			out = append(out, *is)
 		}
 	}
-	return out, nil
+	return out, looks, nil
 }
 
 // instrumentCauses are the codes of reasons whose cause is an instrument's

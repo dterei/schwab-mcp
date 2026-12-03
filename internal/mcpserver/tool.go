@@ -55,6 +55,10 @@ type call struct {
 	deadline time.Time
 	// warnings are what the answer will say, in the order they came.
 	warnings []warning
+	// hold is what the call keeps until it has ended and every work that
+	// it left running has stopped: its place among the running calls, and
+	// its slot.
+	hold *hold
 	// cl is the client, once client has checked the login.
 	cl *schwab.Client
 }
@@ -155,10 +159,11 @@ func (t *tool[In, Out]) call(ctx context.Context, raw json.RawMessage) (b []byte
 		s.log.Info("call", "tool", t.def.name, "duration", time.Since(start).Round(time.Millisecond),
 			"outcome", outcome, "bytes", len(b))
 	}()
-	defer s.begin()()
+	h := newHold(s.begin())
+	defer h.drop()
 	c := &call{
 		s: s, tool: t.def.name, mask: s.mask, accounts: s.accounts, store: s.store,
-		now: s.o.Now(), budget: s.o.CallTimeout, deadline: start.Add(s.o.CallTimeout),
+		now: s.o.Now(), budget: s.o.CallTimeout, deadline: start.Add(s.o.CallTimeout), hold: h,
 	}
 	out, err := t.run(ctx, c, raw)
 	if err == nil {
@@ -177,8 +182,8 @@ func (t *tool[In, Out]) call(ctx context.Context, raw json.RawMessage) (b []byte
 	return b, nil
 }
 
-// run checks and decodes the arguments, takes a slot and the budget, and
-// runs the handler: steps 1 to 5.
+// run checks and decodes the arguments, takes a slot, which the call's
+// hold gives back, and the budget, and runs the handler: steps 1 to 5.
 func (t *tool[In, Out]) run(ctx context.Context, c *call, raw json.RawMessage) (Out, error) {
 	var zero Out
 	in, err := t.arguments(c, raw)
@@ -192,7 +197,7 @@ func (t *tool[In, Out]) run(ctx context.Context, c *call, raw json.RawMessage) (
 		if err != nil {
 			return zero, err
 		}
-		defer release()
+		c.hold.add(release)
 	}
 	return t.h(ctx, c, in)
 }

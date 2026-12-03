@@ -34,6 +34,9 @@ type Options struct {
 	// done, once it is closed, stops the work: ComputeContext sets it to
 	// its context's.
 	done <-chan struct{}
+	// grouping, when set, is called once every day is marked, as the
+	// issues begin to be grouped, so that a test can end the work there.
+	grouping func()
 }
 
 // stopped reports whether o's done has closed, so that the work stops.

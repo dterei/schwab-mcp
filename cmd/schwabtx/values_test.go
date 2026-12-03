@@ -284,13 +284,14 @@ func valuesStore(t *testing.T, store string) (twin string) {
 // more cash than the rows explain is missing the stretch's days as
 // disagrees, with the held-out deposit that explains it and the command
 // that settles it; and its ...135, and its total, from 2026-11-05 have no
-// gain, and no flows in and out, refused as crossing the stretch, whose
-// 250.00 the values at either end hold and the flows do not, with that
-// command, where the math, which bridges the missing days, would count the
-// 250.00 in a gain of 267.28. Valued with -store, as the store that a
-// command opens without -store is not, every command that it prints names
-// it, in the text and in -json. No output holds a full account number. The
-// cases run side by side, as subtests.
+// gain, refused as crossing the stretch, whose 250.00 the values at either
+// end hold and the flows do not, with that command, where the math, which
+// bridges the missing days, would count the 250.00 in a gain of 267.28;
+// what flowed in and out of them is -, not known, rather than nothing.
+// Valued with -store, as the store that a command opens without -store is
+// not, every command that it prints names it, in the text and in -json. No
+// output holds a full account number. The cases run side by side, as
+// subtests.
 func TestValues(t *testing.T) {
 	valuesFake(t)
 	twin := valuesStore(t, newStoreFile(t))
