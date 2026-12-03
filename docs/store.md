@@ -1914,7 +1914,8 @@ only by what [`schwabtx prices`](#fetching-prices) and the snapshots keep.
   cent a position of an anchor whose cash is its liquidation value less its
   positions' market values, and within 50 millionths of a share for each
   History row of an instrument. It is crossable when every day of it is
-  covered and no row of unknown amount or quantity was posted inside it. A
+  covered, no counted row of unknown amount or quantity was posted between
+  its anchors, and its account has no counted row of unknown day. A
   crossable stretch that does not agree leaves its days to no path
   (`disagrees`), and lists the rows that may explain it, each with the
   command that settles it.

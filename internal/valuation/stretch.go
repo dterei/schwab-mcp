@@ -94,10 +94,12 @@ func (a *account) stretchesOf() []Stretch {
 // a rebuild back from y and one forward from x differ by Δ, so one
 // comparison settles the stretch. It is crossable when a carrier covers
 // every day from x's market date to the last day whose rows y may hold,
-// the day of a fetch from 04:00 before a session opened among them, and
-// no counted row of unknown amount or quantity was posted between them; it
-// agrees when Δ is known and within the tolerance. When it does not agree,
-// the rows that may explain Δ are its candidates.
+// the day of a fetch from 04:00 before a session opened among them, no
+// counted row of unknown amount or quantity was posted between them, and
+// a has no counted row of unknown day, which may have been posted between
+// any two of its anchors; it agrees when Δ is known and within the
+// tolerance. When it does not agree, the rows that may explain Δ are its
+// candidates.
 func (a *account) stretch(x, y *anchor) Stretch {
 	delta := y.open.clone()
 	delta.add(x.open, -1)

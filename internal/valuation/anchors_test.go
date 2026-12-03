@@ -301,56 +301,71 @@ func TestAnchorAdmission(t *testing.T) {
 
 // TestPrevSession holds the comparison of open question S13: of each
 // admitted snapshot, the quantities of the session before its market date
-// that Schwab sent agree with what the rows rebuild back from it at the
-// end of that session's day, as of S1, with no trade between, and of S2,
-// whose day's buy of 2 VTI the path undoes; they differ, noted
+// that Schwab sent agree with what the rows rebuild back from it at the end
+// of that session's day, as of S1, with no trade between, and of S2, whose
+// day's buy of 2 VTI the path undoes; they differ, noted
 // prev_session_differs with both, as of S3, which says 10 VTI of the
-// session of that buy; and a History row on the path allows 50
-// millionths, so that S5's 40 agree and S6's 60 do not. A snapshot whose
-// path back crosses a day that no carrier covers, as S0's does, or a row
-// of unknown amount, as S28's, of account 11, crosses T3, though S29, of
-// account 12, which holds what S28 holds and no such row, agrees, one with
-// a position that carries neither quantity, as S4, or one refused, as S7,
-// is not compared; nor is S9, of account 3, which holds 2 VTI more than S8
-// did two days before, moved by no row of the store, so that the stretch
-// from S8 does not agree and holds the session before in doubt, though
-// Schwab's 10 is what the account held then. Nor is a snapshot whose path
-// back crosses such a stretch from an earlier anchor of its own market
-// date, which holds the session before in no doubt: S13, of account 5,
-// holds 2 VTI more than S12, taken in that day's session, though no row
-// moved them, so that the stretch between them holds no day at all; S16,
-// of account 6, taken at 00:05, holds 2 VTI more than S15, taken at 16:05
-// the day before, so that the stretch between them holds that day alone,
-// missing, disagrees; and S17, of an account that started on a Sunday,
-// taken at 09:00 on Monday, holds 10 VTI that no row moved, so that the
-// stretch from its zero anchor, of the Friday before, holds Friday to
-// Sunday in doubt but not Thursday, the session before, on which the
-// account held nothing, as Schwab's 0 says. Nor is a snapshot whose path
-// back crosses only stretches that agree when an earlier stretch that does
-// not agree holds the session before in doubt: S23, of account 8, taken at
-// 16:05, holds what S22, taken at 00:05 that day, holds, 2 VTI more than
-// S21, taken at 16:05 the day before, which no row moved, so that the
-// stretch from S21 to S22 holds that day, the session before S23's market
-// date, in doubt, and lies on S22's own path back. S12 and S15, whose
-// paths back cross no stretch that does not agree, agree, though such a
-// stretch lies after each. S10, account 4's only snapshot, which holds
-// what S9 holds, is compared, since nothing shows the row that the store
-// lacks, and differs as though Schwab's quantity were wrong. A note names
-// only the instruments that differ: S19, of account 7, holding VTI and
-// VXUS, whose 10 VTI of the session of a buy of 2 differ and whose 5 VXUS
-// do not, notes VTI alone; and it is compared, though S20, a session
+// session of that buy; and a History row on the path allows 50 millionths,
+// so that S5's 40 agree and S6's 60 do not.
+//
+// A snapshot is not compared when something breaks its path back to the
+// session before. A day that no carrier covers does: S0, S8, S11, S14, S24
+// and S26, each the first snapshot of its account, taken on Monday
+// 2026-11-02, are not compared, since their paths back to the Friday before
+// cross the weekend, which no carrier of their accounts covers. So does a
+// row of unknown amount: S28, of account 11, whose path back crosses T3, is
+// not compared, while S29, of account 12, which holds what S28 holds and no
+// such row, is compared and agrees. S4, whose position carries neither
+// quantity, and S7, which is refused, are not compared either.
+//
+// Nor is a snapshot compared whose path back crosses a crossable stretch
+// that does not agree, or whose session before such a stretch holds in
+// doubt: S9, of account 3, holds 2 VTI more than S8 did two days before,
+// moved by no row of the store, so that the stretch from S8 does not agree
+// and holds the session before in doubt, though Schwab's 10 is what the
+// account held then. Such a stretch keeps a snapshot from the comparison
+// even when it is from an earlier anchor of the snapshot's own market date,
+// and so holds the session before in no doubt: S13, of account 5, holds 2
+// VTI more than S12, taken in that day's session, though no row moved them,
+// so that the stretch between them holds no day at all; S16, of account 6,
+// taken at 00:05, holds 2 VTI more than S15, taken at 16:05 the day before,
+// so that the stretch between them holds that day alone, missing,
+// disagrees; S22, of account 8, taken at 00:05, holds 2 VTI more than S21,
+// taken at 16:05 the day before, as S16 does of S15; and S17, of an account
+// that started on a Sunday, taken at 09:00 on Monday, holds 10 VTI that no
+// row moved, so that the stretch from its zero anchor, of the Friday
+// before, holds Friday to Sunday in doubt but not Thursday, the session
+// before, on which the account held nothing, as Schwab's 0 says. So does an
+// earlier stretch that does not agree and holds the session before in
+// doubt, though the snapshot's path back crosses only stretches that agree:
+// S23, of account 8, taken at 16:05, holds what S22, taken at 00:05 that
+// day, holds, so that the stretch from S21 to S22 holds that day, the
+// session before S23's market date, in doubt.
+//
+// S18, account 7's first snapshot, taken on 2026-11-03, whose path back
+// crosses only covered days, is compared and agrees, as S1 does; and so do
+// S12, S15 and S21, whose paths back cross no stretch that does not agree,
+// though such a stretch lies after each. S10, account 4's only snapshot,
+// which holds what S9 holds, is compared, since nothing shows the row that
+// the store lacks, and differs as though Schwab's quantity were wrong. A
+// note names only the instruments that differ: S19, of account 7, holding
+// VTI and VXUS, whose 10 VTI of the session of a buy of 2 differ and whose
+// 5 VXUS do not, notes VTI alone; and it is compared, though S20, a session
 // later, holds 2 VTI more that no row moved, since that stretch lies after
-// it, while S20, whose path back crosses it, is not. Only a crossable
-// stretch keeps a snapshot from the comparison: S25, of account 9, holds 2
-// VTI more than S24 did two days before, as S9 does of S8, but no carrier
-// covers S24's day, 2026-11-02, whose rows after S24's fetch may explain
-// the stretch, which is then not crossable, so that S25, whose path back
-// to 2026-11-03 crosses only covered days, is compared and differs. Such
-// a day keeps a snapshot from it when it breaks the snapshot's own path
-// back: S27, of account 10, holds 2 VTI more than S26 did two days before,
-// and no carrier covers its own day, 2026-11-04, so that the stretch from
-// S26 is not crossable, and S27, whose path back to 2026-11-03 crosses that
-// day, is not compared. Nothing else changes: the days, the total and the issues are the same
+// it, while S20, whose path back crosses it, is not.
+//
+// A stretch that does not agree but is not crossable keeps no snapshot from
+// the comparison by itself: S25, of account 9, holds 2 VTI more than S24
+// did two days before, as S9 does of S8, but no carrier covers S24's day,
+// 2026-11-02, whose rows after S24's fetch may explain the stretch, which
+// is then not crossable, so that S25, whose path back to 2026-11-03 crosses
+// only covered days, is compared and differs. Such a day keeps a snapshot
+// from it when it breaks the snapshot's own path back: S27, of account 10,
+// holds 2 VTI more than S26 did two days before, and no carrier covers its
+// own day, 2026-11-04, so that the stretch from S26 is not crossable, and
+// S27, whose path back to 2026-11-03 crosses that day, is not compared.
+//
+// Nothing else changes: the days, the total and the issues are the same
 // with no quantity of the session before.
 func TestPrevSession(t *testing.T) {
 	t.Parallel()

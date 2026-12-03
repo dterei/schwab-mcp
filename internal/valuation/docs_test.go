@@ -173,7 +173,12 @@ func TestRoadmapsQuestionsNameTheirProbes(t *testing.T) {
 // day or row may explain, keeps none from it but by breaking its path
 // back, as TestPrevSession's S25 and S27 hold. Each names what breaks the
 // path and a crossable stretch that does not agree, and no other stretch
-// that does not.
+// that does not. And each doc that says what a crossable stretch is, S13,
+// the package doc, the comments of Stretch.Crossable and of stretch, and
+// docs/store.md, names all that keeps one from being crossable, as stretch
+// does and testStretchCrossable holds: a day of it that no carrier covers,
+// a counted row of unknown amount or quantity posted between its anchors,
+// and a counted row of unknown day of its account.
 func TestPrevSessionDocsNameCrossableStretches(t *testing.T) {
 	t.Parallel()
 	read := func(path ...string) string {
@@ -207,18 +212,27 @@ func TestPrevSessionDocsNameCrossableStretches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ast.Inspect(f, func(n ast.Node) bool {
-		x, ok := n.(*ast.TypeSpec)
-		if !ok || x.Name.Name != "Anchor" {
-			return true
-		}
-		for _, field := range x.Type.(*ast.StructType).Fields.List {
-			if len(field.Names) == 1 && field.Names[0].Name == "PrevSessionAgrees" && field.Doc != nil {
-				passages["Anchor.PrevSessionAgrees"] = field.Doc.Text()
+	// fieldDoc returns the comment of the field name of the struct type typ
+	// of types.go, "" when it has none.
+	fieldDoc := func(typ, name string) string {
+		var doc string
+		ast.Inspect(f, func(n ast.Node) bool {
+			x, ok := n.(*ast.TypeSpec)
+			if !ok || x.Name.Name != typ {
+				return true
 			}
-		}
-		return false
-	})
+			for _, field := range x.Type.(*ast.StructType).Fields.List {
+				if len(field.Names) == 1 && field.Names[0].Name == name && field.Doc != nil {
+					doc = field.Doc.Text()
+				}
+			}
+			return false
+		})
+		return doc
+	}
+	if p := fieldDoc("Anchor", "PrevSessionAgrees"); p != "" {
+		passages["Anchor.PrevSessionAgrees"] = p
+	}
 
 	// docs/store.md's prev_session_agrees of values -json, to the
 	// parenthesis that closes what it says of the field, which says when
@@ -275,6 +289,50 @@ func TestPrevSessionDocsNameCrossableStretches(t *testing.T) {
 				t.Errorf("%s names a stretch that does not agree that it does not call crossable:\n%s", name, p)
 			}
 			i++
+		}
+	}
+
+	// definitions returns the sentences of text, a doc or a file's
+	// comments, that say when a stretch is crossable, their words joined by
+	// single spaces.
+	definitions := func(text string) []string {
+		var out []string
+		for s := range strings.SplitSeq(strings.Join(strings.Fields(strings.ReplaceAll(text, "//", " ")), " "), ". ") {
+			if strings.Contains(s, "is crossable") {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	defined := map[string][]string{
+		"docs/ROADMAP.md's S13":  definitions(passages["docs/ROADMAP.md's S13"]),
+		"the package doc":        definitions(doc),
+		"the comment of stretch": definitions(read("stretch.go")),
+		"docs/store.md":          definitions(store),
+	}
+	if p := fieldDoc("Stretch", "Crossable"); p != "" {
+		defined["Stretch.Crossable"] = []string{strings.Join(strings.Fields(p), " ")}
+	}
+	// keeps are the words that say what keeps a stretch from being
+	// crossable, each with what it says.
+	keeps := []struct {
+		what  string
+		words *regexp.Regexp
+	}{
+		{"a day of it that no carrier covers", regexp.MustCompile(`\bevery day\b[^,;]* (?:is|are) covered\b|\bcovers every day\b`)},
+		{"a row of unknown amount or quantity posted between its anchors", regexp.MustCompile(`\brow of unknown amount or quantity was posted between\b`)},
+		{"a row of unknown day of its account", regexp.MustCompile(`\brow of unknown day\b`)},
+	}
+	for _, name := range []string{"docs/ROADMAP.md's S13", "the package doc", "Stretch.Crossable", "the comment of stretch", "docs/store.md"} {
+		if len(defined[name]) == 0 {
+			t.Errorf("%s: the test finds no passage that says what a crossable stretch is", name)
+		}
+		for _, p := range defined[name] {
+			for _, k := range keeps {
+				if !k.words.MatchString(p) {
+					t.Errorf("%s does not say that %s keeps a stretch from being crossable:\n%s", name, k.what, p)
+				}
+			}
 		}
 	}
 }

@@ -23,8 +23,10 @@
 // not explain: the stretch between them agrees when that is 0, within what
 // History's four places and the rounding of market values allow, and when
 // it does not, the rows that may explain it are listed, each with the
-// command that settles it; it can be crossed when every day of it is
-// covered and no row of unknown amount or quantity was posted inside it.
+// command that settles it; it is crossable, so that a rebuild can cross
+// it, when every day of it is covered, no counted row of unknown amount or
+// quantity was posted between its anchors, and its account has no counted
+// row of unknown day.
 //
 // A day's holdings come from an anchor that stands for it, one taken
 // after the close of the day's last session, so that a Friday evening's

@@ -382,10 +382,12 @@ type Stretch struct {
 	// Crossable says that a rebuild can cross it: every day from the first
 	// anchor's market date to the second's is covered, and, when the second
 	// was fetched on a later session's day from 04:00, before that session
-	// opened, to that day, and no row of unknown amount or quantity was
-	// posted between them: after the first's fetch and at or before the
-	// second's, or, from the zero anchor of your decision that the account
-	// started on a day, booked from that day and held by the second.
+	// opened, to that day; no counted row of unknown amount or quantity was
+	// posted between them, after the first's fetch and at or before the
+	// second's, or, between the zero anchor of your decision that the
+	// account started on a day and a snapshot, booked from that day and
+	// held by the snapshot; and the account has no counted row of unknown
+	// day, which may have been posted between any two of its anchors.
 	Crossable bool
 	// Agrees says that what the rows do not explain is within the
 	// tolerance: 0 cents, but a cent a position of each anchor whose cash
