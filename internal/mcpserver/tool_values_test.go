@@ -462,22 +462,23 @@ var valueLeakCalls = []leakCall{
 	{"get_value_history", `{"accounts":["99887766"]}`},
 }
 
-// get_value_history's size cases (design 8.3). 26 accounts over two years,
-// a row each month by default, whose first page's summary and gaps pass
-// the cap on their own and are cut, with list_cut: every page fits, as
-// env.call checks, and the pages, followed by their cursors, hold each
+// get_value_history's size cases (design 8.3). 26 accounts over nine
+// months, a row each month by default, whose first page's summary and gaps
+// pass the cap on their own and are cut, with list_cut: every page fits,
+// as env.call checks, and the pages, followed by their cursors, hold each
 // row once, in order, every account in each, the summary and the gaps on
 // the first alone; the first page's cursor, given again, gives the same
 // second page. And detail full of 25 accounts, the most it shows, over
-// the days around their snapshot, whose rows each pass the cap on their
-// own and are cut, their accounts' holdings, notes and window_refs, with
-// list_cut: every page fits, and the pages, followed by their cursors,
-// hold each day once, in order, every account in each with its detail.
+// their snapshot's day and the day before, a page each: the first page's
+// summary and gaps are cut, and the snapshot's day's row passes the cap
+// on its own and is cut, its accounts' holdings, with list_cut; every page
+// fits, and the pages, followed by their cursors, hold each day once, in
+// order, every account in each with its detail.
 var valueSizeCases = []sizeCase{{
-	name: "get_value_history over 26 accounts and two years", opts: []envOption{withValuesStore(manyValues)},
+	name: "get_value_history over 26 accounts and nine months", opts: []envOption{withValuesStore(manyValues)},
 	run: func(t *testing.T, e *env) {
 		e.plant(manyNumbers...)
-		args := `{"from":"2024-11-13","to":"2026-11-13"}`
+		args := `{"from":"2026-02-13","to":"2026-11-13"}`
 		pages := e.txnPages("get_value_history", args, 100)
 		if len(pages) < 3 {
 			t.Fatalf("%d pages, want several", len(pages))
@@ -498,7 +499,7 @@ var valueSizeCases = []sizeCase{{
 				t.Errorf("page %d holds the summary or the gaps", i+1)
 			}
 		}
-		if want := valuation.RowDays("2024-11-13", "2026-11-13", "month"); !slices.Equal(days, want) {
+		if want := valuation.RowDays("2026-02-13", "2026-11-13", "month"); !slices.Equal(days, want) {
 			t.Errorf("the pages hold the rows of %v, want %v", days, want)
 		}
 		first := pages[0]
@@ -518,7 +519,7 @@ var valueSizeCases = []sizeCase{{
 		for i := range refs {
 			refs[i] = fmt.Sprintf("A%d", i+1)
 		}
-		args, err := json.Marshal(map[string]any{"accounts": refs, "from": "2026-11-05", "to": "2026-11-09", "detail": "full"})
+		args, err := json.Marshal(map[string]any{"accounts": refs, "from": "2026-11-05", "to": "2026-11-06", "detail": "full"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -536,7 +537,7 @@ var valueSizeCases = []sizeCase{{
 				}
 			}
 		}
-		if want := valuation.RowDays("2026-11-05", "2026-11-09", "day"); !slices.Equal(days, want) {
+		if want := valuation.RowDays("2026-11-05", "2026-11-06", "day"); !slices.Equal(days, want) {
 			t.Errorf("the pages hold the rows of %v, want %v", days, want)
 		}
 		if len(pages) < 2 || !cut {
@@ -1024,39 +1025,43 @@ func TestValueHistoryArguments(t *testing.T) {
 
 // get_value_history takes an account as list_accounts gives it, by its
 // account_hash or by the nickname that Schwab's preferences give it, and
-// names it with both and its store ref; an account that Schwab lists and
-// the local history does not hold is account_not_found. Accounts that one
-// argument matches, by a nickname or by the digits their numbers end in,
-// are account_ambiguous, each named by its store ref; two accounts whose
-// masked numbers are the same are told apart by their store refs, in
-// their cells, gaps and summary, and with them in the warnings' text; and
-// detail full takes at most 25 accounts.
+// names it with both and its store ref; accounts that one nickname
+// matches are account_ambiguous, each named by its store ref.
 func TestValueHistoryAccounts(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, withValuesStore(fullValues))
-	hash := schwabtest.HashFor(individual)
-	for _, arg := range []string{hash, "Individual"} {
-		r := e.call("get_value_history", map[string]any{"accounts": []string{arg}, "from": "2026-11-01", "to": "2026-11-10"})
-		accounts := listOf(r.value, "accounts")
-		if r.isError || len(accounts) != 1 {
-			t.Errorf("%s: %.300s", arg, r.text)
-			continue
-		}
-		a, _ := accounts[0].(map[string]any)
-		if a["account"] != "...135" || a["account_hash"] != hash || a["nickname"] != "Individual" || a["store_ref"] != "A1" {
-			t.Errorf("%s names %v, want ...135 with its hash, its nickname and A1", arg, a)
-		}
-	}
-
-	joint := newEnv(t, withValuesStore(fullValues), withFake(func(f *schwabtest.Server) {
+	e := newEnv(t, withValuesStore(fullValues), withFake(func(f *schwabtest.Server) {
 		f.SetUserPreference(`{"accounts":[{"accountNumber":"29470135","nickName":"Joint","primaryAccount":true},` +
 			`{"accountNumber":"61803398","nickName":"joint"},{"accountNumber":"40221783","nickName":"Kids"}]}`)
 	}))
-	if r := joint.call("get_value_history", `{"accounts":["Joint"]}`); r.code() != "account_ambiguous" ||
+	for _, c := range []struct{ arg, account, hash, nickname, ref string }{
+		{schwabtest.HashFor(individual), "...135", schwabtest.HashFor(individual), "Joint", "A1"},
+		{"Kids", "...783", schwabtest.HashFor(empty), "Kids", "A3"},
+	} {
+		r := e.call("get_value_history", map[string]any{"accounts": []string{c.arg}, "from": "2026-11-01", "to": "2026-11-10"})
+		accounts := listOf(r.value, "accounts")
+		if r.isError || len(accounts) != 1 {
+			t.Errorf("%s: %.300s", c.arg, r.text)
+			continue
+		}
+		a, _ := accounts[0].(map[string]any)
+		if a["account"] != c.account || a["account_hash"] != c.hash || a["nickname"] != c.nickname || a["store_ref"] != c.ref {
+			t.Errorf("%s names %v, want %s with its hash, its nickname and %s", c.arg, a, c.account, c.ref)
+		}
+	}
+	if r := e.call("get_value_history", `{"accounts":["Joint"]}`); r.code() != "account_ambiguous" ||
 		!strings.Contains(r.text, `"Joint" matches 2 accounts, ...135 (store_ref A1) and ...398 (store_ref A2); pass the store_ref`) {
 		t.Errorf("a nickname of two accounts: %s", r.text)
 	}
+}
 
+// Of the many store, of 26 accounts, an account that Schwab lists and the
+// local history does not hold is account_not_found; accounts that the
+// digits their numbers end in match are account_ambiguous, each named by
+// its store ref; two accounts whose masked numbers are the same are told
+// apart by their store refs, in their cells, gaps and summary, and with
+// them in the warnings' text; and detail full takes at most 25 accounts.
+func TestValueHistoryManyAccounts(t *testing.T) {
+	t.Parallel()
 	many := newEnv(t, withValuesStore(manyValues))
 	many.plant(manyNumbers...)
 	for args, want := range map[string]string{
@@ -1218,23 +1223,65 @@ func TestValueRefsMasked(t *testing.T) {
 
 // A call whose budget ends while it values the days from the local
 // history fails with timed_out, which says that the local history, and
-// not Schwab, took the time, and names the budget.
+// not Schwab, took the time, and names the budget: each step of the work
+// that goes through the days or the accounts, the series, the returns and
+// the rows, stops once the call's context ends, and the call answers by its
+// deadline though its work, stuck in a step, has not stopped.
 func TestValueHistoryOutlastsItsBudget(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, withValuesStore(fullValues))
 	c := &call{
 		s: e.srv, tool: "get_value_history", mask: e.srv.mask, accounts: e.srv.accounts, store: e.srv.store,
-		now: testNow, budget: 45 * time.Second, deadline: time.Now(),
+		now: testNow, budget: 45 * time.Second,
 	}
+	picked := []dirAccount{{number: individual, storeID: 1, storeRef: "A1"}}
+	q := valueQuery{picked: picked, from: "2026-10-26", to: "2026-11-10"}
+	in, err := c.valueInput(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.valueSeries(t.Context(), in, q, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.deadline = time.Now().Add(300 * time.Millisecond)
 	ctx, cancel := context.WithDeadline(t.Context(), c.deadline)
 	defer cancel()
-	_, err := c.valueSeries(ctx, valueQuery{picked: []dirAccount{{storeID: 1, storeRef: "A1"}}, from: "2026-10-26", to: "2026-11-10"}, nil)
-	te, ok := errors.AsType[*toolErr](err)
-	if !ok || te.code != codeTimedOut || te.msg != "Working out these days' values from the local history took longer than a call's 45s; "+
-		"ask for fewer days or fewer accounts." {
-		t.Errorf("a call past its budget fails with %v", err)
+	timedOut := func(what string, err error) {
+		t.Helper()
+		te, ok := errors.AsType[*toolErr](err)
+		if !ok || te.code != codeTimedOut || te.msg != "Working out these days' values from the local history took longer than a call's 45s; "+
+			"ask for fewer days or fewer accounts." {
+			t.Errorf("%s past the call's budget fails with %v", what, err)
+		}
+	}
+	// The stuck work ends with the test, or after 3 s.
+	stuck := make(chan struct{})
+	defer close(stuck)
+	timedOut("a call whose work is stuck", c.valueWork(ctx, func(context.Context) error {
+		select {
+		case <-stuck:
+		case <-time.After(3 * time.Second):
+		}
+		return nil
+	}))
+	if late := time.Since(c.deadline); late > 200*time.Millisecond {
+		t.Errorf("a call whose work is stuck answered %v after its deadline, more than 200 ms", late)
+	}
+	_, err = c.valueSeries(ctx, in, q, nil)
+	timedOut("the series", err)
+	if _, err := c.valueReturns(ctx, s); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the returns past the call's budget give the error %v, want the context's", err)
+	}
+	if _, _, err := c.valueRowsOf(ctx, s, []nytime.Date{"2026-10-26"}, c.valueNamesOf(picked), false); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the rows past the call's budget give the error %v, want the context's", err)
 	}
 }
+
+// valueCutsCap is the cap of TestValueHistoryCuts' answers, a quarter of
+// the server's, so that its shapes, and the work of cutting them, are a
+// quarter of what they would be over the server's.
+const valueCutsCap = 6000
 
 // valueCutsIn is value_cuts' arguments.
 type valueCutsIn struct {
@@ -1243,12 +1290,15 @@ type valueCutsIn struct {
 
 // withValueCuts registers value_cuts, a tool of the tests' that answers
 // get_value_history's answer of the shape that its argument names, over
-// the cap: one gap of 3,000 runs; two gaps, the second of 3,000 runs; 16
-// gaps of 100 runs each; an account's summary of 400 refusals; or a
-// day's account of 600 holdings.
+// valueCutsCap: one gap of 750 runs; two gaps, the second of 750 runs; 8
+// gaps of 50 runs each; an account's summary of 100 refusals, or of two,
+// the second of 1,000 refs; or a day's account of 150 holdings, of 750
+// notes, or of Schwab's figure of 1,000 window_refs.
 func withValueCuts() envOption {
 	return withTools(func(s *Server) {
-		rules := map[string]argRule{"shape": {desc: "The answer's shape: one_gap, two_gaps, many_gaps, refusals or holdings."}}
+		rules := map[string]argRule{"shape": {
+			desc: "The answer's shape: one_gap, two_gaps, many_gaps, refusals, refusal_refs, holdings, notes or window_refs.",
+		}}
 		testTool(s, "value_cuts", rules, func(_ context.Context, _ *call, in valueCutsIn) (getValueHistoryOut, error) {
 			out := getValueHistoryOut{
 				envelope: envelope{Source: sourceStore}, page: page{Complete: true}, Rules: valuation.Version, From: "2026-01-01",
@@ -1267,34 +1317,50 @@ func withValueCuts() envOption {
 			}
 			end := valueEnd{Day: "2026-01-01", Mark: "missing"}
 			none := valueReturn{Start: end, End: end, Refused: []valueRefusal{}, Notes: []valueNote{}}
+			refusal := func(refs int) valueRefusal {
+				r := valueRefusal{Code: "flow_unvalued", Instruments: []Ident{}, Refs: []Ident{}, Text: "A1: a flow has no value", Fix: "none yet"}
+				for i := range refs {
+					r.Refs = append(r.Refs, Ident(fmt.Sprintf("T%d", i)))
+				}
+				return r
+			}
+			detail := &valueDetail{Notes: []Ident{}, Holdings: []valueHolding{}}
+			row := valueRow{
+				Day: "2026-01-01", Total: valueTotal{Mark: "missing", Reasons: []Ident{}, MissingAccounts: []Ident{}},
+				Accounts: []valueCell{{Account: "...135", StoreRef: "A1", Mark: "missing", Reasons: []Ident{}, Detail: detail}},
+			}
 			switch in.Shape {
 			case "one_gap":
-				out.Gaps = []valueGap{gap(3000)}
+				out.Gaps = []valueGap{gap(750)}
 			case "two_gaps":
-				out.Gaps = []valueGap{gap(2), gap(3000)}
+				out.Gaps = []valueGap{gap(2), gap(750)}
 			case "many_gaps":
-				for range 16 {
-					out.Gaps = append(out.Gaps, gap(100))
+				for range 8 {
+					out.Gaps = append(out.Gaps, gap(50))
 				}
-			case "refusals":
+			case "refusals", "refusal_refs":
 				r := none
-				r.Refused = nil
-				for i := range 400 {
-					r.Refused = append(r.Refused, valueRefusal{
-						Code: "flow_unvalued", Instruments: []Ident{}, Refs: []Ident{Ident(fmt.Sprintf("T%d", i))},
-						Text: "A1: a flow has no value", Fix: "none yet",
-					})
+				r.Refused = []valueRefusal{refusal(2), refusal(1000)}
+				if in.Shape == "refusals" {
+					r.Refused = nil
+					for range 100 {
+						r.Refused = append(r.Refused, refusal(1))
+					}
 				}
 				out.Summary = &valueSummary{Accounts: []accountReturn{{Account: "...135", StoreRef: "A1", valueReturn: r}}, Total: none}
 			case "holdings":
-				d := &valueDetail{Notes: []Ident{}, Holdings: []valueHolding{}}
-				for i := range 600 {
-					d.Holdings = append(d.Holdings, valueHolding{Instrument: Ident(fmt.Sprintf("X%04d", i)), Kind: "stock"})
+				for i := range 150 {
+					detail.Holdings = append(detail.Holdings, valueHolding{Instrument: Ident(fmt.Sprintf("X%04d", i)), Kind: "stock"})
 				}
-				out.Rows = []valueRow{{
-					Day: "2026-01-01", Total: valueTotal{Mark: "missing", Reasons: []Ident{}, MissingAccounts: []Ident{}},
-					Accounts: []valueCell{{Account: "...135", StoreRef: "A1", Mark: "missing", Reasons: []Ident{}, Detail: d}},
-				}}
+				out.Rows = []valueRow{row}
+			case "notes":
+				for i := range 750 {
+					detail.Notes = append(detail.Notes, Ident(fmt.Sprintf("n%04d", i)))
+				}
+				out.Rows = []valueRow{row}
+			case "window_refs":
+				detail.Schwab = &valueSchwab{Snapshot: "S1", FetchedAt: "2026-01-01T16:05:00-05:00", WindowRefs: refusal(1000).Refs}
+				out.Rows = []valueRow{row}
 			}
 			return out, nil
 		})
@@ -1303,20 +1369,25 @@ func withValueCuts() envOption {
 
 // get_value_history's answer over the cap is cut where its bytes are: a
 // list whose items hold lists is measured by its items alone, so that a
-// gap's runs, a summary's refusals and a day's holdings are cut before
-// the list that holds them, and a gap of few runs beside one of many
-// keeps all of its own. Each list that cut names is one that the answer
-// holds, of the items that it shows: when a list is cut after a list in
-// one of its items was, and that item is dropped, so is its record.
+// gap's runs, a summary's refusals, a refusal's refs, and a day's
+// holdings, notes and Schwab's window_refs are cut before the list that
+// holds them, and a gap of few runs beside one of many, or a refusal of
+// few refs beside one of many, keeps all of its own. Each list that cut
+// names is one that the answer holds, of the items that it shows: when a
+// list is cut after a list in one of its items was, and that item is
+// dropped, so is its record.
 func TestValueHistoryCuts(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, withoutStore(), withValueCuts())
+	e := newEnv(t, withoutStore(), withValueCuts(), withOptions(func(o *Options) { o.PageBytes, o.MaxBytes = valueCutsCap-1000, valueCutsCap }))
 	for shape, want := range map[string][]string{
-		"one_gap":   {"gaps.0.runs"},
-		"two_gaps":  {"gaps.1.runs"},
-		"many_gaps": nil,
-		"refusals":  {"summary.accounts.0.refused"},
-		"holdings":  {"rows.0.accounts.0.detail.holdings"},
+		"one_gap":      {"gaps.0.runs"},
+		"two_gaps":     {"gaps.1.runs"},
+		"many_gaps":    nil,
+		"refusals":     {"summary.accounts.0.refused"},
+		"refusal_refs": {"summary.accounts.0.refused.1.refs"},
+		"holdings":     {"rows.0.accounts.0.detail.holdings"},
+		"notes":        {"rows.0.accounts.0.detail.notes"},
+		"window_refs":  {"rows.0.accounts.0.detail.schwab.window_refs"},
 	} {
 		r := e.call("value_cuts", map[string]string{"shape": shape})
 		if r.isError {
@@ -1340,6 +1411,11 @@ func TestValueHistoryCuts(t *testing.T) {
 		if shape == "two_gaps" {
 			if g, _ := listOf(r.value, "gaps")[0].(map[string]any); len(listOf(g, "runs")) != 2 {
 				t.Errorf("the gap of two runs shows %d", len(listOf(g, "runs")))
+			}
+		}
+		if shape == "refusal_refs" {
+			if refs, _ := listAt(r.value, "summary.accounts.0.refused.0.refs"); len(refs) != 2 {
+				t.Errorf("the refusal of two refs shows %d", len(refs))
 			}
 		}
 	}

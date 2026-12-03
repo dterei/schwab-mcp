@@ -370,12 +370,13 @@ func TestReturnsFlowsUnknown(t *testing.T) {
 // refused, of the account and of the total (values_unexplained), naming
 // the stretch, what its rows do not explain and the command of the
 // candidate that explains it, though the math would bridge the days, with
-// a gain of 249.60 that is the deposit; that a period that ends before the
-// stretch, or starts after it, refuses nothing; that a period of two of its
-// days, none of which has a value, suggests ends that widen it, never one
-// past its other end, and, of the total of a set of one account, no fewer
-// accounts (period_end_missing); and that once C1.1 counts, and the flows
-// hold it, the gain is the buy's cost, -0.40.
+// a gain of 249.60 that is the deposit, and what flowed in is not known
+// (FlowsKnown), as it may not hold the deposit; that a period that ends
+// before the stretch, or starts after it, refuses nothing; that a period
+// of two of its days, none of which has a value, suggests ends that widen
+// it, never one past its other end, and, of the total of a set of one
+// account, no fewer accounts (period_end_missing); and that once C1.1
+// counts, and the flows hold it, the gain is the buy's cost, -0.40.
 func TestReturnsUnexplainedStretch(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -404,9 +405,10 @@ func TestReturnsUnexplainedStretch(t *testing.T) {
 	for _, account := range []int64{1, 0} {
 		r := s.Returns(account, "2026-04-24", "2026-05-08")
 		if !reflect.DeepEqual(r.Refused, []Refusal{unexplained}) || r.GainCents != nil || worth(r.Start.Cents) != "35048.21" ||
-			worth(r.End.Cents) != "36297.81" || r.InCents != 100000 {
-			t.Errorf("A%d across the stretch: refused %+v, gain %s, from %s to %s, in %s; want %+v, no gain, from 35048.21 to 36297.81, "+
-				"in 1000.00", account, r.Refused, worth(r.GainCents), worth(r.Start.Cents), worth(r.End.Cents), formatCents(r.InCents), unexplained)
+			worth(r.End.Cents) != "36297.81" || r.InCents != 100000 || r.FlowsKnown {
+			t.Errorf("A%d across the stretch: refused %+v, gain %s, from %s to %s, in %s, flows known %v; want %+v, no gain, from 35048.21 "+
+				"to 36297.81, in 1000.00, the flows not known", account, r.Refused, worth(r.GainCents), worth(r.Start.Cents), worth(r.End.Cents),
+				formatCents(r.InCents), r.FlowsKnown, unexplained)
 		}
 	}
 	for _, c := range []struct {
@@ -738,6 +740,52 @@ func TestReturnsUnclassifiedRows(t *testing.T) {
 		formatCents(r.InCents) != "100.00" || formatCents(r.OutCents) != "100.00" {
 		t.Errorf("refused %+v, notes %+v, gain %s, %d unknown, in %s, out %s; want %+v, %+v, no gain, 1 unknown, in and out 100.00",
 			r.Refused, r.Notes, worth(r.GainCents), r.Unknown, formatCents(r.InCents), formatCents(r.OutCents), want, notes)
+	}
+}
+
+// TestReturnsFlowsKnown holds that what flowed in and out is what every
+// flow of the period moved (FlowsKnown) only while no refusal but
+// period_end_missing says that a flow may be missing from it: a deposit of
+// 100.00 beside a row of cash booked other, which may be a deposit or a
+// withdrawal that the flows do not count, is not all that flowed in
+// (flows_unclassified), though the deposit's value is known; without that
+// row, a period from a day before the series, which has no value, has
+// every flow known, the 100.00 in, and no gain.
+func TestReturnsFlowsKnown(t *testing.T) {
+	t.Parallel()
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	for _, c := range []struct {
+		what     string
+		warnings []history.FlowWarning
+		from     nytime.Date
+		refused  []string
+		known    bool
+	}{
+		{
+			"beside a row booked other",
+			[]history.FlowWarning{{AccountID: 1, Ref: "T2", Day: "2026-05-04", Code: "unclassified_cash"}},
+			"2026-05-01",
+			[]string{"flows_unclassified"},
+			false,
+		},
+		{"from a day before the series", nil, "2026-04-27", []string{"period_end_missing"}, true},
+	} {
+		in := stocksInput("2026-04-27", "2026-05-08", nil, map[string]*history.ValPrices{}, &history.FlowReport{
+			Flows: []history.CashFlow{cashFlow(1, "T1", "2026-05-04", "deposit", 10000)}, Warnings: c.warnings,
+		},
+			snapshotOf(t, "S1", 1, at("2026-05-01", 16, 5), 100_000),
+			snapshotOf(t, "S2", 1, at("2026-05-05", 16, 5), 100_000))
+		s, err := Compute(in, Options{From: "2026-04-28", To: "2026-05-05", Now: at("2026-05-06", 12, 0)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := s.Returns(1, c.from, "2026-05-05")
+		if !slices.Equal(refusedCodes(r), c.refused) || r.FlowsKnown != c.known || r.InCents != 10000 || r.OutCents != 0 || r.Unknown != 0 ||
+			r.GainCents != nil {
+			t.Errorf("%s: refused %v, flows known %v, in %s, out %s, %d unknown, gain %s; want refused %v, flows known %v, in 100.00, "+
+				"out 0.00, none unknown, no gain", c.what, refusedCodes(r), r.FlowsKnown, formatCents(r.InCents), formatCents(r.OutCents),
+				r.Unknown, worth(r.GainCents), c.refused, c.known)
+		}
 	}
 }
 

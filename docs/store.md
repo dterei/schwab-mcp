@@ -2016,8 +2016,9 @@ then the total's. Then come each account's runs of marks, and the
 total's; the days on which the total is missing though an account has a
 value, which `-account` of fewer accounts may value; then, of each
 account and of the total, the value and mark of the first and the last
-day, what flowed in and what flowed out between them, and the gain, or no
-gain, with each refusal and its fix, and its notes (see [Returns over the
+day, what flowed in and what flowed out between them, `-` unless every
+flow of those days is known, and the gain, or no gain, with each refusal
+and its fix, and its notes (see [Returns over the
 days](#returns-over-the-days)); and how many gaps there are, with the
 command that lists them, which names the accounts that `-account` gave by
 their refs, A and their numbers in the store. `-from` defaults to the
@@ -2117,6 +2118,10 @@ each account and of the total over the series' days.
   Shares moved in or out count at the price that values the holdings on
   their day, the same close or mark, and not at the row's, so that the
   return counts no difference of the two as gain or loss (`flow_valued`).
+  What flowed in and what flowed out print as `-`, and are null in
+  `-json`, as `get_value_history` gives them, unless every flow of the
+  period is known: a refusal other than `period_end_missing` says that a
+  flow may be missing from them, or not counted at its value.
 - **Refused**, with no gain, when a return over the period would not be
   sound. Each refusal says why in a text that is the same for the same
   cause, and its fix names only commands that exist:
@@ -2151,13 +2156,13 @@ from 2026-11-05 to 2026-11-10, the gain is the last day's value less the first's
 Schwab ...135: from 6986.41 rebuilt to 7003.69 exact, in 0.00, out 0.00, gain 17.28
   notes:
     history_not_established: Schwab ...135: the flows of 2026-11-06 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole
-Schwab ...398: from - missing to 5505.94 exact, in 0.00, out 0.00, no gain
+Schwab ...398: from - missing to 5505.94 exact, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...398 has no value on 2026-11-05, the period's first day: the nearest day of the series that has one is 2026-11-06, after it; none before it has one
       fix: what schwabtx values -from 2026-11-05 -to 2026-11-05 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06
     flows_unknown: Schwab ...398: no carrier covers 2026-11-06 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-06: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-total: from - missing to 12509.63 exact, in 0.00, out 0.00, no gain
+total: from - missing to 12509.63 exact, in -, out -, no gain
   refused:
     period_end_missing: the set's total has no value on 2026-11-05, the period's first day: the nearest day of the series that has one is 2026-11-06, after it; none before it has one; Schwab ...398 has no value on the day, which the set's total needs
       fix: what schwabtx values -from 2026-11-05 -to 2026-11-05 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06; or fewer accounts, those that have a value on the day: -account
@@ -2213,9 +2218,9 @@ prints that day with its holdings.
 - `summary`: of each account, then of the total (`account_id` 0, `label`
   `total`), what the table prints below the runs: `account_id`, `label`,
   `start` and `end` (each `day`, `mark` and `value`), `inflow` and
-  `outflow`, `unknown` (how many flows are of no known value), `gain` (null
-  when refused), `refused` (each `code`, `instruments`, `refs`, `text` and
-  `fix`) and `notes`;
+  `outflow` (null unless every flow of the period is known), `unknown` (how
+  many flows are of no known value), `gain` (null when refused), `refused`
+  (each `code`, `instruments`, `refs`, `text` and `fix`) and `notes`;
 - `stretches`: `account_id`, `from` and `to` (the two snapshots),
   `crossable`, `agrees`, `cash` and `quantities` (Δ, by instrument), and
   `candidates` (each `ref`, `why`, `settle` and `explains`);

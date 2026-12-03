@@ -19,8 +19,9 @@ import (
 // one given twice, is one cause of the day. They are in order of account,
 // as s holds them, then of the days that give the cause alone, most first,
 // then of the days, most first, and then of their first day, code and
-// text.
-func issuesOf(s *Series) []Issue {
+// text. It stops between one day and the next once o's done closes, and
+// then returns errStopped.
+func issuesOf(s *Series, o Options) ([]Issue, error) {
 	var out []Issue
 	for _, as := range s.Accounts {
 		var issues []*Issue
@@ -32,6 +33,9 @@ func issuesOf(s *Series) []Issue {
 		reasons := map[*Issue][]Reason{}
 		refs := map[*Issue]map[string]bool{}
 		for _, d := range as.Days {
+			if o.stopped() {
+				return nil, errStopped
+			}
 			if d.Mark != Missing {
 				continue
 			}
@@ -84,7 +88,7 @@ func issuesOf(s *Series) []Issue {
 			out = append(out, *is)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // instrumentCauses are the codes of reasons whose cause is an instrument's

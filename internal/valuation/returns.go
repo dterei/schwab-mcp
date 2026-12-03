@@ -41,9 +41,15 @@ type ReturnsInput struct {
 	// as a sum above 0; Unknown counts the flows of (From, To] whose value
 	// is not known, each refused flow_unvalued. FlowsKnown says that
 	// InCents and OutCents are what every flow of the period moved: false
-	// when no carrier covers some of its days, so that their flows are not
-	// known (flows_unknown), when Unknown is above 0, or when a sum does
-	// not fit in cents, which leaves both at 0 (flow_unvalued).
+	// whenever a refusal other than period_end_missing says that a flow
+	// may be missing from them, or not counted at its value: when no
+	// carrier covers some of the period's days, so that their flows are
+	// not known (flows_unknown); when the values either side of a stretch
+	// that does not agree differ by what its rows do not explain, such as
+	// a deposit that the store holds out (values_unexplained); when a row
+	// may be a flow that the flows do not count (flows_unclassified); when
+	// Unknown is above 0; or when a sum does not fit in cents, which
+	// leaves both at 0 (flow_unvalued).
 	InCents, OutCents int64
 	Unknown           int
 	FlowsKnown        bool
@@ -262,10 +268,9 @@ func (s *Series) Returns(account int64, from, to nytime.Date) ReturnsInput {
 			Fix: "a period whose first day is on or before its last: -from, -to",
 		})
 	}
-	uncovered := false
 	for _, as := range set {
 		if r, ok := unknownFlows(as, from, to); ok {
-			out.Refused, uncovered = append(out.Refused, r), true
+			out.Refused = append(out.Refused, r)
 		}
 	}
 	for _, as := range set {
@@ -305,7 +310,6 @@ func (s *Series) Returns(account int64, from, to nytime.Date) ReturnsInput {
 	outSum, outFits := sumCents(outCents)
 	if inFits && outFits {
 		out.InCents, out.OutCents = inSum, outSum
-		out.FlowsKnown = !uncovered && out.Unknown == 0
 	} else {
 		out.Refused = append(out.Refused, Refusal{
 			Code: "flow_unvalued",
@@ -334,6 +338,7 @@ func (s *Series) Returns(account int64, from, to nytime.Date) ReturnsInput {
 		}
 	}
 	out.Notes = append(out.Notes, passedOn(set, s.FlowWarnings, from, to, account == 0)...)
+	out.FlowsKnown = !slices.ContainsFunc(out.Refused, func(r Refusal) bool { return r.Code != "period_end_missing" })
 	if len(out.Refused) == 0 {
 		if gain, ok := netCents([]int64{*out.End.Cents, out.OutCents}, []int64{*out.Start.Cents, out.InCents}); ok {
 			out.GainCents = new(gain)

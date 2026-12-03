@@ -157,6 +157,17 @@ func cents(c *int64) string {
 	return money(*c)
 }
 
+// flowsOf returns what flowed in and out over r's period, in cents, or
+// nil and nil unless every flow of it is known (FlowsKnown): a sum with a
+// part missing is no sum, and is written as -, never 0, as get_value_history
+// gives it as null.
+func flowsOf(r valuation.ReturnsInput) (in, out *int64) {
+	if !r.FlowsKnown {
+		return nil, nil
+	}
+	return &r.InCents, &r.OutCents
+}
+
 // priceText writes a price per unit as a decimal number: with two places
 // when it is a whole number of cents; else with as many places, up to six,
 // as it needs, unless six places would write it as a whole number, as they
@@ -246,17 +257,17 @@ func writeValues(b *strings.Builder, s *valuation.Series, every, again string) e
 
 // writeSummary writes, of each account of s and of the total, what
 // Series.Returns gives over the series' days: the value and mark of its
-// first and last day, what flowed in and out between them, those of
-// unknown value counted, and the gain, the last day's value less the
-// first's, less what flowed in net of what flowed out; or, when a return
-// over them would be refused, no gain, and each refusal with its fix, and,
-// of a refusal of more than three rows (flows_unclassified), whose text
-// counts them and names the first and the last only, with its refs; then
-// its notes. Any other refusal is written without its refs, however many,
-// since its text names what each of them is, as the total's of an end day
-// names by its label each account that has no value on it. A refusal of
-// the total that is an account's, as when the account's flows of a day are
-// not known, is named by that account.
+// first and last day, what flowed in and out between them, - unless every
+// flow of those days is known, those of unknown value counted, and the
+// gain, the last day's value less the first's, less what flowed in net of
+// what flowed out; or, when a return over them would be refused, no gain,
+// and each refusal with its fix, and, of a refusal of more than three rows
+// (flows_unclassified), whose text counts them and names the first and the
+// last only, with its refs; then its notes. Any other refusal is written
+// without its refs, however many, since its text names what each of them
+// is, as the total's of an end day names by its label each account that
+// has no value on it. A refusal of the total that is an account's, as when
+// the account's flows of a day are not known, is named by that account.
 func writeSummary(b *strings.Builder, s *valuation.Series) {
 	fmt.Fprintf(b, "from %s to %s, the gain is the last day's value less the first's, less what flowed in net of what flowed out:\n", s.From, s.To)
 	// printed is, of each refusal printed, by its code, text and fix, the
@@ -264,8 +275,9 @@ func writeSummary(b *strings.Builder, s *valuation.Series) {
 	type refusal struct{ code, text, fix string }
 	printed := map[refusal]string{}
 	write := func(label string, r valuation.ReturnsInput, total bool) {
+		in, out := flowsOf(r)
 		fmt.Fprintf(b, "%s: from %s %s to %s %s, in %s, out %s", label, cents(r.Start.Cents), r.Start.Mark, cents(r.End.Cents), r.End.Mark,
-			money(r.InCents), money(r.OutCents))
+			cents(in), cents(out))
 		if r.Unknown > 0 {
 			fmt.Fprintf(b, ", and %s of unknown value", plural(r.Unknown, "flow"))
 		}
@@ -757,8 +769,8 @@ func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *va
 		Label     string        `json:"label"`
 		Start     endJSON       `json:"start"`
 		End       endJSON       `json:"end"`
-		Inflow    json.Number   `json:"inflow"`
-		Outflow   json.Number   `json:"outflow"`
+		Inflow    *json.Number  `json:"inflow"`
+		Outflow   *json.Number  `json:"outflow"`
 		Unknown   int           `json:"unknown"`
 		Gain      *json.Number  `json:"gain"`
 		Refused   []refusalJSON `json:"refused"`
@@ -838,11 +850,12 @@ func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *va
 		masked[a.ID] = a.Masked
 	}
 	summary := func(label string, r valuation.ReturnsInput) summaryJSON {
+		in, out := flowsOf(r)
 		j := summaryJSON{
 			AccountID: r.AccountID, Label: label,
 			Start:  endJSON{Day: string(r.Start.Day), Mark: string(r.Start.Mark), Value: dollars(r.Start.Cents)},
 			End:    endJSON{Day: string(r.End.Day), Mark: string(r.End.Mark), Value: dollars(r.End.Cents)},
-			Inflow: json.Number(money(r.InCents)), Outflow: json.Number(money(r.OutCents)), Unknown: r.Unknown, Gain: dollars(r.GainCents),
+			Inflow: dollars(in), Outflow: dollars(out), Unknown: r.Unknown, Gain: dollars(r.GainCents),
 			Refused: []refusalJSON{}, Notes: reasons(r.Notes),
 		}
 		for _, x := range r.Refused {

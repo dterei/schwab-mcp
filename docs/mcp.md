@@ -410,15 +410,16 @@ first and the last, what the flows between moved in and out, those whose
 value is not known, and the gain, null with each reason in `refused` and
 the command that settles it, as `schwabtx values` prints them; what
 flowed in and out is null, never 0, unless every flow of those days is
-known, and the warning `flows_unknown` names the accounts of which it is
-not. `detail: "full"` shows at most 25 accounts. `gaps`
-lists each cause of an account's missing days, with its runs of days and
-the command that fills them, as `schwabtx values -gaps` does. Each page
-reads the store and works the days out again; the summary and the gaps
-come on the first page only, and a later page keeps the first page's
-`from` and `to`, though a day ends between them. A call whose 45 seconds
-end before the days are worked out stops the work and fails with
-`timed_out`, which says that the local history took the time.
+known, where `schwabtx values` prints `-`, and the warning `flows_unknown`
+names the accounts of which it is not. `detail: "full"` shows at most 25
+accounts. `gaps` lists each cause of an account's missing days, with its
+runs of days and the command that fills them, as `schwabtx values -gaps`
+does. Each page reads the store and works the days out again; the summary
+and the gaps come on the first page only, and a later page keeps the
+first page's `from` and `to`, though a day ends between them. A call
+whose 45 seconds end before its answer is ready fails with `timed_out`
+then, whatever step its work is at, and the work stops at its next step;
+the failure says that the local history took the time.
 
 ## Arguments and answers
 
@@ -602,7 +603,7 @@ answers the first one's error.
 | `prices_provisional` | The closes of the symbols named were read before Schwab settled their candles, which it does by 06:00 New York the next day, so they may yet change: `schwabtx prices` reads them again. |
 | `history_not_established` | Days of the accounts named are rebuilt across days whose transactions only `schwabtx transactions -json` files give, which nothing has established whole: a file made with `-types` holds some types only, and would leave them wrong. |
 | `flows_unvalued` | The value of some flows of the accounts named is not known, so the gain over the days is null; `summary`'s `refused` names each flow and what would value it. |
-| `flows_unknown` | Not every flow of the accounts named, or of the total, over the days is known: no carrier covers some of their days, a flow's value is not known, or a sum does not fit. What flowed in and out of each, `summary`'s `inflow` and `outflow`, is null, never 0, and `refused` says why. |
+| `flows_unknown` | Not every flow of the accounts named, or of the total, over the days is known: no carrier covers some of their days, their values either side of a stretch that does not agree differ by what its rows do not explain, a row may be a flow that the flows do not count, a flow's value is not known, or a sum does not fit. What flowed in and out of each, `summary`'s `inflow` and `outflow`, is null, never 0, and `refused` says why. |
 | `account_failed` | One account could not be read; its row has the error's code. |
 | `types_filter` | `types` leaves out the local history's rows of History exports, which have no Schwab type. |
 | `raw_omitted` | Schwab's JSON was left out to stay under the size cap. |

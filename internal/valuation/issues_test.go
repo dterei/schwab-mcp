@@ -2,8 +2,11 @@ package valuation
 
 import (
 	"fmt"
+	"math"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/dterei/schwab-mcp/internal/history"
 	"github.com/dterei/schwab-mcp/internal/nyse"
@@ -165,7 +168,7 @@ func TestIssues(t *testing.T) {
 			Text: "10 anchors from S11 to S20 value OPT at a figure whose sign is not the quantity's, which is no price; " + option.Text, Fix: byMark,
 		},
 	}
-	if got := issuesOf(s); !reflect.DeepEqual(got, want) {
+	if got, err := issuesOf(s, Options{}); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("the issues are")
 		for _, is := range got {
 			t.Errorf("  %+v", is)
@@ -231,6 +234,95 @@ func TestIssuesOfDailySnapshots(t *testing.T) {
 		for _, is := range want {
 			t.Errorf("  %+v", is)
 		}
+	}
+}
+
+// The reason no_anchor of an account is worked out once, and each of its
+// days holds it (noAnchor): of an account of 200 snapshots, each refused
+// for want of a liquidation value, each of its 300 days is missing for one
+// reason that names the 200, by refs that every day shares and past whose
+// end no append writes, so that what its days cost grows with the days and
+// the snapshots, and not with their product.
+func TestNoAnchorOnce(t *testing.T) {
+	t.Parallel()
+	sessions, err := nyse.Between("2025-06-02", "2026-06-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshots []history.ValSnapshot
+	var refs, parts []string
+	for k, s := range sessions[:200] {
+		ref := fmt.Sprintf("S%d", k+1)
+		v := snapshotOf(t, ref, 1, nyAt(t, s.Date, 16, 5), 100000)
+		v.LiquidationCents = nil
+		snapshots = append(snapshots, v)
+		refs, parts = append(refs, ref), append(parts, ref+" (no_liquidation_value)")
+	}
+	s, err := Compute(inputOf(nil, nil, snapshots...), Options{From: "2025-06-01", To: "2026-03-27", Now: nyAt(t, "2026-07-01", 12, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Reason{Code: "no_anchor", Refs: refs, Text: "none of the account's snapshots anchors it: " + strings.Join(parts, ", ")}
+	days := s.Accounts[0].Days
+	if len(days) != 300 {
+		t.Fatalf("the series holds %d days, want 300", len(days))
+	}
+	for _, d := range days {
+		if d.Mark != Missing || len(d.Reasons) != 1 || !reflect.DeepEqual(d.Reasons[0], want) {
+			t.Fatalf("%s is %s for %+v, want missing for %+v", d.Day, d.Mark, d.Reasons, want)
+		}
+		if r := d.Reasons[0].Refs; &r[0] != &days[0].Reasons[0].Refs[0] || cap(r) != len(r) {
+			t.Fatalf("%s's reason no_anchor holds refs of its own, or room past them to append to", d.Day)
+		}
+	}
+}
+
+// An issue adds each ref that its days' reasons name once, by a set of the
+// refs that it holds, so that what issuesOf costs grows with the refs that
+// the reasons name, and not with that times the refs of the issue: of an
+// account missing no_anchor on each of 200 days, by a reason that names
+// each of its snapshots, a scan of the issue's refs for each ref of each
+// day costs the days times the square of the snapshots. Sixteen times the
+// snapshots, 1,024 against 64, take at most 40 times the time, the least
+// of five tries each, as they take about 15 times it, where such a scan
+// takes a hundred times it or more.
+func TestIssuesOfManyRefs(t *testing.T) {
+	t.Parallel()
+	// seriesOf returns the series of an account missing on 200 days for one
+	// reason, no_anchor of n snapshots, and the issue that it gives.
+	seriesOf := func(n int) (*Series, Issue) {
+		refs := make([]string, n)
+		for k := range refs {
+			refs[k] = fmt.Sprintf("S%d", k+1)
+		}
+		r := Reason{Code: "no_anchor", Refs: refs, Text: "none of the account's snapshots anchors it"}
+		as := AccountSeries{AccountID: 1}
+		for k := range 200 {
+			as.Days = append(as.Days, Day{Day: mustAddDays("2026-01-01", k), Mark: Missing, Reasons: []Reason{r}})
+		}
+		return &Series{Accounts: []AccountSeries{as}}, Issue{
+			AccountID: 1, Code: "no_anchor", Refs: refs, Runs: [][2]nytime.Date{{"2026-01-01", mustAddDays("2026-01-01", 199)}}, Days: 200, Recovers: 200,
+			Text: r.Text, Fix: "a snapshot with current balances: schwabtx snapshot, then schwabtx import",
+		}
+	}
+	// took returns the least time that issuesOf takes of the series of n
+	// snapshots, of five tries.
+	took := func(n int) time.Duration {
+		s, want := seriesOf(n)
+		least := time.Duration(math.MaxInt64)
+		for range 5 {
+			start := time.Now()
+			got, err := issuesOf(s, Options{})
+			least = min(least, time.Since(start))
+			if err != nil || !reflect.DeepEqual(got, []Issue{want}) {
+				t.Fatalf("the issues of %d snapshots are %+v (%v), want %+v", n, got, err, want)
+			}
+		}
+		return least
+	}
+	few, many := took(64), took(1024)
+	if many > 40*few {
+		t.Errorf("the issues of 1,024 snapshots take %v, more than 40 times the %v of 64", many, few)
 	}
 }
 

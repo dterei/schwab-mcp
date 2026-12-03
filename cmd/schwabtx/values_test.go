@@ -269,11 +269,12 @@ func valuesStore(t *testing.T, store string) (twin string) {
 // files cover noted; ...398 and ...783, and so the total, are refused,
 // with no gain, as having no value on a first or last day, naming the
 // nearest day that has one, and as having days that no carrier covers,
-// whose flows are not known, the total naming the account whose refusal
-// it repeats; a first day without a value is fixed by a run of -gaps over
-// that day alone, which lists what keeps it missing whatever -from the
-// run took, and, of a total that no account has a value on, by no fewer
-// accounts. -on shows a day so, -gaps what keeps days missing and the
+// whose flows are not known, so that what flowed in and out is -, and null
+// in -json, as get_value_history gives it, the total naming the account
+// whose refusal it repeats; a first day without a value is fixed by a run
+// of -gaps over that day alone, which lists what keeps it missing whatever
+// -from the run took, and, of a total that no account has a value on, by no
+// fewer accounts. -on shows a day so, -gaps what keeps days missing and the
 // snapshots refused, -every the table's rows, by default each of 62 days
 // and each month's last of 63, and -json the series and the summary, its
 // money in dollars with two places; flags that do not go together, and a
@@ -283,13 +284,13 @@ func valuesStore(t *testing.T, store string) (twin string) {
 // more cash than the rows explain is missing the stretch's days as
 // disagrees, with the held-out deposit that explains it and the command
 // that settles it; and its ...135, and its total, from 2026-11-05 have no
-// gain, refused as crossing the stretch, whose 250.00 the values at either
-// end hold and the flows do not, with that command, where the math, which
-// bridges the missing days, would count the 250.00 in a gain of 267.28.
-// Valued with -store, as the store that a command opens without -store is
-// not, every command that it prints names it, in the text and in -json. No
-// output holds a full account number. The cases run side by side, as
-// subtests.
+// gain, and no flows in and out, refused as crossing the stretch, whose
+// 250.00 the values at either end hold and the flows do not, with that
+// command, where the math, which bridges the missing days, would count the
+// 250.00 in a gain of 267.28. Valued with -store, as the store that a
+// command opens without -store is not, every command that it prints names
+// it, in the text and in -json. No output holds a full account number. The
+// cases run side by side, as subtests.
 func TestValues(t *testing.T) {
 	valuesFake(t)
 	twin := valuesStore(t, newStoreFile(t))
@@ -358,13 +359,13 @@ from 2026-10-26 to 2026-11-10, the gain is the last day's value less the first's
 Schwab ...135: from 4912.33 rebuilt to 7003.69 exact, in 2000.00, out 0.00, gain 91.36
   notes:
     history_not_established: Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole
-Schwab ...398: from - missing to 5505.94 exact, in 0.00, out 0.00, no gain
+Schwab ...398: from - missing to 5505.94 exact, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...398 has no value on 2026-10-26, the period's first day: the nearest day of the series that has one is 2026-11-06, after it; none before it has one
       fix: what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06
     flows_unknown: Schwab ...398: no carrier covers 2026-10-27 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-10-27: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-Schwab ...783: from - missing to - missing, in 0.00, out 0.00, no gain
+Schwab ...783: from - missing to - missing, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...783 has no value on 2026-10-26, the period's first day: no day of the series has one
       fix: what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day
@@ -372,7 +373,7 @@ Schwab ...783: from - missing to - missing, in 0.00, out 0.00, no gain
       fix: what schwabtx values -from 2026-11-10 -to 2026-11-10 -gaps names, which fills the day
     flows_unknown: Schwab ...783: no carrier covers 2026-10-27 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-10-27: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-total: from - missing to - missing, in 2000.00, out 0.00, no gain
+total: from - missing to - missing, in -, out -, no gain
   refused:
     period_end_missing: the set's total has no value on 2026-10-26, the period's first day: no day of the series has one; Schwab ...398 and Schwab ...783 have no value on the day, which the set's total needs
       fix: what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day; or fewer accounts, those that have a value on the day: -account
@@ -404,13 +405,13 @@ from 2026-10-26 to 2026-11-10, the gain is the last day's value less the first's
 Schwab ...135: from 4912.33 rebuilt to 7003.69 exact, in 2000.00, out 0.00, gain 91.36
   notes:
     history_not_established: Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole
-Schwab ...398: from - missing to 5505.94 exact, in 0.00, out 0.00, no gain
+Schwab ...398: from - missing to 5505.94 exact, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...398 has no value on 2026-10-26, the period's first day: the nearest day of the series that has one is 2026-11-06, after it; none before it has one
       fix: what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06
     flows_unknown: Schwab ...398: no carrier covers 2026-10-27 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-10-27: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-Schwab ...783: from - missing to - missing, in 0.00, out 0.00, no gain
+Schwab ...783: from - missing to - missing, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...783 has no value on 2026-10-26, the period's first day: no day of the series has one
       fix: what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day
@@ -418,7 +419,7 @@ Schwab ...783: from - missing to - missing, in 0.00, out 0.00, no gain
       fix: what schwabtx values -from 2026-11-10 -to 2026-11-10 -gaps names, which fills the day
     flows_unknown: Schwab ...783: no carrier covers 2026-10-27 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-10-27: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-total: from - missing to - missing, in 2000.00, out 0.00, no gain
+total: from - missing to - missing, in -, out -, no gain
   refused:
     period_end_missing: the set's total has no value on 2026-10-26, the period's first day: no day of the series has one; Schwab ...398 and Schwab ...783 have no value on the day, which the set's total needs
       fix: what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day; or fewer accounts, those that have a value on the day: -account
@@ -472,13 +473,13 @@ from 2026-11-05 to 2026-11-10, the gain is the last day's value less the first's
 Schwab ...135: from 6986.41 rebuilt to 7003.69 exact, in 0.00, out 0.00, gain 17.28
   notes:
     history_not_established: Schwab ...135: the flows of 2026-11-06 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole
-Schwab ...398: from - missing to 5505.94 exact, in 0.00, out 0.00, no gain
+Schwab ...398: from - missing to 5505.94 exact, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...398 has no value on 2026-11-05, the period's first day: the nearest day of the series that has one is 2026-11-06, after it; none before it has one
       fix: what schwabtx values -from 2026-11-05 -to 2026-11-05 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06
     flows_unknown: Schwab ...398: no carrier covers 2026-11-06 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-06: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-total: from - missing to 12509.63 exact, in 0.00, out 0.00, no gain
+total: from - missing to 12509.63 exact, in -, out -, no gain
   refused:
     period_end_missing: the set's total has no value on 2026-11-05, the period's first day: the nearest day of the series that has one is 2026-11-06, after it; none before it has one; Schwab ...398 has no value on the day, which the set's total needs
       fix: what schwabtx values -from 2026-11-05 -to 2026-11-05 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06; or fewer accounts, those that have a value on the day: -account
@@ -881,19 +882,27 @@ Schwab ...783: S9, fetched 2026-11-10 16:05 New York
 				Code string `json:"code"`
 				Days int    `json:"days"`
 			} `json:"issues"`
+			Summary []struct {
+				Label   string       `json:"label"`
+				Inflow  *json.Number `json:"inflow"`
+				Outflow *json.Number `json:"outflow"`
+			} `json:"summary"`
 		}
 		if err := json.Unmarshal([]byte(out), &s); err != nil {
 			t.Fatalf("%v:\n%s", err, out)
+		}
+		// money writes v as the table does: - for null.
+		money := func(v *json.Number) string {
+			if v == nil {
+				return "-"
+			}
+			return v.String()
 		}
 		// days writes each day as the table does.
 		days := func(ds []day) string {
 			var b strings.Builder
 			for _, d := range ds {
-				v := "-"
-				if d.Value != nil {
-					v = d.Value.String()
-				}
-				fmt.Fprintf(&b, "%s %s %s\n", d.Day, v, d.Mark)
+				fmt.Fprintf(&b, "%s %s %s\n", d.Day, money(d.Value), d.Mark)
 			}
 			return b.String()
 		}
@@ -907,6 +916,9 @@ Schwab ...783: S9, fetched 2026-11-10 16:05 New York
 		}
 		for _, is := range s.Issues {
 			got = append(got, fmt.Sprintf("%s: %d", is.Code, is.Days))
+		}
+		for _, r := range s.Summary {
+			got = append(got, fmt.Sprintf("%s: in %s, out %s", r.Label, money(r.Inflow), money(r.Outflow)))
 		}
 		if want := strings.TrimPrefix(`
 ...135
@@ -987,7 +999,11 @@ S2 to S5: true
 S5 to S8: true
 before_history: 12
 not_whole: 1
-no_anchor: 16`, "\n"); s.From != "2026-10-26" || s.To != "2026-11-10" || strings.Join(got, "\n") != want {
+no_anchor: 16
+Schwab ...135: in 2000.00, out 0.00
+Schwab ...398: in -, out -
+Schwab ...783: in -, out -
+total: in -, out -`, "\n"); s.From != "2026-10-26" || s.To != "2026-11-10" || strings.Join(got, "\n") != want {
 			t.Errorf("values -json from %s to %s:\n%s\nwant\n%s", s.From, s.To, strings.Join(got, "\n"), want)
 		}
 
@@ -1087,7 +1103,7 @@ Schwab ...135: missing 2026-09-09 to 2026-10-25, rebuilt 2026-10-26 to 2026-11-0
 total: missing 2026-09-09 to 2026-10-25, rebuilt 2026-10-26 to 2026-11-05, exact 2026-11-06 to 2026-11-08, rebuilt 2026-11-09, exact 2026-11-10
 
 from 2026-09-09 to 2026-11-10, the gain is the last day's value less the first's, less what flowed in net of what flowed out:
-Schwab ...135: from - missing to 7003.69 exact, in 3000.00, out 0.00, no gain
+Schwab ...135: from - missing to 7003.69 exact, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...135 has no value on 2026-09-09, the period's first day: the nearest day of the series that has one is 2026-10-26, after it; none before it has one
       fix: what schwabtx values -from 2026-09-09 -to 2026-09-09 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-10-26
@@ -1095,7 +1111,7 @@ Schwab ...135: from - missing to 7003.69 exact, in 3000.00, out 0.00, no gain
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-09-10: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
   notes:
     history_not_established: Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole
-total: from - missing to 7003.69 exact, in 3000.00, out 0.00, no gain
+total: from - missing to 7003.69 exact, in -, out -, no gain
   refused:
     period_end_missing: the set's total has no value on 2026-09-09, the period's first day: the nearest day of the series that has one is 2026-10-26, after it; none before it has one; Schwab ...135 has no value on the day, which the set's total needs
       fix: what schwabtx values -from 2026-09-09 -to 2026-09-09 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-10-26
@@ -1155,13 +1171,13 @@ Schwab ...135: rebuilt 2026-11-05, missing 2026-11-06 to 2026-11-09, exact 2026-
 total: rebuilt 2026-11-05, missing 2026-11-06 to 2026-11-09, exact 2026-11-10
 
 from 2026-11-05 to 2026-11-10, the gain is the last day's value less the first's, less what flowed in net of what flowed out:
-Schwab ...135: from 6986.41 rebuilt to 7253.69 exact, in 0.00, out 0.00, no gain
+Schwab ...135: from 6986.41 rebuilt to 7253.69 exact, in -, out -, no gain
   refused:
     values_unexplained: Schwab ...135: S4 to S7 does not agree: the rows posted between them leave 250.00 of cash unexplained, which its candidates may explain; the values of the period hold it and its flows do not, so that a return across the stretch would count it as gain or loss
       fix: schwabtx edit -store TWIN Cb51d23a9.1 -link none, if no API row is it
   notes:
     history_not_established: Schwab ...135: the flows of 2026-11-06 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole
-total: from 6986.41 rebuilt to 7253.69 exact, in 0.00, out 0.00, no gain
+total: from 6986.41 rebuilt to 7253.69 exact, in -, out -, no gain
   refused:
     values_unexplained: as Schwab ...135's above
   notes:
@@ -1403,13 +1419,13 @@ total: missing 2026-11-02 to 2026-11-10
 the total is missing on 4 days that an account has a value of, since it needs every account's value: -account values fewer accounts
 
 from 2026-11-02 to 2026-11-10, the gain is the last day's value less the first's, less what flowed in net of what flowed out:
-Schwab ...398: from - missing to 5505.94 exact, in 0.00, out 0.00, no gain
+Schwab ...398: from - missing to 5505.94 exact, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...398 has no value on 2026-11-02, the period's first day: the nearest day of the series that has one is 2026-11-06, after it; none before it has one
       fix: what schwabtx values -from 2026-11-02 -to 2026-11-02 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06
     flows_unknown: Schwab ...398: no carrier covers 2026-11-03 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-Schwab ...135: from - missing to - missing, in 0.00, out 0.00, no gain
+Schwab ...135: from - missing to - missing, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...135 has no value on 2026-11-02, the period's first day: no day of the series has one
       fix: what schwabtx values -from 2026-11-02 -to 2026-11-02 -gaps names, which fills the day
@@ -1417,7 +1433,7 @@ Schwab ...135: from - missing to - missing, in 0.00, out 0.00, no gain
       fix: what schwabtx values -from 2026-11-10 -to 2026-11-10 -gaps names, which fills the day
     flows_unknown: Schwab ...135: no carrier covers 2026-11-03 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-Schwab ...783: from - missing to - missing, in 0.00, out 0.00, no gain
+Schwab ...783: from - missing to - missing, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...783 has no value on 2026-11-02, the period's first day: no day of the series has one
       fix: what schwabtx values -from 2026-11-02 -to 2026-11-02 -gaps names, which fills the day
@@ -1425,7 +1441,7 @@ Schwab ...783: from - missing to - missing, in 0.00, out 0.00, no gain
       fix: what schwabtx values -from 2026-11-10 -to 2026-11-10 -gaps names, which fills the day
     flows_unknown: Schwab ...783: no carrier covers 2026-11-03 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-total: from - missing to - missing, in 0.00, out 0.00, no gain
+total: from - missing to - missing, in -, out -, no gain
   refused:
     period_end_missing: the set's total has no value on 2026-11-02, the period's first day: no day of the series has one; Schwab ...398, Schwab ...135 and Schwab ...783 have no value on the day, which the set's total needs
       fix: what schwabtx values -from 2026-11-02 -to 2026-11-02 -gaps names, which fills the day
@@ -1538,19 +1554,19 @@ total: missing 2026-11-02 to 2026-11-10
 the total is missing on 4 days that an account has a value of, since it needs every account's value: -account values fewer accounts
 
 from 2026-11-02 to 2026-11-10, the gain is the last day's value less the first's, less what flowed in net of what flowed out:
-Schwab ...398: from - missing to 5505.94 exact, in 0.00, out 0.00, no gain
+Schwab ...398: from - missing to 5505.94 exact, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...398 has no value on 2026-11-02, the period's first day: the nearest day of the series that has one is 2026-11-06, after it; none before it has one
       fix: what schwabtx values -from 2026-11-02 -to 2026-11-02 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06
     flows_unknown: Schwab ...398: no carrier covers 2026-11-03 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-Schwab ...135: from - missing to 7004.76 exact, in 0.00, out 0.00, no gain
+Schwab ...135: from - missing to 7004.76 exact, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...135 has no value on 2026-11-02, the period's first day: the nearest day of the series that has one is 2026-11-06, after it; none before it has one
       fix: what schwabtx values -from 2026-11-02 -to 2026-11-02 -gaps names, which fills the day; or a period whose first day has a value, such as -from 2026-11-06
     flows_unknown: Schwab ...135: no carrier covers 2026-11-03 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-Schwab ...783: from - missing to - missing, in 0.00, out 0.00, no gain
+Schwab ...783: from - missing to - missing, in -, out -, no gain
   refused:
     period_end_missing: Schwab ...783 has no value on 2026-11-02, the period's first day: no day of the series has one
       fix: what schwabtx values -from 2026-11-02 -to 2026-11-02 -gaps names, which fills the day
@@ -1558,7 +1574,7 @@ Schwab ...783: from - missing to - missing, in 0.00, out 0.00, no gain
       fix: what schwabtx values -from 2026-11-10 -to 2026-11-10 -gaps names, which fills the day
     flows_unknown: Schwab ...783: no carrier covers 2026-11-03 to 2026-11-10 of the period, so the flows of those days are not known
       fix: export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-03: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol
-total: from - missing to - missing, in 0.00, out 0.00, no gain
+total: from - missing to - missing, in -, out -, no gain
   refused:
     period_end_missing: the set's total has no value on 2026-11-02, the period's first day: no day of the series has one; Schwab ...398, Schwab ...135 and Schwab ...783 have no value on the day, which the set's total needs
       fix: what schwabtx values -from 2026-11-02 -to 2026-11-02 -gaps names, which fills the day
@@ -2324,14 +2340,14 @@ func TestValuesSummaryRefs(t *testing.T) {
 	var b strings.Builder
 	writeSummary(&b, s)
 	want := `from 2026-06-01 to 2026-06-03, the gain is the last day's value less the first's, less what flowed in net of what flowed out:
-Schwab ...135: from 1000.00 exact to 1000.00 exact, in 0.00, out 0.00, no gain
+Schwab ...135: from 1000.00 exact to 1000.00 exact, in -, out -, no gain
   refused:
     flows_unclassified: Schwab ...135: 4 rows from T11 to T14 moved cash that nothing classifies, booked other, which the values count and the flows do not, so that a deposit or a withdrawal would be gain or loss (unclassified_cash)
       refs: T11, T12, T13, T14
       fix: schwabtx edit REF -category deposit or -category withdrawal, if it came in or went out; else -category of what it is, such as interest or fee, of each of them
     flows_unclassified: Schwab ...135: C1, C2 and C3 may be API rows that count too, so that their money may count twice (late_api_row)
       fix: schwabtx edit REF -link T… with the API row that is it, and -count auto if you gave -count yes; else -reject T…, of each of them
-total: from 1000.00 exact to 1000.00 exact, in 0.00, out 0.00, no gain
+total: from 1000.00 exact to 1000.00 exact, in -, out -, no gain
   refused:
     flows_unclassified: as Schwab ...135's above
     flows_unclassified: as Schwab ...135's above

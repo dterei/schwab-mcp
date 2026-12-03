@@ -300,7 +300,8 @@ func TestCompute(t *testing.T) {
 
 // ComputeContext gives what Compute gives while its context lives, and
 // once the context has ended, cancelled or past its deadline, it stops
-// and returns the context's error and no series.
+// and returns the context's error and no series. Its last step that goes
+// through the days, the issues, stops too.
 func TestComputeContext(t *testing.T) {
 	t.Parallel()
 	now := nyAt(t, "2026-11-11", 12, 0)
@@ -327,5 +328,10 @@ func TestComputeContext(t *testing.T) {
 		if s, err := ComputeContext(c.ctx, demoInput(t), o); s != nil || !errors.Is(err, c.want) {
 			t.Errorf("ComputeContext of %s gives %v and the error %v, want no series and %v", c.what, s != nil, err, c.want)
 		}
+	}
+	done := make(chan struct{})
+	close(done)
+	if is, err := issuesOf(want, Options{done: done}); is != nil || !errors.Is(err, errStopped) {
+		t.Errorf("the issues, once their done has closed, are %+v with the error %v, want none and %v", is, err, errStopped)
 	}
 }

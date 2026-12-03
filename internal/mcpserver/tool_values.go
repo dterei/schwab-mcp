@@ -330,10 +330,12 @@ type valueReturn struct {
 	End   valueEnd `json:"end"`
 	// Inflow and Outflow are what the flows after the first day and to the
 	// last moved in and out, each a sum at least 0; null, never 0, unless
-	// every flow of those days is known: a day that no carrier covers, a
-	// flow whose value is not known, or a sum that does not fit makes them
-	// null, and Refused says which. UnknownFlows counts the flows whose
-	// value is not known, each refused flow_unvalued.
+	// every flow of those days is known (ReturnsInput.FlowsKnown): a day
+	// that no carrier covers, values either side of a stretch that differ
+	// by what its rows do not explain, a row that may be a flow that the
+	// flows do not count, a flow whose value is not known, or a sum that
+	// does not fit makes them null, and Refused says which. UnknownFlows
+	// counts the flows whose value is not known, each refused flow_unvalued.
 	Inflow       lookup.Money `json:"inflow"`
 	Outflow      lookup.Money `json:"outflow"`
 	UnknownFlows int          `json:"unknown_flows"`
@@ -622,7 +624,9 @@ func (c *call) valueNamesOf(picked []dirAccount) valueNames {
 }
 
 // getValueHistory answers get_value_history: the series of the accounts,
-// worked out from one read of the store, and a page of its rows.
+// worked out from one read of the store, and a page of its rows. The work
+// runs on a goroutine of its own (valueWork), so that the call fails with
+// timed_out once its budget ends, whatever step the work is at.
 func getValueHistory(ctx context.Context, c *call, in getValueHistoryIn) (getValueHistoryOut, error) {
 	q, err := c.valueQueryOf(ctx, in)
 	if err != nil {
@@ -674,6 +678,42 @@ func getValueHistory(ctx context.Context, c *call, in getValueHistoryIn) (getVal
 			"adds the accounts of a snapshot or an export.")
 		return out, nil
 	}
+	// w is the call that the work answers on, whose warnings the call takes
+	// once the work has ended, so that the call shares nothing that the
+	// work changes while it runs.
+	w := *c
+	w.warnings = slices.Clone(c.warnings)
+	if err := c.valueWork(ctx, func(ctx context.Context) error { return w.valuePage(ctx, q, days, start, &out) }); err != nil {
+		return getValueHistoryOut{}, err
+	}
+	c.warnings = w.warnings
+	return out, nil
+}
+
+// valueWork runs work, a get_value_history call's, on a goroutine of its
+// own, and returns its failure, or, once the call's budget ends first,
+// timed_out, whatever step the work is at, so that the call answers by its
+// deadline. The work checks ctx between its steps, and stops at the next.
+func (c *call) valueWork(ctx context.Context, work func(ctx context.Context) error) error {
+	done := safeGo(ctx, "valuing the days", work)
+	select {
+	case err := <-done:
+		if err != nil {
+			return c.valueTimedOut(ctx, err)
+		}
+		return nil
+	case <-ctx.Done():
+		return c.valueTimedOut(ctx, ctx.Err())
+	}
+}
+
+// valuePage fills out, the answer to q, with its accounts, the page of its
+// rows that begins with days[start], its cursor, and, on the first page,
+// the summary and the gaps: the series worked out from one read of the
+// store, and what Series.Returns gives of it. It stops between its steps,
+// and between one row and the next, once ctx ends, and returns ctx's
+// error.
+func (c *call) valuePage(ctx context.Context, q valueQuery, days []nytime.Date, start int, out *getValueHistoryOut) error {
 	// shown are the days that the page may show. With detail full, a row
 	// takes more than fullRowBytes, so a page shows fewer than PageBytes /
 	// fullRowBytes rows, and the series keeps the holdings of those alone.
@@ -681,65 +721,59 @@ func getValueHistory(ctx context.Context, c *call, in getValueHistoryIn) (getVal
 	if q.full {
 		shown = shown[:min(len(shown), c.s.o.PageBytes/fullRowBytes+1)]
 	}
-	s, err := c.valueSeries(ctx, q, shown)
+	in, err := c.valueInput(ctx, q)
 	if err != nil {
-		return getValueHistoryOut{}, err
+		return err
+	}
+	s, err := c.valueSeries(ctx, in, q, shown)
+	if err != nil {
+		return err
 	}
 	names := c.valueNamesOf(q.picked)
 	for _, as := range s.Accounts {
 		if _, ok := names.number[as.AccountID]; !ok {
-			return getValueHistoryOut{}, fmt.Errorf("the series values the account A%d, which the store did not list", as.AccountID)
+			return fmt.Errorf("the series values the account A%d, which the store did not list", as.AccountID)
 		}
 	}
 	for _, a := range q.picked {
 		k := slices.IndexFunc(s.Accounts, func(as valuation.AccountSeries) bool { return as.AccountID == a.storeID })
 		if k < 0 {
-			return getValueHistoryOut{}, fmt.Errorf("the series does not value the account %s", a.storeRef)
+			return fmt.Errorf("the series does not value the account %s", a.storeRef)
 		}
 		out.Accounts = append(out.Accounts, valueAccount{accountRef: c.ref(a), StoreRef: Ident(a.storeRef), Days: countMarks(s.Accounts[k].Days)})
 	}
-	c.warnValues(s, names)
+	rs, err := c.valueReturns(ctx, s)
+	if err != nil {
+		return err
+	}
+	c.warnValues(s, names, rs)
 	if start == 0 {
-		out.Summary = c.valueSummaryOf(s, names)
+		out.Summary = c.valueSummaryOf(s, names, rs)
 		out.Gaps = c.valueGapsOf(s, names)
 	}
-
-	rows := make([]valueRow, 0, len(shown))
-	sizes := make([]int, 0, len(shown))
-	total := 0
-	for _, d := range shown {
-		if total > c.s.o.PageBytes {
-			break // pageRows takes no more
-		}
-		row := c.valueRowOf(s, daysFrom(s.From, d), names, q.full)
-		b, err := encode(row)
-		if err != nil {
-			return getValueHistoryOut{}, err
-		}
-		rows, sizes, total = append(rows, row), append(sizes, len(b)), total+len(b)+1
+	rows, sizes, err := c.valueRowsOf(ctx, s, shown, names, q.full)
+	if err != nil {
+		return err
 	}
 	out.AsOf, out.Warnings = instantOf(c.now), slices.Clone(c.warnings)
 	fixed, err := encode(out)
 	if err != nil {
-		return getValueHistoryOut{}, err
+		return err
 	}
 	n := c.pageRows(len(fixed), sizes, len(sizes))
 	out.Rows = append(out.Rows, rows[:n]...)
 	if start+n < len(days) {
 		key := valueKey{Day: days[start+n-1], From: q.from, To: q.to}
 		if out.NextCursor, err = c.newCursor(q.args, key); err != nil {
-			return getValueHistoryOut{}, err
+			return err
 		}
 	}
-	return out, nil
+	return nil
 }
 
-// valueSeries reads the store and works out the series of q's accounts,
-// with the holdings of holdings, the days that the page may show, when q
-// asks for the detail. It works the series out on the call's own
-// goroutine, which holds the call's slot until the work stops, and the
-// work stops when the call's budget ends.
-func (c *call) valueSeries(ctx context.Context, q valueQuery, holdings []nytime.Date) (*valuation.Series, error) {
+// valueInput reads from the store what the series of q's accounts is
+// worked out of, in one read.
+func (c *call) valueInput(ctx context.Context, q valueQuery) (*history.ValuationInput, error) {
 	refs := make([]string, len(q.picked))
 	for i, a := range q.picked {
 		refs[i] = a.storeRef
@@ -758,6 +792,14 @@ func (c *call) valueSeries(ctx context.Context, q valueQuery, holdings []nytime.
 	if newer {
 		c.warn("store_newer_rules", "A newer schwabtx derived the local history; ask the user to update schwab-mcp to the same version.")
 	}
+	return in, nil
+}
+
+// valueSeries works out the series of in, q's accounts as the store holds
+// them, from q's first day to its last, with the holdings of holdings, the
+// days that the page may show, when q asks for the detail. The work stops
+// once ctx ends.
+func (c *call) valueSeries(ctx context.Context, in *history.ValuationInput, q valueQuery, holdings []nytime.Date) (*valuation.Series, error) {
 	o := valuation.Options{From: q.from, To: q.to, Now: c.now}
 	if q.full {
 		o.Holdings = holdings
@@ -772,15 +814,58 @@ func (c *call) valueSeries(ctx context.Context, q valueQuery, holdings []nytime.
 	return s, nil
 }
 
-// valueTimedOut returns err, a failure of valueSeries, or, when the call's
-// budget has ended, the failure timed_out, which says that the local
-// history, and not Schwab, took the time.
+// valueTimedOut returns err, a failure of the work of get_value_history,
+// or, when the call's budget has ended, the failure timed_out, which says
+// that the local history, and not Schwab, took the time.
 func (c *call) valueTimedOut(ctx context.Context, err error) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return c.failf(codeTimedOut, "Working out these days' values from the local history took longer than a call's %s; "+
 			"ask for fewer days or fewer accounts.", c.budget)
 	}
 	return err
+}
+
+// valueReturns returns what Series.Returns gives of each account of s, in
+// its order, and then of the total, over every day of s, which the summary
+// and the warnings show. It stops between one and the next once ctx ends.
+func (c *call) valueReturns(ctx context.Context, s *valuation.Series) ([]valuation.ReturnsInput, error) {
+	rs := make([]valuation.ReturnsInput, 0, len(s.Accounts)+1)
+	for k := range len(s.Accounts) + 1 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		account := int64(0)
+		if k < len(s.Accounts) {
+			account = s.Accounts[k].AccountID
+		}
+		rs = append(rs, s.Returns(account, s.From, s.To))
+	}
+	return rs, nil
+}
+
+// valueRowsOf returns the rows of days, days of s, whose accounts names
+// names, while they may fit a page, and how many bytes each takes; full
+// adds each account's detail. It stops between one row and the next once
+// ctx ends.
+func (c *call) valueRowsOf(ctx context.Context, s *valuation.Series, days []nytime.Date, names valueNames, full bool) ([]valueRow, []int, error) {
+	rows := make([]valueRow, 0, len(days))
+	sizes := make([]int, 0, len(days))
+	total := 0
+	for _, d := range days {
+		if total > c.s.o.PageBytes {
+			break // pageRows takes no more
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		row := c.valueRowOf(s, daysFrom(s.From, d), names, full)
+		b, err := encode(row)
+		if err != nil {
+			return nil, nil, err
+		}
+		rows, sizes, total = append(rows, row), append(sizes, len(b)), total+len(b)+1
+	}
+	return rows, sizes, nil
 }
 
 // valueRowOf returns the row of the day i of s, whose accounts names
@@ -850,18 +935,17 @@ func (c *call) valueDetailOf(d valuation.Day) *valueDetail {
 	return v
 }
 
-// valueSummaryOf returns the summary of s: what Series.Returns gives of
-// each account, which names names, and of the total, over every day of s,
-// as schwabtx values gives it.
-func (c *call) valueSummaryOf(s *valuation.Series, names valueNames) *valueSummary {
+// valueSummaryOf returns the summary of s: rs, what Series.Returns gives
+// of each account, which names names, and then of the total, over every
+// day of s, as schwabtx values gives it.
+func (c *call) valueSummaryOf(s *valuation.Series, names valueNames, rs []valuation.ReturnsInput) *valueSummary {
 	sum := &valueSummary{Accounts: make([]accountReturn, len(s.Accounts))}
 	for k, as := range s.Accounts {
 		sum.Accounts[k] = accountReturn{
-			Account: names.number[as.AccountID], StoreRef: names.ref[as.AccountID],
-			valueReturn: c.valueReturnOf(s.Returns(as.AccountID, s.From, s.To)),
+			Account: names.number[as.AccountID], StoreRef: names.ref[as.AccountID], valueReturn: c.valueReturnOf(rs[k]),
 		}
 	}
-	sum.Total = c.valueReturnOf(s.Returns(0, s.From, s.To))
+	sum.Total = c.valueReturnOf(rs[len(s.Accounts)])
 	return sum
 }
 
@@ -905,12 +989,13 @@ func (c *call) valueReturnOf(r valuation.ReturnsInput) valueReturn {
 	return v
 }
 
-// warnValues adds the warnings of s, whose accounts names names: days
+// warnValues adds the warnings of s, whose accounts names names and of
+// which rs are what Series.Returns gives, as valueReturns gives them: days
 // missing, closes the store lacks or may yet change, days rebuilt across
 // days that only transactions -json files cover, flows whose value is not
 // known, and flows not known, so that what flowed in and out is not. Each
 // is of every day of s, the same on every page.
-func (c *call) warnValues(s *valuation.Series, names valueNames) {
+func (c *call) warnValues(s *valuation.Series, names valueNames, rs []valuation.ReturnsInput) {
 	var missing []FreeText
 	for _, as := range s.Accounts {
 		if n := countMarks(as.Days).Missing; n > 0 {
@@ -967,8 +1052,8 @@ func (c *call) warnValues(s *valuation.Series, names valueNames) {
 	}
 
 	var unvalued, unknown []FreeText
-	for _, as := range s.Accounts {
-		r := s.Returns(as.AccountID, s.From, s.To)
+	for k, as := range s.Accounts {
+		r := rs[k]
 		if r.Unknown > 0 {
 			unvalued = append(unvalued, c.mask.compose("%d of %s", r.Unknown, names.label[as.AccountID]))
 		}
@@ -980,7 +1065,7 @@ func (c *call) warnValues(s *valuation.Series, names valueNames) {
 		c.warn("flows_unvalued", "The value of flows is not known (%s), so the gain over these days is null; summary's "+
 			"refused names each flow, and what would value it.", c.shortList(unvalued, "accounts"))
 	}
-	totalKnown := s.Returns(0, s.From, s.To).FlowsKnown
+	totalKnown := rs[len(s.Accounts)].FlowsKnown
 	switch {
 	case len(unknown) > 0 && !totalKnown:
 		c.warn("flows_unknown", "Not every flow of %s over these days is known, so what flowed in and out of each, and of the "+

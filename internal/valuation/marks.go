@@ -537,9 +537,10 @@ func Compute(in *history.ValuationInput, o Options) (*Series, error) {
 var errStopped = errors.New("valuation: stopped before the series was worked out")
 
 // ComputeContext is Compute, which stops once ctx ends, between one day of
-// an account and the next and between its steps, and then returns ctx's
-// error and no series: so that a caller whose time is up stops the work,
-// rather than leave it running on its own.
+// an account and the next, in each of its steps that go through the days,
+// and between its steps, and then returns ctx's error and no series: so
+// that a caller whose time is up stops the work, rather than leave it
+// running on its own.
 func ComputeContext(ctx context.Context, in *history.ValuationInput, o Options) (*Series, error) {
 	o.done = ctx.Done()
 	s, _, err := compute(in, o, nil)
@@ -661,9 +662,8 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*acc
 	s.Total = totalOf(s.Accounts, days)
 	s.TotalFlows = flowsOf(in.Flows, from, to, func(f history.CashFlow) bool { return !f.Internal })
 	s.FlowWarnings = warningsOf(in.Flows, from, to)
-	if o.stopped() {
-		return nil, nil, errStopped
+	if s.Issues, err = issuesOf(s, o); err != nil {
+		return nil, nil, err
 	}
-	s.Issues = issuesOf(s)
 	return s, accounts, nil
 }
