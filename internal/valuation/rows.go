@@ -74,7 +74,7 @@ type row struct {
 	// sign nothing settles, which keeps the sign that History wrote
 	// (settleEnds); a settled one moves the option by the settled sign.
 	endUnsettled bool
-	// at is when, by the posting rule, it was posted: an anchor fetched
+	// at is when, by the posting rule, it was posted: a snapshot fetched
 	// at or after at holds it (postedBy). from and to bound its posting
 	// window, which is empty for a row with a time: a fetch in [from, to)
 	// places it by assumption.
@@ -140,8 +140,8 @@ func (r *row) unknown() bool {
 	return r.cashUnknown || len(r.idsUnknown) > 0 || r.undated
 }
 
-// postedBy reports whether r was posted at or before t, the instant an
-// anchor was fetched, by the posting rule (D13 of the design, as its R4
+// postedBy reports whether r was posted at or before t, the instant a
+// snapshot was fetched, by the posting rule (D13 of the design, as its R4
 // revises it), and whether that rests on an assumption.
 //
 //   - A row of the API with a time was posted at that time.
@@ -165,16 +165,50 @@ func (r *row) postedBy(t time.Time) (before, assumed bool) {
 	return !t.Before(r.at), !t.Before(r.from) && t.Before(r.to)
 }
 
+// postedBefore reports whether x, an anchor of r's account, holds r: of a
+// snapshot, whether r was posted at or before its fetch (postedBy), and
+// whether that rests on an assumption; of a zero anchor (startOf), whether
+// r was booked before the day that the account started, whenever it was
+// posted, which rests on none: the account held nothing at the start of
+// that day, so that what it held at the end of a day from it is what the
+// rows booked from it moved. An undated row is held by no anchor.
+func (r *row) postedBefore(x *anchor) (before, assumed bool) {
+	if x.Kind == KindStart {
+		return !r.undated && r.Day < x.start, false
+	}
+	return r.postedBy(x.FetchedAt)
+}
+
+// between returns 1 when y holds r and x does not (postedBefore), as when
+// r was posted after x's fetch and at or before y's; -1 when x holds it
+// and y does not, as when the fetches are the other way round, or when y
+// is a zero anchor and x a snapshot fetched before it that holds a row
+// booked from the start; and 0 when both hold it or neither does. What the
+// rows do not explain of the stretch from x to y, Δ, y's opening holdings
+// less x's, rests on the rows of which it is not 0, as each anchor's
+// opening holdings leave out what the rows that it holds moved.
+func (r *row) between(x, y *anchor) int64 {
+	byX, _ := r.postedBefore(x)
+	byY, _ := r.postedBefore(y)
+	switch {
+	case byY && !byX:
+		return 1
+	case byX && !byY:
+		return -1
+	}
+	return 0
+}
+
 // enters reports whether r enters what an account held at the end of d by
 // the path of x, an anchor of it (D16, DC 6.4's affected-days rule): when
-// it was posted at or before x's fetch and booked after d, which the path
-// undoes, or posted after the fetch and booked on or before d, which the
-// path adds. An undated row may be either, so it enters every day's.
+// x holds it (postedBefore) and it was booked after d, which the path
+// undoes, or x does not hold it and it was booked on or before d, which
+// the path adds. An undated row may be either, so it enters every day's.
 func (r *row) enters(x *anchor, d nytime.Date) bool {
 	if r.undated {
 		return true
 	}
-	before, _ := r.postedBy(x.FetchedAt)
+	before, _ := r.postedBefore(x)
 	return before && r.Day > d || !before && r.Day <= d
 }
 
@@ -183,7 +217,7 @@ func (r *row) enters(x *anchor, d nytime.Date) bool {
 // x was fetched inside r's posting window, so that r may have been posted
 // on either side of the fetch, and enter it either way.
 func (r *row) mayEnter(x *anchor, d nytime.Date) bool {
-	_, assumed := r.postedBy(x.FetchedAt)
+	_, assumed := r.postedBefore(x)
 	return assumed || r.enters(x, d)
 }
 
@@ -416,9 +450,21 @@ func accountsOf(in *history.ValuationInput) ([]*account, error) {
 	return out, nil
 }
 
-// postedIn returns a's counted rows posted after the instant from and at
-// or before to.
-func (a *account) postedIn(from, to time.Time) []*row {
+// postedIn returns a's counted rows posted between x and y, anchors of it,
+// in order of posting: those that one of them holds and the other does
+// not (row.between). Of two snapshots they are the rows posted after
+// the earlier's fetch and at or before the later's. Of a zero anchor and a
+// snapshot they are the rows booked from the start that the snapshot
+// holds, and those booked before the start that it does not, which moved
+// nothing, or the zero anchor would be refused (startOf).
+func (a *account) postedIn(x, y *anchor) []*row {
+	if x.Kind == KindStart || y.Kind == KindStart {
+		return slices.DeleteFunc(slices.Clone(a.byPosting), func(r *row) bool { return r.between(x, y) == 0 })
+	}
+	from, to := x.FetchedAt, y.FetchedAt
+	if to.Before(from) {
+		from, to = to, from
+	}
 	// after finds the first row posted after t.
 	after := func(r *row, t time.Time) int {
 		if r.at.After(t) {

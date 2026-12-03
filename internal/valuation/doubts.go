@@ -137,7 +137,7 @@ func (a *account) endByAnchor(r *row, id string, expiration nytime.Date) int64 {
 			if o == r || o.moved.micros[id] == 0 {
 				continue
 			}
-			before, _ := o.postedBy(x.FetchedAt)
+			before, _ := o.postedBefore(x)
 			switch {
 			case before && o.Day >= r.Day:
 				held -= o.moved.micros[id]
@@ -279,7 +279,7 @@ func (a *account) doubtsOf() {
 				continue
 			}
 			side := "after"
-			if before, _ := r.postedBy(x.FetchedAt); before {
+			if before, _ := r.postedBefore(x); before {
 				side = "at or before"
 			}
 			x.doubts = append(x.doubts, &doubt{r: r, x: x, reason: Reason{
@@ -406,7 +406,7 @@ func (a *account) settleDoubts() {
 				continue
 			}
 			x, y := a.chain[k], a.chain[k+1]
-			if a.settle(x, y, holdings{cash: s.CashCents, micros: s.Micros}, toleranceOf(x, y, a.postedIn(x.FetchedAt, y.FetchedAt))) {
+			if a.settle(x, y, holdings{cash: s.CashCents, micros: s.Micros}, toleranceOf(x, y, a.postedIn(x, y))) {
 				more = true
 			}
 		}
@@ -416,21 +416,22 @@ func (a *account) settleDoubts() {
 // settle settles the doubts of the stretch from x to y, which a carrier
 // covers whole and which agrees, by what its rows do not explain, delta,
 // within tol, and reports whether it settled one. Its doubts are those that
-// no stretch has settled of the rows that may have been posted between x's
-// fetch and y's: a doubt of a row whose posting window holds neither fetch,
-// posted between them; one of a row whose posting window holds either,
+// no stretch has settled of the rows that may have been posted between x
+// and y: a doubt of a row whose posting window holds neither fetch, posted
+// between them (postedIn); one of a row whose posting window holds either,
 // which may be; and the rows that x and y place by assumption, of which a
 // placement that a stretch has settled is no longer in doubt, so that it
-// offsets no other. Each of them taken otherwise adds its alt to
-// delta, and widens the tolerance by 50 millionths of each instrument that
-// it moves, of a History row: a row that the posting rule places at or
-// before its anchor's fetch, posted after it instead, takes what it moved
-// out of the anchor's opening holdings, and one placed after it puts it in,
-// the first anchor's opening holdings being taken from delta and the
-// second's added to it. A doubt of a row posted between the fetches, or of a
-// row placed by assumption, is settled when no set of the doubts that holds
-// it, taken otherwise, agrees: Schwab's own snapshots then agree with the
-// store's counting of it, and with no other, however the others are taken.
+// offsets no other. Each of them taken otherwise adds its alt to delta, or
+// takes it away, of a row that x holds and y does not (row.between), and
+// widens the tolerance by 50 millionths of each instrument that it moves,
+// of a History row: a row that the posting rule places at or before its
+// anchor's fetch, posted after it instead, takes what it moved out of the
+// anchor's opening holdings, and one placed after it puts it in, the first
+// anchor's opening holdings being taken from delta and the second's added
+// to it. A doubt of a row posted between the anchors, or of a row placed
+// by assumption, is settled when no set of the doubts that holds it, taken
+// otherwise, agrees: Schwab's own snapshots then agree with the store's
+// counting of it, and with no other, however the others are taken.
 // So two doubts that offset each other, as a sweep out and its opposite back
 // that the store does not pair, or the purchase of a money market fund and
 // its sale by two MONEY_MARKET rows, settle nothing, nor do two anchors that
@@ -452,23 +453,28 @@ func (a *account) settle(x, y *anchor, delta holdings, tol tolerance) bool {
 	var flips []flip
 	for _, d := range slices.Concat(a.doubts, a.restated) {
 		r := d.r
-		_, atX := r.postedBy(x.FetchedAt)
-		_, atY := r.postedBy(y.FetchedAt)
-		between := !r.undated && !atX && !atY && r.at.After(x.FetchedAt) && !r.at.After(y.FetchedAt)
+		_, atX := r.postedBefore(x)
+		_, atY := r.postedBefore(y)
+		side := r.between(x, y)
+		between := !atX && !atY && side != 0
 		if d.settled || !between && !atX && !atY && !r.undated {
 			continue
 		}
 		if d.open {
 			return false
 		}
-		flips = append(flips, flip{d: d, effect: d.alt, widen: tolerance{}.widened(r), settles: between})
+		effect := d.alt
+		if side < 0 {
+			effect = negated(d.alt)
+		}
+		flips = append(flips, flip{d: d, effect: effect, widen: tolerance{}.widened(r), settles: between})
 	}
 	for _, z := range []*anchor{x, y} {
 		for _, d := range z.doubts {
 			if d.settled {
 				continue
 			}
-			before, _ := d.r.postedBy(z.FetchedAt)
+			before, _ := d.r.postedBefore(z)
 			sign := int64(1)
 			if before != (z == y) {
 				sign = -1

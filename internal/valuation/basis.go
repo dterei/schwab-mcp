@@ -1254,14 +1254,14 @@ func (a *account) heldInDoubt(x *anchor, d nytime.Date, id string) []Reason {
 // a, x the earlier, explain what they held of the instrument id: what they
 // do not explain of it, y's opening holdings of it less x's, is within the
 // tolerance of a stretch from x to y (D17), and none of the rows posted
-// between their fetches moved it by a quantity not known.
+// between them (postedIn) moved it by a quantity not known.
 func (a *account) explains(x, y *anchor, id string) bool {
-	tol := toleranceOf(x, y, a.postedIn(x.FetchedAt, y.FetchedAt))
+	tol := toleranceOf(x, y, a.postedIn(x, y))
 	if !tol.within(holdings{micros: map[string]int64{id: y.open.micros[id] - x.open.micros[id]}}) {
 		return false
 	}
 	return !slices.ContainsFunc(a.unknown, func(r *row) bool {
-		return slices.Contains(r.idsUnknown, id) && (r.undated || r.at.After(x.FetchedAt) && !r.at.After(y.FetchedAt))
+		return slices.Contains(r.idsUnknown, id) && (r.undated || r.between(x, y) != 0)
 	})
 }
 

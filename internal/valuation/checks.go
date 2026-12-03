@@ -211,7 +211,7 @@ func (a *account) check(places []place, instruments map[string]history.ValInstru
 // else at or before it (windows).
 func (a *account) crossedIn(x *anchor, d nytime.Date, id string, after bool) bool {
 	return slices.ContainsFunc(a.rows, func(r *row) bool {
-		before, _ := r.postedBy(x.FetchedAt)
+		before, _ := r.postedBefore(x)
 		return before != after && (slices.Contains(r.exact, id) || slices.Contains(r.idsUnknown, id)) && r.enters(x, d)
 	})
 }
@@ -361,7 +361,7 @@ func runOf(days []nytime.Date, d nytime.Date, below func(nytime.Date) bool) (sta
 // opens a short of it; or when it holds the market date of an admitted
 // anchor of a that holds the id short as much as the path does: whose
 // opening holdings of it are x's within 50 millionths for each History
-// row of it posted between their fetches, so that the anchor's own path
+// row of it posted between them (postedIn), so that the anchor's own path
 // holds what x's does. x itself is such an anchor when it holds the id
 // short.
 func (a *account) explained(x *anchor, id string, start, end nytime.Date) bool {
@@ -372,12 +372,8 @@ func (a *account) explained(x *anchor, id string, start, end nytime.Date) bool {
 		if z.held.micros[id] >= 0 || start != "" && start > z.MarketDate || end < z.MarketDate {
 			continue
 		}
-		from, to := x.FetchedAt, z.FetchedAt
-		if to.Before(from) {
-			from, to = to, from
-		}
 		n := 0
-		for _, r := range a.postedIn(from, to) {
+		for _, r := range a.postedIn(x, z) {
 			if r.Source == "file" && slices.Contains(r.exact, id) {
 				n++
 			}

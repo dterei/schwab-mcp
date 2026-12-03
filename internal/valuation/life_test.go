@@ -207,7 +207,13 @@ func TestAccountStart(t *testing.T) {
 // contradicts a start on Tuesday 2026-05-05, the first day that it shows
 // the account holding something being Monday, its market date; and one
 // taken at 09:00, before the session opened, which may hold the day's
-// rows, does not, but leaves Monday, the zero anchor's day, in doubt.
+// rows, does not, but leaves Monday, the zero anchor's day, in doubt. Only
+// the stretch from the zero anchor holds the days before the start in
+// doubt: when S1, taken at 00:05 on Tuesday 2026-05-05, the start, holds
+// nothing, as the zero anchor does, and S2, taken on Wednesday, holds
+// 3362.00 that no row explains, the stretch from S1 leaves Tuesday in
+// doubt, and Monday, S1's own day, is still exact and 0, before the start;
+// the issue of Tuesday does not offer to withdraw the start.
 func TestStartInDoubt(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -256,6 +262,111 @@ func TestStartInDoubt(t *testing.T) {
 		"2026-05-04":             "missing disagrees",
 		"2026-05-05..2026-05-07": "rebuilt forward S1 one_sided",
 	})
+
+	in := covering(inputOf(nil, nil, snapshotOf(t, "S1", 1, at("2026-05-05", 0, 5), 0), snapshotOf(t, "S2", 1, at("2026-05-06", 11, 35), 336200)),
+		"api", dayRun{"2026-04-27", "2026-05-10"})
+	in.Accounts[0].Start = "2026-05-05"
+	s = valued(t, in, "2026-04-30", "2026-05-07", now, nil)
+	sameDays(t, "a later stretch that does not agree", s, map[string]string{
+		"2026-04-30..2026-05-04": "exact start A1:start account_start",
+		"2026-05-05":             "missing disagrees",
+		"2026-05-06..2026-05-07": "rebuilt forward S2 one_sided",
+	})
+	if r := reasonOf(t, s, "2026-05-05", "disagrees"); !reflect.DeepEqual(r.Refs, []string{"S1", "S2"}) {
+		t.Errorf("the start's day is missing for %+v, want S1 to S2", r)
+	}
+	if i := slices.IndexFunc(s.Issues, func(is Issue) bool { return is.Code == "disagrees" }); i < 0 ||
+		!reflect.DeepEqual(s.Issues[i].Refs, []string{"S1", "S2"}) || strings.Contains(s.Issues[i].Fix, "-start auto") {
+		t.Errorf("the issues of a later stretch that does not agree: %+v", s.Issues)
+	}
+}
+
+// Your decision that an account started on a day says that it held
+// nothing at the start of that day, so that what it held at the end of a
+// day from it is what the rows booked from the start moved, whenever they
+// were posted. So a row booked on the start's day, Monday 2026-05-04, and
+// timed the evening before, as a deposit or an evening's fill may be,
+// enters every day from its own by the paths from the zero anchor, as one
+// timed on its day does: read and VALID, T1's 1000.00 is held from Monday,
+// and T2's 50.00 from Tuesday; when the store could not read its amount,
+// every day from Monday is missing, unknown_row, naming it, and the
+// stretch to the zero anchor from S0, taken at 21:00 that evening and
+// holding nothing, which holds T1 by the posting rule while the zero
+// anchor does not, is not crossable, T1 its candidate; and when it is
+// PENDING, missing, pending_row. The stretch from the zero anchor to S2,
+// taken on Wednesday, holds it, as it holds the rows posted between two
+// snapshots: when S2 holds T1's 1000.00, the stretch agrees and settles
+// the doubt, so that the days are rebuilt from A1:start and S2 stands for
+// Wednesday; when S2 holds only T2's 50.00, the stretch does not agree,
+// and T1, PENDING, is a candidate that explains it.
+func TestStartRowsOfTheEve(t *testing.T) {
+	t.Parallel()
+	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
+	// input returns account 1's input, started on 2026-05-04, of T1,
+	// booked that day and timed at 20:00 the day before, of status and of
+	// an amount read when read says so, T2, and snapshots.
+	input := func(status string, read bool, snapshots ...history.ValSnapshot) *history.ValuationInput {
+		t1 := apiRow("T1", "2026-05-04", at("2026-05-03", 20, 0), 100000)
+		t1.Status = status
+		if !read {
+			t1.AmountCents = nil
+		}
+		t2 := apiRow("T2", "2026-05-05", at("2026-05-05", 10, 0), 5000)
+		in := covering(inputOf([]history.ValRow{t1, t2}, nil, snapshots...), "api", dayRun{"2026-04-27", "2026-05-10"})
+		in.Accounts[0].Start = "2026-05-04"
+		return in
+	}
+	now := at("2026-05-09", 12, 0)
+	s := valued(t, input("VALID", true), "2026-05-01", "2026-05-08", now, nil)
+	sameDays(t, "read and valid", s, map[string]string{
+		"2026-05-01..2026-05-03": "exact start A1:start account_start",
+		"2026-05-04..2026-05-08": "rebuilt forward A1:start one_sided",
+	})
+	if got := []string{worth(dayOf(t, s, "2026-05-04").Cents), worth(dayOf(t, s, "2026-05-05").Cents)}; !slices.Equal(got, []string{"1000.00", "1050.00"}) {
+		t.Errorf("the days of a deposit timed the evening before the start are worth %v, want 1000.00 and 1050.00", got)
+	}
+
+	s = valued(t, input("VALID", false), "2026-05-01", "2026-05-08", now, nil)
+	sameDays(t, "an amount not read", s, map[string]string{
+		"2026-05-01..2026-05-03": "exact start A1:start account_start",
+		"2026-05-04..2026-05-08": "missing unknown_row",
+	})
+	if r := reasonOf(t, s, "2026-05-06", "unknown_row"); !reflect.DeepEqual(r.Refs, []string{"T1"}) {
+		t.Errorf("a day after a row of an amount not read, timed the evening before the start, is missing for %+v", r)
+	}
+	s = valued(t, input("VALID", false, snapshotOf(t, "S0", 1, at("2026-05-03", 21, 0), 0)), "2026-05-01", "2026-05-08", now, nil)
+	sameDays(t, "an amount not read, and a snapshot before the start", s, map[string]string{
+		"2026-05-01..2026-05-03": "exact start A1:start account_start",
+		"2026-05-04..2026-05-08": "missing unknown_row",
+	})
+	if i := slices.IndexFunc(s.Stretches, func(x Stretch) bool { return x.From == "S0" }); i < 0 || s.Stretches[i].To != "A1:start" ||
+		s.Stretches[i].Crossable || s.Stretches[i].Agrees ||
+		!slices.ContainsFunc(s.Stretches[i].Candidates, func(c Candidate) bool { return c.Ref == "T1" && c.Why == "unknown_row" }) {
+		t.Errorf("the stretch to the start from a snapshot that holds a row of an amount not read: %+v", s.Stretches)
+	}
+
+	s = valued(t, input("PENDING", true), "2026-05-01", "2026-05-08", now, nil)
+	sameDays(t, "pending", s, map[string]string{
+		"2026-05-01..2026-05-03": "exact start A1:start account_start",
+		"2026-05-04..2026-05-08": "missing pending_row",
+	})
+	if r := reasonOf(t, s, "2026-05-06", "pending_row"); !reflect.DeepEqual(r.Refs, []string{"T1"}) {
+		t.Errorf("a day after a PENDING row timed the evening before the start is missing for %+v", r)
+	}
+
+	s = valued(t, input("PENDING", true, snapshotOf(t, "S2", 1, at("2026-05-06", 16, 5), 105000)), "2026-05-01", "2026-05-08", now, nil)
+	sameDays(t, "pending, settled", s, map[string]string{
+		"2026-05-01..2026-05-03": "exact start A1:start account_start",
+		"2026-05-04..2026-05-05": "rebuilt forward A1:start",
+		"2026-05-06":             "exact at S2",
+		"2026-05-07..2026-05-08": "rebuilt forward S2 one_sided",
+	})
+
+	s = valued(t, input("PENDING", true, snapshotOf(t, "S2", 1, at("2026-05-06", 16, 5), 5000)), "2026-05-01", "2026-05-08", now, nil)
+	if i := slices.IndexFunc(s.Stretches, func(x Stretch) bool { return x.From == "A1:start" }); i < 0 || s.Stretches[i].Agrees ||
+		!slices.ContainsFunc(s.Stretches[i].Candidates, func(c Candidate) bool { return c.Ref == "T1" && c.Why == "pending" && c.Explains }) {
+		t.Errorf("the stretch from the start to a snapshot that does not hold a PENDING row timed the evening before: %+v", s.Stretches)
+	}
 }
 
 // Your decision that an account ended on a day (D30, revision F2) holds

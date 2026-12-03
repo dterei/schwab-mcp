@@ -35,7 +35,12 @@ const firstDay nytime.Date = "0001-01-01"
 // instant before 00:00 New York, it held nothing, no cash and no
 // instrument, so that what it held at the end of a day is what the counted
 // rows booked from that day to it moved, whenever they were posted: its
-// opening holdings are 0. Its market date is the last session on or before
+// opening holdings are 0. So it holds every row booked before the day and
+// none booked from it (row.postedBefore), and a row booked from the day
+// that was posted before 00:00, as a deposit timed the evening before,
+// enters what the account held at the end of each day from its own by
+// the paths from it, and so do its amount, when the store could not read
+// it, and its doubts. Its market date is the last session on or before
 // the day before, or the day before when the calendar holds none, and so
 // is the last day whose rows it may hold; its ref is A, the account's id
 // and :start. It is admitted unless something before the day contradicts
@@ -55,7 +60,7 @@ func (a *account) startOf() (*anchor, error) {
 	eve := mustAddDays(a.Start, -1)
 	z := &anchor{snap: &history.ValSnapshot{AccountID: a.ID, LiquidationCents: new(int64)}}
 	z.Snapshot, z.Kind, z.FetchedAt = fmt.Sprintf("A%d:start", a.ID), KindStart, at.Add(-time.Nanosecond)
-	z.MarketDate = eve
+	z.MarketDate, z.start = eve, a.Start
 	if s, ok := sessionOf(eve); ok {
 		z.MarketDate = s
 	}

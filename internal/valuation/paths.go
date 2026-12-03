@@ -254,7 +254,13 @@ func (a *account) byPaths(c calendarDay) place {
 	p := place{calendarDay: c, covered: a.carriers.covered.has(c.day)}
 	switch z := a.start; {
 	case z != nil && c.day < a.Start && z.Admitted:
-		if rs := a.inDoubt(a.latest(c.day), c); len(rs) > 0 {
+		// Of the stretches that hold the day in doubt, only the one from the
+		// zero anchor says that the account may have held something before
+		// the start; a later anchor's own days may reach back before it, as
+		// one fetched at 00:05 on the start's day does, which says nothing
+		// of that.
+		rs := slices.DeleteFunc(a.inDoubt(a.latest(c.day), c), func(r Reason) bool { return r.Refs[0] != z.Snapshot })
+		if len(rs) > 0 {
 			p.reasons, p.own = rs, a.ownOf(c)
 			return p
 		}

@@ -55,7 +55,7 @@ func (t tolerance) widened(r *row) tolerance {
 }
 
 // toleranceOf returns the tolerance of the stretch from x to y, whose
-// counted rows posted between the anchors' fetches are posted (D17): a
+// counted rows posted between the anchors are posted (postedIn, D17): a
 // cent a position of each anchor whose cash is its liquidation value less
 // its positions' market values, and 50 millionths of an instrument for
 // each History row of it among posted.
@@ -88,14 +88,16 @@ func (a *account) stretchesOf() []Stretch {
 //
 // What the rows do not explain, Δ, is y's opening holdings less x's: what
 // y held, less what x held, less what the counted rows posted between
-// their fetches moved. On every day between them a rebuild back from y and
-// one forward from x differ by Δ, so one comparison settles the stretch. It
-// is crossable when a carrier covers every day from x's market date to the
-// last day whose rows y may hold, the day of a fetch from 04:00 before a
-// session opened among them, and no counted row of unknown amount or
-// quantity was posted between their fetches; it agrees when Δ is known
-// and within the tolerance. When it does not agree, the rows that may
-// explain Δ are its candidates.
+// them moved (postedIn): those posted after x's fetch and at or before
+// y's, or, from a zero anchor, those booked from the start that y holds,
+// whenever they were posted (row.postedBefore). On every day between them
+// a rebuild back from y and one forward from x differ by Δ, so one
+// comparison settles the stretch. It is crossable when a carrier covers
+// every day from x's market date to the last day whose rows y may hold,
+// the day of a fetch from 04:00 before a session opened among them, and
+// no counted row of unknown amount or quantity was posted between them; it
+// agrees when Δ is known and within the tolerance. When it does not agree,
+// the rows that may explain Δ are its candidates.
 func (a *account) stretch(x, y *anchor) Stretch {
 	delta := y.open.clone()
 	delta.add(x.open, -1)
@@ -105,11 +107,11 @@ func (a *account) stretch(x, y *anchor) Stretch {
 	}
 	var unknown []*row
 	for _, r := range a.unknown {
-		if r.undated || r.at.After(x.FetchedAt) && !r.at.After(y.FetchedAt) {
+		if r.undated || r.between(x, y) != 0 {
 			unknown = append(unknown, r)
 		}
 	}
-	posted := a.postedIn(x.FetchedAt, y.FetchedAt)
+	posted := a.postedIn(x, y)
 	tol := toleranceOf(x, y, posted)
 	s.Crossable = len(unknown) == 0 && a.carriers.covered.every(x.MarketDate, y.through)
 	s.Agrees = len(unknown) == 0 && tol.within(delta)
@@ -150,14 +152,14 @@ var settles = map[string]string{
 }
 
 // candidates returns the rows that may explain Δ, delta, of the stretch
-// from x to y, whose counted rows posted between the anchors' fetches are
-// posted, of which unknown are those of unknown amount or quantity, and
+// from x to y, whose counted rows posted between the anchors are posted
+// (postedIn), of which unknown are those of unknown amount or quantity, and
 // whose tolerance is tol; each with Explains when Δ, with what it moved
 // taken out or put back as below, alone or with another candidate's, is
 // within the tolerance and 50 millionths for each History row among them.
 //
 // They are the rows of unknown amount or quantity, which keep the stretch
-// from being crossed; the uncounted rows posted between the fetches, or
+// from being crossed; the uncounted rows posted between the anchors, or
 // whose posting window holds either fetch, which may count; the counted
 // rows posted between them that a flag, or PENDING, questions, which may
 // not; and the rows that either anchor places by assumption, which may be
@@ -165,15 +167,18 @@ var settles = map[string]string{
 // that it is.
 //
 // Each is taken otherwise than the stretch takes it, one way only. An
-// uncounted row is taken as counted and posted between the fetches, which
+// uncounted row is taken as counted and posted between the anchors, which
 // takes what it moved out of Δ, as does posting between them a row that an
 // anchor places outside them by assumption; a doubtful row is taken as not
 // counted, which puts it back into Δ, as does posting outside them a row
-// placed between them. Its Settle need not make it so. Counted, an
-// uncounted row that the rule places outside the fetches is placed
-// outside them still, which leaves Δ as it is, so its Settle says where
-// the rule places it; and a row flagged reversal_signs, unpaired_reversal
-// or unpaired_sweep is reviewed or paired, which may leave it counted.
+// placed between them. A row that x holds and y does not, as a snapshot
+// fetched before a zero anchor holds a row booked from the start, moves Δ
+// the other way when taken otherwise. Its Settle need not make it so.
+// Counted, an uncounted row that the rule places outside the fetches is
+// placed outside them still, which leaves Δ as it is, so its Settle says
+// where the rule places it; and a row flagged reversal_signs,
+// unpaired_reversal or unpaired_sweep is reviewed or paired, which may
+// leave it counted.
 func (a *account) candidates(x, y *anchor, posted, unknown []*row, delta holdings, tol tolerance) []Candidate {
 	type candidate struct {
 		Candidate
@@ -199,18 +204,16 @@ func (a *account) candidates(x, y *anchor, posted, unknown []*row, delta holding
 		}
 		cs = append(cs, candidate{Candidate{Ref: r.Ref, Why: why, Settle: fmt.Sprintf(settle, r.Ref) + more}, r, sign})
 	}
-	// between reports whether the rule places r between the fetches.
-	between := func(r *row) bool { return r.at.After(x.FetchedAt) && !r.at.After(y.FetchedAt) }
 	for _, r := range unknown {
 		add(r, "unknown_row", 1, "")
 	}
 	for _, r := range a.uncounted {
-		_, atX := r.postedBy(x.FetchedAt)
-		_, atY := r.postedBy(y.FetchedAt)
-		switch {
-		case !r.undated && between(r):
-			add(r, r.CountedWhy, 1, "")
-		case !r.at.After(x.FetchedAt) && atX:
+		byX, atX := r.postedBefore(x)
+		_, atY := r.postedBefore(y)
+		switch side := r.between(x, y); {
+		case side != 0:
+			add(r, r.CountedWhy, side, "")
+		case byX && atX:
 			add(r, r.CountedWhy, 1, fmt.Sprintf("; counted, the posting rule places it before %s, outside this stretch, "+
 				"but the store does not know when it was posted", x.Snapshot))
 		case atY:
@@ -219,17 +222,18 @@ func (a *account) candidates(x, y *anchor, posted, unknown []*row, delta holding
 		}
 	}
 	for _, r := range posted {
+		side := r.between(x, y)
 		for _, f := range doubts {
 			if slices.Contains(r.Flags, f) {
-				add(r, f, -1, "")
+				add(r, f, -side, "")
 			}
 		}
 		if r.Status == "PENDING" {
-			add(r, "pending", -1, "")
+			add(r, "pending", -side, "")
 		}
 	}
 	for _, r := range slices.Concat(x.assumed, y.assumed) {
-		if between(r) {
+		if r.between(x, y) > 0 {
 			add(r, "posting_assumed", -1, "")
 		} else {
 			add(r, "posting_assumed", 1, "")

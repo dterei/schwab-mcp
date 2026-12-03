@@ -52,15 +52,21 @@
 // before 00:00 New York on the day, holding nothing, of the last session
 // before it, which stands for no day; every day before it is then exact
 // and 0 (account_start), its flows known, and the paths run forward from
-// it as from any anchor. A counted row booked before the day that moved
-// something, or whose amount or quantity the store could not read, or a
-// snapshot whose holdings are of a day before it, as one fetched at 00:05
-// on the day is, that holds something, contradicts it: every day before it
-// is then missing (start_contradicted), naming them, and no other day
-// changes. A stretch from it to the next anchor, crossable, that does not
-// agree holds in doubt the days before the start from its market date, as
-// it holds those after (disagrees), since the account may then have held
-// something before the day. An end stands when a path reaches 0 by it: the
+// it as from any anchor. It holds the rows booked before the day and none
+// booked from it, whenever they were posted, so that a row booked from the
+// day enters the days from its own by those paths, its amount not read or
+// its doubt with it, though it was posted the evening before. A counted
+// row booked before the day that moved something, or whose amount or
+// quantity the store could not read, or a snapshot whose holdings are of a
+// day before it, as one fetched at 00:05 on the day is, that holds
+// something, contradicts it: every day before it is then missing
+// (start_contradicted), naming them, and no other day changes. A stretch
+// from it to the next anchor, crossable, that does not agree holds in
+// doubt the days before the start from its market date, as it holds those
+// after (disagrees), since the account may then have held something before
+// the day; no other stretch holds a day before the start in doubt, though
+// the days of a later anchor reach back before it, as those of one fetched
+// at 00:05 on the day do. An end stands when a path reaches 0 by it: the
 // day itself, as the paths give it, is exact or rebuilt and holds nothing
 // at its end, no counted row booked after it moved something or is of an
 // amount or quantity not read, and no snapshot fetched from the next day

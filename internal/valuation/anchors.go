@@ -59,6 +59,10 @@ type anchor struct {
 	// Saturday, is taken to hold no row booked on that day, and no fetch to
 	// hold one booked on a later day.
 	through nytime.Date
+	// start is, of a zero anchor, the day that its account started, by
+	// your decision: it holds every row booked before that day and none
+	// booked from it, whenever they were posted (row.postedBefore).
+	start nytime.Date
 	// nextInitial is, of an admitted anchor, the initial liquidation value
 	// of its account's next snapshot, when that was fetched before the
 	// session after its market date opened; nil when there is none, or

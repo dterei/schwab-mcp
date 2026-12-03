@@ -2746,7 +2746,7 @@ func checkStretches(t *testing.T, tr *truth, o *outcome) (clean, rounded, joined
 			// What the rows do not explain is what the misplaced rows put
 			// the anchors off by, within the stretch's tolerance: the
 			// rounding of market values and History's four places.
-			tol := toleranceOf(x, y, a.postedIn(x.FetchedAt, y.FetchedAt))
+			tol := toleranceOf(x, y, a.postedIn(x, y))
 			rest := holdings{cash: s.CashCents, micros: maps.Clone(s.Micros)}
 			rest.add(want, -1)
 			if !tol.within(rest) {
@@ -2816,7 +2816,7 @@ func perturb(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, p perturbation
 				continue
 			}
 			x, y := anchorOf(t, a, s.From), anchorOf(t, a, s.To)
-			for _, r := range a.postedIn(x.FetchedAt, y.FetchedAt) {
+			for _, r := range a.postedIn(x, y) {
 				option := slices.ContainsFunc(r.Moves, func(m history.ValMove) bool { return o.input.Instruments[m.Instrument].Kind == "option" })
 				if !slices.Contains(x.assumed, r) && !slices.Contains(y.assumed, r) && !option && p.fits(events[r.Ref]) {
 					targets = append(targets, target{ta.id, s, r.Ref})
@@ -2844,7 +2844,7 @@ func perturb(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, p perturbation
 					}
 					a := after.accounts[id]
 					x, y := anchorOf(t, a, s.From), anchorOf(t, a, s.To)
-					tol := toleranceOf(x, y, a.postedIn(x.FetchedAt, y.FetchedAt))
+					tol := toleranceOf(x, y, a.postedIn(x, y))
 					if !p.always && tol.within(want) {
 						continue
 					}
@@ -3025,13 +3025,19 @@ func earlyWorthless(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 // and drops the row (D30, as revision F2 has it, and D18). The anchor after
 // the zero anchor then stands for the start day itself when it was taken
 // at the end of that day, so that every day that the stretch between them
-// leaves to no path is before the start. The stretch, when it is
-// crossable, does not agree, and every day from the zero anchor's market
-// date to the day before the start, and to the day before the last day
-// whose rows the anchor after it may hold, is missing, disagrees, naming
-// the two: your decision does not take the days before the start from the
-// stretch. The issue of the days offers to withdraw the decision, and no
-// day is wrong. It returns how many days before a start are missing so.
+// leaves to no path is before the start. The drop moves what the rows do
+// not explain of the stretch by what the row moved, as the input writes
+// it, when the anchor holds it; when that leaves it within the stretch's
+// tolerance, as when the event moved fewer shares than History's four
+// places may hide in a row of the stretch, the input is one that a history
+// in which the event moved nothing gives too, which no engine tells apart,
+// and the draw is skipped. Else the stretch, when it is crossable, does not
+// agree, and every day from the zero anchor's market date to the day
+// before the start, and to the day before the last day whose rows the
+// anchor after it may hold, is missing, disagrees, naming the two: your
+// decision does not take the days before the start from the stretch. The
+// issue of the days offers to withdraw the decision, and no day is wrong.
+// It returns how many days before a start are missing so.
 func firstDropped(t *testing.T, tr *truth, o *outcome) int {
 	t.Helper()
 	n := 0
@@ -3044,24 +3050,43 @@ func firstDropped(t *testing.T, tr *truth, o *outcome) int {
 		if k+1 >= len(o.accounts[ta.id].chain) || ta.events[0].moved.equal(holdings{}) {
 			continue
 		}
-		if next := o.accounts[ta.id].chain[k+1]; ta.events[0].posted.After(next.FetchedAt) {
+		next := o.accounts[ta.id].chain[k+1]
+		if ta.events[0].posted.After(next.FetchedAt) {
 			continue
 		}
 		first := ta.events[0]
+		// was is the stretch from the zero anchor before the drop, and moved
+		// what the drop adds to what its rows do not explain: what the row
+		// moved, as the input writes it, when the anchor after it holds it.
+		was, moved := o.accounts[ta.id].stretches[k], holdings{}
+		if r := rowsOf(o.accounts[ta.id])[first.ref]; r != nil {
+			moved.add(r.moved, r.between(z, next))
+		}
 		in := tr.render(t)
 		in.Accounts[ta.id-1].Start = first.day
 		in.Rows = slices.DeleteFunc(in.Rows, func(x history.ValRow) bool { return x.AccountID == ta.id && x.Ref == first.ref })
 		after := outcomeOf(t, tr, in)
 		what := fmt.Sprintf("account %d started on %s, the day of its first event %s, which is dropped", ta.id, first.day, first.ref)
-		checkTruth(t, tr, after, what)
 		a := after.accounts[ta.id]
 		if decidedStart(a) != first.day {
+			checkTruth(t, tr, after, what)
 			t.Errorf("%s: its start is not kept, %v", what, a.start.Notes)
 			continue
 		}
 		z = a.start
 		k = slices.Index(a.chain, z)
 		s, y := a.stretches[k], a.chain[k+1]
+		if y.Snapshot == next.Snapshot {
+			want := holdings{cash: was.CashCents, micros: maps.Clone(was.Micros)}
+			want.add(moved, 1)
+			if s.CashCents != want.cash || !sameMicros(s.Micros, want.micros) {
+				t.Errorf("%s: %s to %s leaves %d cents and %v unexplained, want %+v", what, z.Snapshot, y.Snapshot, s.CashCents, s.Micros, want)
+			}
+			if toleranceOf(z, y, a.postedIn(z, y)).within(want) {
+				continue
+			}
+		}
+		checkTruth(t, tr, after, what)
 		if !s.Crossable {
 			continue
 		}
@@ -4719,7 +4744,7 @@ func dropInside(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 			if !s.Crossable || !s.Agrees {
 				continue
 			}
-			for _, r := range a.postedIn(x.FetchedAt, y.FetchedAt) {
+			for _, r := range a.postedIn(x, y) {
 				option := slices.ContainsFunc(r.Moves, func(m history.ValMove) bool { return o.input.Instruments[m.Instrument].Kind == "option" })
 				if r.Day >= x.MarketDate && !slices.Contains(x.assumed, r) && !slices.Contains(y.assumed, r) && !slices.Contains(splitActions, strings.ToLower(r.Kind)) &&
 					!option {
@@ -5448,7 +5473,7 @@ func stretchSettled(a *account) map[*doubt]bool {
 						continue
 					}
 					delta := holdings{cash: s.CashCents, micros: maps.Clone(s.Micros)}
-					tol := toleranceOf(x, y, a.postedIn(x.FetchedAt, y.FetchedAt))
+					tol := toleranceOf(x, y, a.postedIn(x, y))
 					for j, o := range flips {
 						if set&(1<<j) != 0 {
 							delta.add(o.effect, 1)
@@ -5696,7 +5721,7 @@ func phantoms(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 		}
 		a := after.accounts[x.AccountID]
 		for k, s := range a.stretches {
-			if !s.Agrees && slices.Contains(a.postedIn(a.chain[k].FetchedAt, a.chain[k+1].FetchedAt), rowOf(a, x.Ref)) &&
+			if !s.Agrees && slices.Contains(a.postedIn(a.chain[k], a.chain[k+1]), rowOf(a, x.Ref)) &&
 				!slices.ContainsFunc(s.Candidates, func(c Candidate) bool { return c.Ref == x.Ref }) {
 				t.Errorf("%s: %s to %s, which does not agree, lists no candidate %s, posted between its fetches: %+v", what, s.From, s.To, x.Ref, s.Candidates)
 			}
