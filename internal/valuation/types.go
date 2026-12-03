@@ -328,9 +328,10 @@ type Anchor struct {
 	// within 50 millionths for each History row of it on that path: the
 	// data of open question S13, which nothing reads. It is nil when they
 	// are not compared: of a zero anchor or a snapshot refused, one with no
-	// position or with a position that carries neither quantity, or when
+	// position or with a position that carries neither quantity, when
 	// something breaks the path back to that day, as a day that no carrier
-	// covers does.
+	// covers does, or when a stretch that does not agree holds that day in
+	// doubt.
 	PrevSessionAgrees *bool
 	// Notes say what its cash and holdings rest on: its cash from its
 	// liquidation value (cash_from_liquidation), the rows that its fetch

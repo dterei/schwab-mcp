@@ -33,10 +33,10 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 // perturbations and its properties.
 //
 // The rules of the design, D12 to D31 as R1 to R8 and F2 of its revisions
-// change them, that claim to detect something, what each finds, and what
-// draws it: the history as it is (drawn), checked by checkAnchors,
-// checkStretches, checkDays and checkTruth, or a perturbation of it, by its
-// function. A
+// change them, that claim to detect something, and the note that gives the
+// data of open question S13, what each finds, and what draws it: the
+// history as it is (drawn), checked by checkAnchors, checkStretches,
+// checkDays and checkTruth, or a perturbation of it, by its function. A
 // rule that the history draws only where the store is right, so that no
 // day would be wrong without it, is held only by how many days it leaves
 // missing (liveness), or by the unit test that the table names; and a rule
@@ -163,6 +163,9 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                                                            quantity restated by a factor within it, whose own
 //	                                                            price passes its check: restatedRow and restatedCredit
 //	                                                            restate by factors beyond it
+//	S13 data           prev_session_differs, of quantities of   drawn: snapshots whose quantities of the session before
+//	                   the session before that the rows do not  are those they hold (trueSnapshot.stale);
+//	                   rebuild                                  checkPrevSessions, of every anchor that compares them
 //
 // R1 refuses returns over flows that are not classified, which this
 // package's series does not give yet (§14 commit 11 of the design); D18,
@@ -323,13 +326,18 @@ type event struct {
 // its prices are from the closes, as an evening's are, whether Schwab sent
 // a cashBalance, and what Schwab's answer left out, for which the engine
 // refuses it: its liquidation value (no_liquidation_value) or a position,
-// with its figures intact (positions_incomplete); "" for nothing.
+// with its figures intact (positions_incomplete); "" for nothing. Schwab
+// sends with each position the quantity that the account held at the end
+// of the session before the one whose holdings the snapshot holds, or,
+// when stale says so, the quantity that it holds, as an answer of no to
+// open question S13 would have it.
 type trueSnapshot struct {
 	ref           string
 	at            time.Time
 	drift         float64
 	noCashBalance bool
 	refuse        string
+	stale         bool
 }
 
 // dateOf returns the calendar date of t, a date at midnight in UTC.
@@ -361,7 +369,9 @@ func mustDays(t *testing.T, d nytime.Date, n int) nytime.Date {
 // next day, as a schedule in Pacific time takes them, and now and then in
 // session, at 20:30, before interest posted in the evening, and before the
 // open, after a dividend posted that morning, and now and then Schwab's
-// answer leaves out the liquidation value or a position; and the store's
+// answer leaves out the liquidation value or a position, and one time in
+// four it sends as the quantities of the session before those that the
+// account holds (trueSnapshot.stale); and the store's
 // coverage holds every day whole, as runs of api, file and api_file, but,
 // now and then, a few days, which a History file of unknown completeness
 // covers half the time.
@@ -450,6 +460,16 @@ func newTruth(t *testing.T, rnd *rand.Rand) *truth {
 	ends := rand.New(rand.NewPCG(uint64(start.Unix()), 67))
 	for _, a := range tr.accounts {
 		tr.end(t, ends, a)
+	}
+	// Which snapshots Schwab sent stale quantities of the session before
+	// with is drawn last, from a stream of its own, seeded by the first
+	// day, so that each seed draws the history it drew before it was
+	// added, with it.
+	stale := rand.New(rand.NewPCG(uint64(start.Unix()), 79))
+	for _, a := range tr.accounts {
+		for _, s := range a.snapshots {
+			s.stale = stale.IntN(4) == 0
+		}
 	}
 	for _, a := range tr.accounts {
 		for _, e := range a.events {
@@ -1275,6 +1295,35 @@ func (a *trueAccount) heldAtSnapshots() []holdings {
 	return out
 }
 
+// dayEnds gives what an account held at the end of each of a run of days,
+// in turn, as endOf does, adding each of its events once, in order of day,
+// while the days follow one another.
+type dayEnds struct {
+	opening holdings
+	events  []*event
+	h       holdings
+	next    int
+	last    nytime.Date
+}
+
+// dayEnds returns a's dayEnds, at no day yet.
+func (a *trueAccount) dayEnds() *dayEnds {
+	events := slices.SortedStableFunc(slices.Values(a.events), func(x, y *event) int { return cmp.Compare(x.day, y.day) })
+	return &dayEnds{opening: a.opening, events: events, h: a.opening.clone()}
+}
+
+// at returns what the account held at the end of d.
+func (e *dayEnds) at(d nytime.Date) holdings {
+	if d < e.last {
+		e.h, e.next = e.opening.clone(), 0
+	}
+	for ; e.next < len(e.events) && e.events[e.next].day <= d; e.next++ {
+		e.h.add(e.events[e.next].moved, 1)
+	}
+	e.last = d
+	return e.h.clone()
+}
+
 // render returns what the store would read of tr, and your decisions of
 // when its accounts started and ended, those that hold of it: a copy of a
 // truth that a perturbation changes may hold something before an
@@ -1310,9 +1359,9 @@ func (tr *truth) render(t *testing.T) *history.ValuationInput {
 		for _, e := range a.events {
 			in.Rows = append(in.Rows, e.row(a.id))
 		}
-		held := a.heldAtSnapshots()
+		held, ends := a.heldAtSnapshots(), a.dayEnds()
 		for k, s := range a.snapshots {
-			in.Snapshots = append(in.Snapshots, tr.snapshot(t, a, s, held[k]))
+			in.Snapshots = append(in.Snapshots, tr.snapshot(t, a, s, held[k], ends))
 		}
 		in.Coverage = append(in.Coverage, a.coverage...)
 	}
@@ -1465,7 +1514,10 @@ func (e *event) row(account int64) history.ValRow {
 
 // snapshot returns s, of a, which held h at its instant, as the store
 // reads a snapshot: its market date and session from the calendar; a
-// position of each instrument of h (position); its cash; and Schwab's
+// position of each instrument of h (position), with the quantity of it
+// that a held at the end of the session before the one whose holdings s
+// holds, which ends gives, or, of a snapshot stale, the quantity of h, as
+// its quantities of that session; its cash; and Schwab's
 // figures of them, each rounded to the cent once from the sum of the
 // market values before they were rounded, so that the positions' market
 // values sum to the holding figures, and the liquidation value less them
@@ -1473,7 +1525,7 @@ func (e *event) row(account int64) history.ValRow {
 // left out: the liquidation value, or the position of the largest market
 // value, when that is at least 2 cents a position, so that Schwab's
 // figures show it.
-func (tr *truth) snapshot(t *testing.T, a *trueAccount, s *trueSnapshot, h holdings) history.ValSnapshot {
+func (tr *truth) snapshot(t *testing.T, a *trueAccount, s *trueSnapshot, h holdings, ends *dayEnds) history.ValSnapshot {
 	v := history.ValSnapshot{Ref: s.ref, AccountID: a.id, FetchedAt: s.at.UTC()}
 	last, err := nyse.LastClosed(s.at)
 	if err != nil {
@@ -1485,6 +1537,15 @@ func (tr *truth) snapshot(t *testing.T, a *trueAccount, s *trueSnapshot, h holdi
 	if during, ok := nyse.During(s.at); ok {
 		v.InSessionDate, session = during.Date, during.Date
 	}
+	i, _ := slices.BinarySearch(tr.priced, session)
+	if i == 0 {
+		t.Helper()
+		t.Fatalf("the truth prices no session before %s", session)
+	}
+	prev := ends.at(tr.priced[i-1])
+	if s.stale {
+		prev = h
+	}
 	// values are the positions' market values in cents, before they are
 	// rounded, by the figure of Schwab's that holds them, and largest the
 	// position of the largest, in cents rounded.
@@ -1493,6 +1554,8 @@ func (tr *truth) snapshot(t *testing.T, a *trueAccount, s *trueSnapshot, h holdi
 	largest, largestCents := -1, int64(0)
 	for _, id := range slices.Sorted(maps.Keys(h.micros)) {
 		p, value, figure := tr.position(id, h.micros[id], session, s.drift)
+		q := prev.micros[id]
+		p.PrevLongMicros, p.PrevShortMicros = new(max(q, 0)), new(max(-q, 0))
 		values[figure] += value
 		all += value
 		if cents := abs(int64(math.Round(value))); cents > largestCents {
@@ -2265,6 +2328,7 @@ func TestSoundness(t *testing.T) {
 	var refused, undatedDays, unconfirmedDays, adjustedDays, restatedDays, endSign, unitDays, soldDays, renamedDays atomic.Int64
 	var noAnchorDays, smallSplitDays, fundWrong, symbolWrong, valuedOff, typedOff, unseenDays, restatedFunds, restatedCredits atomic.Int64
 	var startedDays, endedDays, emptiedDays, uncoveredDays, contradictedDays, firstDays, worthlessDays, earlyDays atomic.Int64
+	var prevAgreed, prevDiffered atomic.Int64
 	kinds := []string{"etf", "fund", "money market fund", "option", "bond", "cusip"}
 	kindDays := map[string]*atomic.Int64{}
 	for _, k := range kinds {
@@ -2314,6 +2378,9 @@ func TestSoundness(t *testing.T) {
 					firstDays.Add(int64(firstDropped(t, tr, o)))
 					uncoveredDays.Add(int64(endUncovered(t, tr, o)))
 					earlyDays.Add(int64(earlyWorthless(t, rand.New(rand.NewPCG(seed, 73)), tr, o)))
+					ag, di := checkPrevSessions(t, tr, o)
+					prevAgreed.Add(int64(ag))
+					prevDiffered.Add(int64(di))
 				}, func() {
 					sm, nm, is, ws := checkSeries(t, o, "")
 					summed.Add(int64(sm))
@@ -2404,6 +2471,8 @@ func TestSoundness(t *testing.T) {
 		{worthlessDays.Load(), "rebuilt days that no anchor stands for holding a security delisted, at 0 by your decision"},
 		{earlyDays.Load(), "days missing worthless_contradicted for a decision before a mark of the security delisted that is not 0"},
 		{later.Load(), "days held to the truth whose anchor holds a row booked after its market date"},
+		{prevAgreed.Load(), "anchors whose quantities of the session before, as Schwab sent them, agree with the rows"},
+		{prevDiffered.Load(), "anchors noted prev_session_differs for quantities of the session before that are those they hold"},
 		{cut.Load(), "days cut off by days left out of the coverage"},
 		{unknownFile.Load(), "days cut off by days that a History file of unknown completeness covers"},
 		{filteredFile.Load(), "days cut off by days that a History file filtered by type or symbol covers"},
@@ -2694,6 +2763,78 @@ func checkAnchors(t *testing.T, tr *truth, o *outcome) int {
 		}
 	}
 	return n
+}
+
+// checkPrevSessions checks against tr what o's anchors make of the
+// quantities of the session before their market dates that Schwab sent
+// (Anchor.PrevSessionAgrees), and returns how many of those that compare
+// them agree and how many differ. The rows rebuild what the account held
+// at the end of that session's day, off by the rows that the anchor places
+// on the wrong side of its fetch (misplaced), as its opening holdings are,
+// and within 50 millionths for each History row of an instrument that
+// enters the path by where the anchor places it. So an anchor that
+// compares them agrees when Schwab sent what the rows rebuild, before
+// History's four places, and differs, noting each instrument of which
+// Schwab sent a quantity further from that than twice those places, as of a
+// snapshot whose quantities of the session before are those it holds
+// (trueSnapshot.stale).
+func checkPrevSessions(t *testing.T, tr *truth, o *outcome) (agreed, differed int) {
+	t.Helper()
+	for _, ta := range tr.accounts {
+		a := o.accounts[ta.id]
+		rows := rowsOf(a)
+		for _, s := range ta.snapshots {
+			x := anchorOf(t, a, s.ref)
+			if x.PrevSessionAgrees == nil {
+				continue
+			}
+			d := tr.sessionOf(t, mustDays(t, x.MarketDate, -1))
+			_, off := ta.misplaced(rows, s.at)
+			rebuilt, sent := ta.endOf(d), ta.endOf(d)
+			rebuilt.add(off, 1)
+			if s.stale {
+				sent = ta.heldAt(s.at)
+			}
+			same, apart := true, []string(nil)
+			for _, p := range x.snap.Positions {
+				id := p.Instrument
+				gap := abs(sent.micros[id] - rebuilt.micros[id])
+				var n int64
+				for _, e := range ta.events {
+					if r := rows[e.ref]; r != nil && !e.api && e.moved.micros[id] != 0 {
+						if before, _ := r.postedBy(s.at); before && e.day > d || !before && e.day <= d {
+							n++
+						}
+					}
+				}
+				same = same && gap == 0
+				if gap > 2*historyTolerance*n && !slices.Contains(apart, id) {
+					apart = append(apart, id)
+				}
+			}
+			var noted []string
+			for _, r := range x.Notes {
+				if r.Code == "prev_session_differs" {
+					noted = append(noted, r.IDs...)
+				}
+			}
+			switch {
+			case *x.PrevSessionAgrees != (len(noted) == 0):
+				t.Errorf("%s: its quantities of the session before agree %v, noted %v", s.ref, *x.PrevSessionAgrees, x.Notes)
+			case same && !*x.PrevSessionAgrees:
+				t.Errorf("%s, stale %v: Schwab sent its quantities of %s as the rows rebuild them, %+v, and it notes %v",
+					s.ref, s.stale, d, rebuilt, x.Notes)
+			case same:
+				agreed++
+			case slices.ContainsFunc(apart, func(id string) bool { return !slices.Contains(noted, id) }):
+				t.Errorf("%s, stale %v: Schwab sent its quantities of %s as %+v, the rows rebuild %+v, and it notes %v; want %v noted",
+					s.ref, s.stale, d, sent, rebuilt, x.Notes, apart)
+			case len(apart) > 0:
+				differed++
+			}
+		}
+	}
+	return agreed, differed
 }
 
 // checkStretches checks o's stretches against tr, those from the zero
@@ -3029,15 +3170,18 @@ func earlyWorthless(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 // not explain of the stretch by what the row moved, as the input writes
 // it, when the anchor holds it; when that leaves it within the stretch's
 // tolerance, as when the event moved fewer shares than History's four
-// places may hide in a row of the stretch, the input is one that a history
-// in which the event moved nothing gives too, which no engine tells apart,
-// and the draw is skipped. Else the stretch, when it is crossable, does not
-// agree, and every day from the zero anchor's market date to the day
-// before the start, and to the day before the last day whose rows the
-// anchor after it may hold, is missing, disagrees, naming the two: your
-// decision does not take the days before the start from the stretch. The
-// issue of the days offers to withdraw the decision, and no day is wrong.
-// It returns how many days before a start are missing so.
+// places may hide in the rows of the stretch, the input is one that a
+// history in which the event moved nothing gives too, which no engine
+// tells apart: the days that the zero anchor's path gives from the start
+// lack what the event moved, and are not held to the truth, while every
+// other day is (checkTruthBut), and the stretch is not checked further.
+// Else no day is wrong (checkTruth), and the stretch, when it is
+// crossable, does not agree, and every day from the zero anchor's market
+// date to the day before the start, and to the day before the last day
+// whose rows the anchor after it may hold, is missing, disagrees, naming
+// the two: your decision does not take the days before the start from the
+// stretch. The issue of the days offers to withdraw the decision. It
+// returns how many days before a start are missing so.
 func firstDropped(t *testing.T, tr *truth, o *outcome) int {
 	t.Helper()
 	n := 0
@@ -3083,6 +3227,11 @@ func firstDropped(t *testing.T, tr *truth, o *outcome) int {
 				t.Errorf("%s: %s to %s leaves %d cents and %v unexplained, want %+v", what, z.Snapshot, y.Snapshot, s.CashCents, s.Micros, want)
 			}
 			if toleranceOf(z, y, a.postedIn(z, y)).within(want) {
+				hidden := map[nytime.Date]bool{}
+				for _, d := range seriesOf(t, after, ta.id).Days {
+					hidden[d.Day] = d.Day >= first.day && d.Anchor == z.Snapshot
+				}
+				checkTruthBut(t, tr, after, what, func(id int64, d nytime.Date) bool { return id == ta.id && hidden[d] })
 				continue
 			}
 		}

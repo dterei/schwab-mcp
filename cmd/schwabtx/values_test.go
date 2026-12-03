@@ -2316,7 +2316,8 @@ Schwab ...398: S3, fetched 2026-06-03 16:05 New York
 // a day that a path from a snapshot reaches, and on a day before the
 // account's start, whose anchor is its zero anchor; path alone, end, on a
 // day from the account's end, which has no anchor; and neither on a day
-// that no path reaches, nor on the total's days.
+// that no path reaches, nor on the total's days. docs/store.md's list of a
+// day's fields says each of the two ways in which they are left out.
 func TestValuesJSONAnchorAndPath(t *testing.T) {
 	t.Parallel()
 	ended := valuation.Reason{Code: "account_end", Text: "A1 ended on 2026-06-03, by your decision, holding nothing at the end of that day: it held nothing from then"}
@@ -2372,6 +2373,23 @@ func TestValuesJSONAnchorAndPath(t *testing.T) {
 		`total - -`, `total - -`, `total - -`, `total - -`,
 	}; !slices.Equal(got, want) {
 		t.Errorf("values -json's anchor and path of each day:\n%s\nwant\n%s\nin:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), b.String())
+	}
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "store.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// fields is the list of a day's fields under values' -json, its words
+	// joined by single spaces.
+	_, fields, _ := strings.Cut(strings.Join(strings.Fields(string(doc)), " "), "### `-json`")
+	_, fields, _ = strings.Cut(fields, "- each day:")
+	fields, _, _ = strings.Cut(fields, "- a holding:")
+	for _, says := range []string{
+		"`anchor` and `path` (`at`, `back`, `forward`, `start` or `end`; both left out when no path reaches the day,",
+		"and `anchor` left out too on a day from the account's end, whose path is `end`)",
+	} {
+		if !strings.Contains(fields, says) {
+			t.Errorf("docs/store.md's list of a day's fields under values -json does not say %q; it says:\n%s", says, fields)
+		}
 	}
 }
 

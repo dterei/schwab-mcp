@@ -18,16 +18,14 @@ import (
 // the series was built from, D24 or R8, are too.
 var textLabel = regexp.MustCompile(`\b[A-Z][0-9]+\b`)
 
-// TestTextsNameTheRoadmapsQuestions holds that a reason or a fix that the
-// series writes names an open question only as "open question" and its
-// label, and only one that the open questions of docs/ROADMAP.md name, so
-// that you can read there what it asks, what the series does until it is
-// settled and what would settle it; never by a bare label, which reads as
-// a snapshot's ref, as S7 does, nor by the label of a part of the design,
-// which no doc of the repository holds. It reads every string of the
-// package's code, in which each text is written, a sum of strings as one.
-func TestTextsNameTheRoadmapsQuestions(t *testing.T) {
-	t.Parallel()
+// questionHead matches the head of a question of docs/ROADMAP.md's open
+// questions, a bullet whose bold text starts with the question's label, and
+// captures the label.
+var questionHead = regexp.MustCompile(`(?m)^- \*\*([A-Z][0-9]+)\. `)
+
+// roadmapQuestions returns docs/ROADMAP.md's section Open questions.
+func roadmapQuestions(t *testing.T) string {
+	t.Helper()
 	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "ROADMAP.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +35,25 @@ func TestTextsNameTheRoadmapsQuestions(t *testing.T) {
 		t.Fatal("docs/ROADMAP.md has no section Open questions")
 	}
 	section, _, _ := strings.Cut(rest, "\n## ")
-	named := textLabel.FindAllString(section, -1)
+	return section
+}
+
+// TestTextsNameTheRoadmapsQuestions holds that a reason or a fix that the
+// series writes names an open question only as "open question" and its
+// label, and only by a label that heads a question of the open questions
+// of docs/ROADMAP.md, so that you can read there what it asks, what the
+// series does until it is settled and what would settle it; never by a
+// bare label, which reads as a snapshot's ref, as S7 does, nor by the
+// label of a part of the design, which no doc of the repository holds, nor
+// by one that the section names otherwise, as a probe that a question
+// cites. It reads every string of the package's code, in which each text
+// is written, a sum of strings as one.
+func TestTextsNameTheRoadmapsQuestions(t *testing.T) {
+	t.Parallel()
+	var named []string
+	for _, m := range questionHead.FindAllStringSubmatch(roadmapQuestions(t), -1) {
+		named = append(named, m[1])
+	}
 	for _, x := range packageTexts(t) {
 		for _, m := range textLabel.FindAllStringIndex(x.text, -1) {
 			l := x.text[m[0]:m[1]]
@@ -45,9 +61,68 @@ func TestTextsNameTheRoadmapsQuestions(t *testing.T) {
 			case !strings.HasSuffix(x.text[:m[0]], "open question "):
 				t.Errorf("%s: %q names %s, and not as an open question", x.pos, x.text, l)
 			case !slices.Contains(named, l):
-				t.Errorf("%s: %q names open question %s, which the roadmap's open questions do not name", x.pos, x.text, l)
+				t.Errorf("%s: %q names open question %s, which heads none of the roadmap's open questions", x.pos, x.text, l)
 			}
 		}
+	}
+}
+
+// The open questions of docs/ROADMAP.md that the valuation waits on, which
+// have no probe of their own, say what would settle each, and the
+// paragraph before them names those of them that a probe above would
+// settle, and those probes: a question among them cites a probe, as
+// "probe Q11" or "(probe Q3)", and one that is not cites none. Every probe
+// that a question cites is a question of the section, of the same label,
+// as the live mode labels its probes.
+func TestRoadmapsQuestionsNameTheirProbes(t *testing.T) {
+	t.Parallel()
+	section := roadmapQuestions(t)
+	var labels []string
+	for _, m := range questionHead.FindAllStringSubmatch(section, -1) {
+		labels = append(labels, m[1])
+	}
+	cites := regexp.MustCompile(`\b[Pp]robe:?\s+(Q[0-9]+)\b`)
+	for _, m := range cites.FindAllStringSubmatch(section, -1) {
+		if !slices.Contains(labels, m[1]) {
+			t.Errorf("docs/ROADMAP.md's open questions cite probe %s, which heads none of them", m[1])
+		}
+	}
+	_, valuation, ok := strings.Cut(section, "\nThe valuation series of milestone 4")
+	if !ok {
+		t.Fatal("docs/ROADMAP.md's open questions have no paragraph on the valuation series")
+	}
+	intro, questions, _ := strings.Cut(valuation, "\n\n")
+	m := regexp.MustCompile(`which for ([^.]*?) is a probe above, ([^,]*), run over`).FindStringSubmatch(strings.Join(strings.Fields(intro), " "))
+	if m == nil {
+		t.Fatalf("the paragraph on the valuation series does not say which of its questions a probe above would settle:\n%s", intro)
+	}
+	probed, probes := textLabel.FindAllString(m[1], -1), textLabel.FindAllString(m[2], -1)
+	var cited, citing []string
+	heads := questionHead.FindAllStringSubmatchIndex(questions, -1)
+	if len(heads) == 0 {
+		t.Fatal("docs/ROADMAP.md lists no question that the valuation waits on")
+	}
+	for i, h := range heads {
+		end := len(questions)
+		if i+1 < len(heads) {
+			end = heads[i+1][0]
+		}
+		label := questions[h[2]:h[3]]
+		for _, c := range cites.FindAllStringSubmatch(questions[h[0]:end], -1) {
+			if !slices.Contains(cited, c[1]) {
+				cited = append(cited, c[1])
+			}
+			if !slices.Contains(citing, label) {
+				citing = append(citing, label)
+			}
+		}
+	}
+	for _, l := range [][]string{probed, probes, citing, cited} {
+		slices.Sort(l)
+	}
+	if !slices.Equal(probed, citing) || !slices.Equal(probes, cited) {
+		t.Errorf("the paragraph on the valuation series says that a probe above, %v, would settle %v; its questions that cite one are %v, citing %v",
+			probes, probed, citing, cited)
 	}
 }
 

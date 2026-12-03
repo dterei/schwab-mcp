@@ -1229,10 +1229,12 @@ func TestValueRefsMasked(t *testing.T) {
 // calls that Close waits for; it gives both back once it stops. The work
 // stays stuck until the call has answered, and only a call that does not
 // answer while its work is stuck waits out the 20 s after which the work
-// goes on regardless. Each call has the usual budget, 3 s, in which the
-// first call does all of its work and the stuck call reaches its work; a
-// budget of 1 s ran out on the first call on a loaded machine. The stuck
-// call needs no shorter budget, since its work waits for its answer.
+// goes on regardless. A first call, with the usual budget, 3 s, does all of
+// its work, and so opens the store and learns the accounts; a budget of 1 s
+// ran out on it on a loaded machine. The stuck call then has a budget of
+// 500 ms, which the test waits out, and which need only outlast its way to
+// the work, which the first call made short: a few milliseconds under
+// -race.
 func TestValueHistoryOutlastsItsBudget(t *testing.T) {
 	t.Parallel()
 	var armed, outwaited atomic.Bool
@@ -1260,10 +1262,12 @@ func TestValueHistoryOutlastsItsBudget(t *testing.T) {
 	}
 	args := `{"accounts":["A1"],"from":"2026-10-26","to":"2026-11-10"}`
 	// A first call opens the store and learns the accounts, so that the
-	// stuck call's way to its work is short.
+	// stuck call's way to its work is short. Each call reads its budget as
+	// it begins, and the first has answered before the budget changes.
 	if r := e.call("get_value_history", args); r.isError {
 		t.Fatal(r.text)
 	}
+	e.srv.o.CallTimeout = 500 * time.Millisecond
 	armed.Store(true)
 	r := e.call("get_value_history", args)
 	select {
@@ -1274,7 +1278,7 @@ func TestValueHistoryOutlastsItsBudget(t *testing.T) {
 	if outwaited.Load() {
 		t.Fatalf("the call answered only once its stuck work went on: %s", r.text)
 	}
-	if want := "[timed_out] Working out these days' values from the local history took longer than a call's 3s; " +
+	if want := "[timed_out] Working out these days' values from the local history took longer than a call's 500ms; " +
 		"ask for fewer days or fewer accounts."; r.text != want {
 		t.Errorf("a call whose work is stuck past its budget answers\n%s\nwant\n%s", r.text, want)
 	}

@@ -347,8 +347,9 @@
 // snapshot, the quantities of the session before its market date that
 // Schwab sent in its positions are compared with what the rows rebuild
 // back from it at the end of that session's day, within 50 millionths for
-// each History row of an instrument on that path, and a difference is
-// noted (prev_session_differs): the data of open question S13 of
+// each History row of an instrument on that path, unless a stretch that
+// does not agree holds that day in doubt, and a difference is noted
+// (prev_session_differs): the data of open question S13 of
 // docs/ROADMAP.md, on which no day's value, mark or reasons rest.
 //
 // Returns gives internal/returns what a return over a period takes, of an

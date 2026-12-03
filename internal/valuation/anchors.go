@@ -331,10 +331,16 @@ func (a *account) open() {
 // question S13, whether those quantities are what the account held at the
 // close of the session before, and nothing reads it: it changes no day's
 // value, mark or reasons. A snapshot is not compared when it has no
-// position, when one of its positions carries neither quantity, or when
+// position, when one of its positions carries neither quantity, when
 // something breaks the path back to the day (back): a day that no carrier
 // covers, a row of unknown amount, quantity or day that may enter it, or a
-// doubt that no stretch settles. It runs once a's doubts are settled.
+// doubt that no stretch settles; or when a stretch that does not agree
+// holds the day in doubt (inDoubt), which shows that the rows do not
+// explain what the snapshots held about it, as when a position moved by
+// no row of the store, so that a difference would say that again and
+// nothing of S13. Without such a stretch, as before an account's first
+// two snapshots, nothing tells such a position from S13's answer. It runs
+// once a's doubts are settled.
 func (a *account) prevSessions() {
 	for _, x := range a.anchors {
 		if !x.Admitted || len(x.snap.Positions) == 0 {
@@ -358,7 +364,8 @@ func (a *account) prevSessions() {
 			k++
 		}
 		d, ok := session(x.MarketDate, -1)
-		if prev == nil || k == len(a.chain) || !a.chain[k].FetchedAt.Equal(x.FetchedAt) || !ok || len(a.back(a.chain[k], d)) > 0 {
+		if prev == nil || k == len(a.chain) || !a.chain[k].FetchedAt.Equal(x.FetchedAt) || !ok || len(a.back(a.chain[k], d)) > 0 ||
+			len(a.inDoubt(a.latest(d), calendarDay{day: d, session: d})) > 0 {
 			continue
 		}
 		y := a.chain[k]
