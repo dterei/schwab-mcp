@@ -2138,28 +2138,30 @@ var perturbations = []perturbation{
 // date to the day before the last day whose rows its second anchor may
 // hold, and every day that the first, taken outside a session, would stand
 // for, though the second, of the same market date, would stand for them
-// too; and it changes no other day's mark or value, but that a row of the
-// split's stock may leave its credit's ratio not known, or whether the
-// basis read holds a split of the closes that the credit's rows then do not
-// fit (split_not_in_prices). A row of any day whose amount is made unknown
-// makes missing only days that name it, unknown_row, all before its day or
-// all from its day on; one whose day is taken away makes every day of its
-// account missing, each that was valued naming it, and every stretch of its
-// account uncrossable. A History file filtered by type or symbol covers no
-// day, as one of unknown completeness does not (R5). A snapshot's answer of
-// no account number, with a position unread or a figure that is no number,
-// or beside another of its instant that differs, is refused (A1, A3, A4,
-// A5), and no day rests on it; every answer of an account refused leaves it
-// no anchor, and every day of it missing, no_anchor (D18). A row of an
-// exact day's window posted before the day ended, dropped with its day's
-// coverage, leaves the day noted unconfirmed when its anchor stands for it
-// still, and no exact day that is not so noted is wrong (D19). A sale
-// dropped before an account's first anchor, of more than it held on a day
-// before, leaves every day of the path back from that anchor missing,
-// negative_holding (D28, DC example A); and a change of identity that
-// History writes as two rows of two securities leaves no day wrong, the
-// days that it changes missing for a path below 0, a stretch that does not
-// agree or a CUSIP that no anchor prices (D24).
+// too, those before an account's start, by your decision, only when the
+// first is its zero anchor; and it changes no other day's mark or value,
+// but that a row of the split's stock may leave its credit's ratio not
+// known, or whether the basis read holds a split of the closes that the
+// credit's rows then do not fit (split_not_in_prices). A row of any day
+// whose amount is made unknown makes missing only days that name it,
+// unknown_row, all before its day or all from its day on; one whose day is
+// taken away makes every day of its account missing, each that was valued
+// naming it, and every stretch of its account uncrossable. A History file
+// filtered by type or symbol covers no day, as one of unknown completeness
+// does not (R5). A snapshot's answer of no account number, with a position
+// unread or a figure that is no number, or beside another of its instant
+// that differs, is refused (A1, A3, A4, A5), and no day rests on it; every
+// answer of an account refused leaves it no anchor, and every day of it
+// missing, no_anchor (D18). A row of an exact day's window posted before
+// the day ended, dropped with its day's coverage, leaves the day noted
+// unconfirmed when its anchor stands for it still, and no exact day that is
+// not so noted is wrong (D19). A sale dropped before an account's first
+// anchor, of more than it held on a day before, leaves every day of the
+// path back from that anchor missing, negative_holding (D28, DC example A);
+// and a change of identity that History writes as two rows of two
+// securities leaves no day wrong, the days that it changes missing for a
+// path below 0, a stretch that does not agree or a CUSIP that no anchor
+// prices (D24).
 //
 // And the days show what leaves a holding unpriced (D25), and no day is
 // wrong. A candle dropped from a stock's read, as of a halt, leaves its
@@ -4872,10 +4874,16 @@ func cutRun(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome, ta *trueAccount
 // which, when the two anchors are of one market date, as one taken at 16:05
 // on Friday and one at 00:05 on Saturday, the second would stand for too,
 // is missing, disagrees, naming the stretch among any others that do not
-// agree, and no day is wrong. A drop that leaves what the stretch's rows do
-// not explain within its tolerance, as of a few millionths, shows nowhere,
-// and leaves its days off by as much, which alone are not held to the
-// truth. It returns how many days the drops make missing.
+// agree, and no day is wrong. Of those days, the ones before the account's
+// start, by your decision, are missing only when the first anchor is its
+// zero anchor: no later stretch holds them in doubt, though the first
+// anchor's days reach back before the start, as those of one taken on a
+// Monday before the session opened do to the Friday before, when the
+// account started on the Sunday; they are exact and 0 still. A drop that
+// leaves what the stretch's rows do not explain within its tolerance, as
+// of a few millionths, shows nowhere, and leaves its days off by as much,
+// which alone are not held to the truth. It returns how many days the drops
+// make missing.
 func dropInside(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 	t.Helper()
 	type target struct {
@@ -4936,10 +4944,11 @@ func dropInside(t *testing.T, rnd *rand.Rand, tr *truth, o *outcome) int {
 		// inside reports whether the day d of the account of the id is one of
 		// the stretch's days, which a drop that leaves what its rows do not
 		// explain within its tolerance leaves off by as much, those before the
-		// account's start, by your decision, among them, when the stretch is
-		// from its zero anchor.
+		// account's start, by your decision, among them only when the stretch
+		// is from its zero anchor.
 		inside := func(id int64, d nytime.Date) bool {
-			return id == at.account && x.MarketDate <= d && (d < through || !x.InSession && tr.sessionOf(t, d) == x.MarketDate)
+			return id == at.account && x.MarketDate <= d && (d < through || !x.InSession && tr.sessionOf(t, d) == x.MarketDate) &&
+				(d >= a.Start || x.Kind == KindStart)
 		}
 		if s.Agrees {
 			checkTruthBut(t, tr, after, what, inside)

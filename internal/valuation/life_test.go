@@ -213,7 +213,12 @@ func TestAccountStart(t *testing.T) {
 // nothing, as the zero anchor does, and S2, taken on Wednesday, holds
 // 3362.00 that no row explains, the stretch from S1 leaves Tuesday in
 // doubt, and Monday, S1's own day, is still exact and 0, before the start;
-// the issue of Tuesday does not offer to withdraw the start.
+// the issue of Tuesday does not offer to withdraw the start. So too when
+// the account started on Sunday 2026-05-03 and S1, holding nothing, was
+// taken at 09:00 on Monday, before the session opened: its own days reach
+// back to Friday, its market date, but the stretch from it to S2 leaves in
+// doubt only the start's day and the days after it, and Friday and
+// Saturday are exact and 0.
 func TestStartInDoubt(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -278,6 +283,19 @@ func TestStartInDoubt(t *testing.T) {
 	if i := slices.IndexFunc(s.Issues, func(is Issue) bool { return is.Code == "disagrees" }); i < 0 ||
 		!reflect.DeepEqual(s.Issues[i].Refs, []string{"S1", "S2"}) || strings.Contains(s.Issues[i].Fix, "-start auto") {
 		t.Errorf("the issues of a later stretch that does not agree: %+v", s.Issues)
+	}
+
+	in = covering(inputOf(nil, nil, snapshotOf(t, "S1", 1, at("2026-05-04", 9, 0), 0), snapshotOf(t, "S2", 1, at("2026-05-06", 11, 35), 336200)),
+		"api", dayRun{"2026-04-27", "2026-05-10"})
+	in.Accounts[0].Start = "2026-05-03"
+	s = valued(t, in, "2026-04-30", "2026-05-07", now, nil)
+	sameDays(t, "a later stretch from a snapshot whose own days reach back before the start", s, map[string]string{
+		"2026-04-30..2026-05-02": "exact start A1:start account_start",
+		"2026-05-03..2026-05-05": "missing disagrees",
+		"2026-05-06..2026-05-07": "rebuilt forward S2 one_sided",
+	})
+	if r := reasonOf(t, s, "2026-05-03", "disagrees"); !reflect.DeepEqual(r.Refs, []string{"S1", "S2"}) {
+		t.Errorf("the start's day is missing for %+v, want S1 to S2", r)
 	}
 }
 
