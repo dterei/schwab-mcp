@@ -2203,10 +2203,12 @@ prints that day with its holdings.
   - `days`: every day from `from` to `to`;
 - `total`: every day of the total;
 - each day: `day`, `mark`, `value`, `known` (of a missing day), `cash`,
-  `anchor` and `path` (`at`, `back`, `forward`, `start` or `end`; left out
-  when no path reaches it), `covered` (its flows are known), `holdings`
-  (with `-on`; left out otherwise, and when the day has none), `reasons`,
-  `notes` and `schwab` (on a snapshot's own day; left out otherwise);
+  `anchor` and `path` (`at`, `back`, `forward`, `start` or `end`; both
+  left out when no path reaches the day, and `anchor` left out too on a day
+  from the account's end, whose path is `end`), `covered` (its flows are
+  known), `holdings` (with `-on`; left out otherwise, and when the day has
+  none), `reasons`, `notes` and `schwab` (on a snapshot's own day; left out
+  otherwise);
   - a holding: `instrument`, `symbol`, `kind`, `quantity`, `basis` (`p/q`,
     by which its quantity is multiplied for its close), `price` (`source`,
     `session`, `per_unit` and `from`; null when not priced), `value` and

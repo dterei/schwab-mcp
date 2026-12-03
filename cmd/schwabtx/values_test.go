@@ -2311,6 +2311,69 @@ Schwab ...398: S3, fetched 2026-06-03 16:05 New York
 	}
 }
 
+// The -json of a day holds anchor and path as docs/store.md says: both on
+// a day that a path from a snapshot reaches, and on a day before the
+// account's start, whose anchor is its zero anchor; path alone, end, on a
+// day from the account's end, which has no anchor; and neither on a day
+// that no path reaches, nor on the total's days.
+func TestValuesJSONAnchorAndPath(t *testing.T) {
+	t.Parallel()
+	ended := valuation.Reason{Code: "account_end", Text: "A1 ended on 2026-06-03, by your decision, holding nothing at the end of that day: it held nothing from then"}
+	s := &valuation.Series{
+		Version: 1, From: "2026-06-01", To: "2026-06-04",
+		Accounts: []valuation.AccountSeries{{AccountID: 1, Label: "Schwab ...135", Type: "CASH", Days: []valuation.Day{
+			{Day: "2026-06-01", Mark: valuation.Exact, Cents: new(int64(0)), CashCents: new(int64(0)), Anchor: "A1:start", Path: "start", Covered: true},
+			{Day: "2026-06-02", Mark: valuation.Exact, Cents: new(int64(100_000)), CashCents: new(int64(100_000)), Anchor: "S1", Path: "at", Covered: true},
+			{Day: "2026-06-03", Mark: valuation.Exact, Cents: new(int64(0)), CashCents: new(int64(0)), Path: "end", Covered: true, Notes: []valuation.Reason{ended}},
+			{Day: "2026-06-04", Mark: valuation.Missing, Reasons: []valuation.Reason{{Code: "no_anchor", Text: "the store holds no snapshot of the account"}}},
+		}}},
+	}
+	s.Total = []valuation.Day{
+		{Day: "2026-06-01", Mark: valuation.Exact, Cents: new(int64(0)), Covered: true},
+		{Day: "2026-06-02", Mark: valuation.Exact, Cents: new(int64(100_000)), Covered: true},
+		{Day: "2026-06-03", Mark: valuation.Exact, Cents: new(int64(0)), Covered: true},
+		{Day: "2026-06-04", Mark: valuation.Missing, Reasons: []valuation.Reason{{Code: "account_missing", Refs: []string{"A1"}, Text: "Schwab ...135 has no value on the day, which the set's total needs"}}},
+	}
+	in := &history.ValuationInput{Accounts: []history.ValAccount{{ID: 1, Masked: "...135"}}}
+	var b bytes.Buffer
+	if err := writeValuesJSON(&b, filepath.Join(t.TempDir(), "history.db"), in, s); err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Accounts []struct {
+			Days []map[string]json.RawMessage `json:"days"`
+		} `json:"accounts"`
+		Total []map[string]json.RawMessage `json:"total"`
+	}
+	if err := json.Unmarshal(b.Bytes(), &out); err != nil || len(out.Accounts) != 1 {
+		t.Fatalf("values -json is not one account (%v):\n%s", err, b.String())
+	}
+	// held writes what a day holds of anchor and path, - for a field that
+	// is left out.
+	held := func(d map[string]json.RawMessage) string {
+		field := func(name string) string {
+			if v, ok := d[name]; ok {
+				return string(v)
+			}
+			return "-"
+		}
+		return field("anchor") + " " + field("path")
+	}
+	var got []string
+	for _, d := range out.Accounts[0].Days {
+		got = append(got, held(d))
+	}
+	for _, d := range out.Total {
+		got = append(got, "total "+held(d))
+	}
+	if want := []string{
+		`"A1:start" "start"`, `"S1" "at"`, `- "end"`, `- -`,
+		`total - -`, `total - -`, `total - -`, `total - -`,
+	}; !slices.Equal(got, want) {
+		t.Errorf("values -json's anchor and path of each day:\n%s\nwant\n%s\nin:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), b.String())
+	}
+}
+
 // A refusal of the summary whose text counts more than three rows, and
 // names only the first and the last, lists every one of them under it, so
 // that the edit that its fix names of each can be given; one of three rows,
