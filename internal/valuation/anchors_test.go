@@ -338,9 +338,14 @@ func TestAnchorAdmission(t *testing.T) {
 // VXUS, whose 10 VTI of the session of a buy of 2 differ and whose 5 VXUS
 // do not, notes VTI alone; and it is compared, though S20, a session
 // later, holds 2 VTI more that no row moved, since that stretch lies after
-// it, while S20, whose path back crosses it, is not. Nothing else changes:
-// the days, the total and the issues are the same with no quantity of the
-// session before.
+// it, while S20, whose path back crosses it, is not. Only a crossable
+// stretch keeps a snapshot from the comparison: S25, of account 9, holds 2
+// VTI more than S24 did two days before, as S9 does of S8, but no carrier
+// covers S24's day, 2026-11-02, whose rows after S24's fetch may explain
+// the stretch, which is then not crossable, so that S25, whose path back
+// to 2026-11-03 crosses only covered days, is compared and differs.
+// Nothing else changes: the days, the total and the issues are the same
+// with no quantity of the session before.
 func TestPrevSession(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -389,12 +394,15 @@ func TestPrevSession(t *testing.T) {
 			new(int64(12_000_000))),
 		snapshotOf(t, "S21", 8, at("2026-11-03", 16, 5), 38000, held{"VTI", 10_000_000, 300}),
 		prev(snapshotOf(t, "S22", 8, at("2026-11-04", 0, 5), 38000, held{"VTI", 12_000_000, 300}), new(int64(10_000_000))),
-		prev(snapshotOf(t, "S23", 8, at("2026-11-04", 16, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))))
+		prev(snapshotOf(t, "S23", 8, at("2026-11-04", 16, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))),
+		snapshotOf(t, "S24", 9, at("2026-11-02", 16, 5), 38000, held{"VTI", 10_000_000, 300}),
+		prev(snapshotOf(t, "S25", 9, at("2026-11-04", 16, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))))
 	covering(in, "api", dayRun{"2026-11-03", "2026-11-06"})
 	coveringOf(in, 2, "file", dayRun{"2026-11-02", "2026-11-06"})
 	for id := int64(3); id <= 8; id++ {
 		coveringOf(in, id, "api", dayRun{"2026-11-02", "2026-11-06"})
 	}
+	coveringOf(in, 9, "api", dayRun{"2026-11-03", "2026-11-06"})
 	vti := map[string]history.ValInstrument{"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI", AssetType: "EQUITY", Multiplier: 1}}
 	in.Instruments = map[string]history.ValInstrument{
 		"VTI": vti["VTI"], "VXUS": {ID: "VXUS", Kind: "stock", Symbol: "VXUS", AssetType: "EQUITY", Multiplier: 1},
@@ -427,6 +435,8 @@ func TestPrevSession(t *testing.T) {
 		"S19": {agrees: new(false), notes: differs("S19", "2026-11-04", "VTI 10, rebuilt 12")},
 		"S20": {},
 		"S21": {agrees: new(true)}, "S22": {}, "S23": {},
+		"S24": {},
+		"S25": {agrees: new(false), notes: differs("S25", "2026-11-03", "VTI 10, rebuilt 12")},
 	}
 	seen := 0
 	for _, as := range s.Accounts {
@@ -446,6 +456,11 @@ func TestPrevSession(t *testing.T) {
 			!s.Stretches[i].Crossable || s.Stretches[i].Agrees {
 			t.Errorf("the stretch from %s, to a snapshot of 2 VTI more that no row moved: %+v", from, s.Stretches)
 		}
+	}
+	if i := slices.IndexFunc(s.Stretches, func(x Stretch) bool { return x.From == "S24" }); i < 0 || s.Stretches[i].To != "S25" ||
+		s.Stretches[i].Crossable || s.Stretches[i].Agrees {
+		t.Errorf("the stretch from S24, across a day that no carrier covers to a snapshot of 2 VTI more: %+v, want neither crossable nor agreeing",
+			s.Stretches)
 	}
 	for _, as := range s.Accounts {
 		for _, d := range as.Days {

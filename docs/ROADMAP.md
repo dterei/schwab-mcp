@@ -868,12 +868,15 @@ ref.
   quantities with what the rows rebuild back from the snapshot at the end
   of the session before its market date, and notes a difference
   (`prev_session_differs`), as `prev_session_agrees` of `schwabtx values
-  -json` says. It does not compare them where a stretch that does not agree
-  lies on the way back to that session or holds it in doubt, which shows
-  that the rows do not explain what the snapshots held on the way, but a
-  position that no row moves, before any stretch shows it, differs as an
-  answer of no would. Snapshots fetched after the close of a session in
-  which the account traded, before the next session opens and after it
+  -json` says. It does not compare them where a crossable stretch that does
+  not agree, one whose days are all covered and in which no row of unknown
+  amount or quantity was posted, lies on the way back to that session or
+  holds it in doubt, which shows that the rows do not explain what the
+  snapshots held on the way; one that is not crossable, which a day that
+  no carrier covers or such a row may explain, keeps no snapshot from it.
+  Before any such stretch shows it, a position that no row moves differs
+  as an answer of no would. Snapshots fetched after the close of a session
+  in which the account traded, before the next session opens and after it
   opens, would settle it, and with it when such a quantity moves to the
   next session, as Q3 asks of the initial balances.
 - **U3. Should the series join the store's securities by their ids, the

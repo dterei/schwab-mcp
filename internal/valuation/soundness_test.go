@@ -2481,7 +2481,7 @@ func TestSoundness(t *testing.T) {
 		{prevDiffered.Load(), "anchors noted prev_session_differs for quantities of the session before that are those they hold"},
 		{prevUncovered.Load(), "anchors that do not compare their quantities of the session before for a day that no carrier covers on the way"},
 		{prevBroken.Load(), "anchors that do not compare their quantities of the session before for a row or a doubt that breaks the way"},
-		{prevDisagreeing.Load(), "anchors that do not compare their quantities of the session before for a stretch that does not agree on the way"},
+		{prevDisagreeing.Load(), "anchors that do not compare their quantities of the session before for a crossable stretch that does not agree on the way"},
 		{cut.Load(), "days cut off by days left out of the coverage"},
 		{unknownFile.Load(), "days cut off by days that a History file of unknown completeness covers"},
 		{filteredFile.Load(), "days cut off by days that a History file filtered by type or symbol covers"},
@@ -2779,8 +2779,8 @@ func checkAnchors(t *testing.T, tr *truth, o *outcome) int {
 // agree and how many differ; and of the admitted snapshots whose positions
 // each carry such a quantity, how many do not compare them for a day that
 // no carrier covers on the path back to that session's day, for a row or a
-// doubt that breaks that path otherwise, and for a stretch that does not
-// agree on it.
+// doubt that breaks that path otherwise, and for a crossable stretch that
+// does not agree on it.
 type prevCounts struct {
 	agreed, differed, uncovered, broken, disagreeing int
 }
@@ -2848,7 +2848,7 @@ func checkPrevSessions(t *testing.T, tr *truth, o *outcome) prevCounts {
 				return st.Crossable && !st.Agrees && !to.FetchedAt.After(s.at) &&
 					(d < heldThrough(t, to.FetchedAt) || from.MarketDate == d && !from.InSession)
 			}):
-				keeps = "a stretch that does not agree"
+				keeps = "a crossable stretch that does not agree"
 				counts.disagreeing++
 			}
 			if keeps != "" {

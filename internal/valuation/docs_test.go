@@ -161,6 +161,114 @@ func TestRoadmapsQuestionsNameTheirProbes(t *testing.T) {
 	}
 }
 
+// TestPrevSessionDocsNameCrossableStretches holds that each doc that says
+// when a snapshot's quantities of the session before are not compared, the
+// package doc, the comment of Anchor.PrevSessionAgrees, prev_session_agrees
+// of docs/store.md and open question S13 of docs/ROADMAP.md, says that a
+// stretch that does not agree keeps a snapshot from the comparison only
+// when it is crossable, as prevSessions does: one that is not crossable,
+// which a day that no carrier covers or a row of unknown amount may
+// explain, keeps none from it, as TestPrevSession's S25 holds. Each names
+// a crossable stretch that does not agree, and no other that does not.
+func TestPrevSessionDocsNameCrossableStretches(t *testing.T) {
+	t.Parallel()
+	read := func(path ...string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(path...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	passages := map[string]string{}
+
+	// The package doc's sentence that notes a difference, within the
+	// paragraph that holds it.
+	doc := read("doc.go")
+	if i := strings.Index(doc, "(prev_session_differs)"); i >= 0 {
+		start, end := strings.LastIndex(doc[:i], "\n//\n")+1, strings.Index(doc[i:], "\n//\n")
+		if end < 0 {
+			end = len(doc) - i
+		}
+		paragraph := strings.Join(strings.Fields(strings.ReplaceAll(doc[start:i+end], "//", " ")), " ")
+		i = strings.Index(paragraph, "(prev_session_differs)")
+		end = strings.Index(paragraph[i:], ". ")
+		if end < 0 {
+			end = len(paragraph) - i
+		}
+		passages["the package doc"] = paragraph[strings.LastIndex(paragraph[:i], ". ")+2 : i+end]
+	}
+
+	f, err := parser.ParseFile(token.NewFileSet(), "types.go", nil, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		x, ok := n.(*ast.TypeSpec)
+		if !ok || x.Name.Name != "Anchor" {
+			return true
+		}
+		for _, field := range x.Type.(*ast.StructType).Fields.List {
+			if len(field.Names) == 1 && field.Names[0].Name == "PrevSessionAgrees" && field.Doc != nil {
+				passages["Anchor.PrevSessionAgrees"] = field.Doc.Text()
+			}
+		}
+		return false
+	})
+
+	// docs/store.md's prev_session_agrees of values -json, to the
+	// parenthesis that closes what it says of the field, which says when
+	// it is null.
+	store := read("..", "..", "docs", "store.md")
+	const field = "`prev_session_agrees`"
+	for i, at := 0, strings.Index(store, field); at >= 0; at = strings.Index(store[i:], field) {
+		i += at
+		j := i + len(field)
+		for j < len(store) && strings.ContainsRune(" \r\n", rune(store[j])) {
+			j++
+		}
+		for depth := 0; j < len(store) && (store[j] == '(' || depth > 0); j++ {
+			switch store[j] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+			if depth == 0 {
+				if p := store[i : j+1]; strings.Contains(p, "null") {
+					passages["docs/store.md's prev_session_agrees"] = p
+				}
+				break
+			}
+		}
+		i += len(field)
+	}
+
+	for _, q := range questionsOf(roadmapQuestions(t)) {
+		if q.label == "S13" {
+			passages["docs/ROADMAP.md's S13"] = q.text
+		}
+	}
+
+	for _, name := range []string{"the package doc", "Anchor.PrevSessionAgrees", "docs/store.md's prev_session_agrees", "docs/ROADMAP.md's S13"} {
+		p, ok := passages[name]
+		if !ok {
+			t.Errorf("%s: the test finds no passage that says when a snapshot is compared", name)
+			continue
+		}
+		p = strings.Join(strings.Fields(p), " ")
+		if !strings.Contains(p, "crossable stretch that does not agree") {
+			t.Errorf("%s does not say that a crossable stretch that does not agree keeps a snapshot from the comparison:\n%s", name, p)
+		}
+		for i, j := 0, strings.Index(p, "stretch that does not agree"); j >= 0; j = strings.Index(p[i:], "stretch that does not agree") {
+			if i += j; !strings.HasSuffix(p[:i], "crossable ") {
+				t.Errorf("%s names a stretch that does not agree that it does not call crossable:\n%s", name, p)
+			}
+			i++
+		}
+	}
+}
+
 // A roadmapQuestion is a question of docs/ROADMAP.md's open questions: its
 // label, and its text from its head to the next question or the end of
 // its part, its words joined by single spaces.
