@@ -323,12 +323,24 @@ func TestAnchorAdmission(t *testing.T) {
 // taken at 09:00 on Monday, holds 10 VTI that no row moved, so that the
 // stretch from its zero anchor, of the Friday before, holds Friday to
 // Sunday in doubt but not Thursday, the session before, on which the
-// account held nothing, as Schwab's 0 says. S12 and S15, whose paths back
-// cross no such stretch, agree. S10, account 4's only snapshot, which
-// holds what S9 holds, is compared, since nothing shows the row that the
-// store lacks, and differs as though Schwab's quantity were wrong. Nothing
-// else changes: the days, the total and the issues are the same with no
-// quantity of the session before.
+// account held nothing, as Schwab's 0 says. Nor is a snapshot whose path
+// back crosses only stretches that agree when an earlier stretch that does
+// not agree holds the session before in doubt: S23, of account 8, taken at
+// 16:05, holds what S22, taken at 00:05 that day, holds, 2 VTI more than
+// S21, taken at 16:05 the day before, which no row moved, so that the
+// stretch from S21 to S22 holds that day, the session before S23's market
+// date, in doubt, and lies on S22's own path back. S12 and S15, whose
+// paths back cross no stretch that does not agree, agree, though such a
+// stretch lies after each. S10, account 4's only snapshot, which holds
+// what S9 holds, is compared, since nothing shows the row that the store
+// lacks, and differs as though Schwab's quantity were wrong. A note names
+// only the instruments that differ: S19, of account 7, holding VTI and
+// VXUS, whose 10 VTI of the session of a buy of 2 differ and whose 5 VXUS
+// do not, notes VTI alone; and it is compared, though S20, a session
+// later, holds 2 VTI more that no row moved, since that stretch lies after
+// it, while S20, whose path back crosses it, is not. Nothing else changes:
+// the days, the total and the issues are the same with no quantity of the
+// session before.
 func TestPrevSession(t *testing.T) {
 	t.Parallel()
 	at := func(d nytime.Date, hour, minute int) time.Time { return nyAt(t, d, hour, minute) }
@@ -345,9 +357,13 @@ func TestPrevSession(t *testing.T) {
 	}
 	refused := snapshotOf(t, "S7", 1, at("2026-11-06", 17, 5), 38000, held{"VTI", 12_000_000, 310})
 	refused.LiquidationCents = nil
+	bought := apiRow("T2", "2026-11-04", at("2026-11-04", 10, 0), -62000,
+		history.ValMove{Instrument: "VTI", Micros: new(int64(2_000_000)), Price: new(310.0)})
+	bought.AccountID = 7
 	in := inputOf([]history.ValRow{
 		apiRow("T1", "2026-11-04", at("2026-11-04", 10, 0), -62000, history.ValMove{Instrument: "VTI", Micros: new(int64(2_000_000)), Price: new(310.0)}),
 		ofAccount2(fileRow("C1", "2026-11-05", "2026-11-05", -62000, vtiMove(2_000_000))),
+		bought,
 	}, nil,
 		snapshotOf(t, "S0", 1, at("2026-11-02", 16, 5), 100000, held{"VTI", 10_000_000, 300}),
 		snapshotOf(t, "S1", 1, at("2026-11-03", 16, 5), 100000, held{"VTI", 10_000_000, 300}),
@@ -365,14 +381,24 @@ func TestPrevSession(t *testing.T) {
 		prev(snapshotOf(t, "S13", 5, at("2026-11-04", 16, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))),
 		snapshotOf(t, "S14", 6, at("2026-11-02", 16, 5), 38000, held{"VTI", 10_000_000, 300}),
 		snapshotOf(t, "S15", 6, at("2026-11-04", 16, 5), 38000, held{"VTI", 10_000_000, 310}),
-		prev(snapshotOf(t, "S16", 6, at("2026-11-05", 0, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))))
+		prev(snapshotOf(t, "S16", 6, at("2026-11-05", 0, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))),
+		snapshotOf(t, "S18", 7, at("2026-11-03", 16, 5), 100000, held{"VTI", 10_000_000, 300}, held{"VXUS", 5_000_000, 60}),
+		prev(snapshotOf(t, "S19", 7, at("2026-11-05", 16, 5), 38000, held{"VTI", 12_000_000, 310}, held{"VXUS", 5_000_000, 60}),
+			new(int64(10_000_000))),
+		prev(snapshotOf(t, "S20", 7, at("2026-11-06", 16, 5), 38000, held{"VTI", 14_000_000, 310}, held{"VXUS", 5_000_000, 60}),
+			new(int64(12_000_000))),
+		snapshotOf(t, "S21", 8, at("2026-11-03", 16, 5), 38000, held{"VTI", 10_000_000, 300}),
+		prev(snapshotOf(t, "S22", 8, at("2026-11-04", 0, 5), 38000, held{"VTI", 12_000_000, 300}), new(int64(10_000_000))),
+		prev(snapshotOf(t, "S23", 8, at("2026-11-04", 16, 5), 38000, held{"VTI", 12_000_000, 310}), new(int64(10_000_000))))
 	covering(in, "api", dayRun{"2026-11-03", "2026-11-06"})
 	coveringOf(in, 2, "file", dayRun{"2026-11-02", "2026-11-06"})
-	for id := int64(3); id <= 6; id++ {
+	for id := int64(3); id <= 8; id++ {
 		coveringOf(in, id, "api", dayRun{"2026-11-02", "2026-11-06"})
 	}
 	vti := map[string]history.ValInstrument{"VTI": {ID: "VTI", Kind: "stock", Symbol: "VTI", AssetType: "EQUITY", Multiplier: 1}}
-	in.Instruments = vti
+	in.Instruments = map[string]history.ValInstrument{
+		"VTI": vti["VTI"], "VXUS": {ID: "VXUS", Kind: "stock", Symbol: "VXUS", AssetType: "EQUITY", Multiplier: 1},
+	}
 	o := Options{From: "2026-11-02", To: "2026-11-06", Now: at("2026-11-07", 12, 0)}
 	s, err := Compute(in, o)
 	if err != nil {
@@ -397,6 +423,10 @@ func TestPrevSession(t *testing.T) {
 		"S10": {agrees: new(false), notes: differs("S10", "2026-11-03", "VTI 10, rebuilt 12")},
 		"S11": {}, "S12": {agrees: new(true)}, "S13": {},
 		"S14": {}, "S15": {agrees: new(true)}, "S16": {},
+		"S18": {agrees: new(true)},
+		"S19": {agrees: new(false), notes: differs("S19", "2026-11-04", "VTI 10, rebuilt 12")},
+		"S20": {},
+		"S21": {agrees: new(true)}, "S22": {}, "S23": {},
 	}
 	seen := 0
 	for _, as := range s.Accounts {
@@ -411,7 +441,7 @@ func TestPrevSession(t *testing.T) {
 	if seen != len(want) {
 		t.Errorf("the series lists %d snapshots, want %d", seen, len(want))
 	}
-	for from, to := range map[string]string{"S8": "S9", "S12": "S13", "S15": "S16"} {
+	for from, to := range map[string]string{"S8": "S9", "S12": "S13", "S15": "S16", "S19": "S20", "S21": "S22"} {
 		if i := slices.IndexFunc(s.Stretches, func(x Stretch) bool { return x.From == from }); i < 0 || s.Stretches[i].To != to ||
 			!s.Stretches[i].Crossable || s.Stretches[i].Agrees {
 			t.Errorf("the stretch from %s, to a snapshot of 2 VTI more that no row moved: %+v", from, s.Stretches)

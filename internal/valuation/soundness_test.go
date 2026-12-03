@@ -165,7 +165,8 @@ var seeds = flag.Int("valuation.seeds", 4, "TestSoundness: how many seeds to run
 //	                                                            restate by factors beyond it
 //	S13 data           prev_session_differs, of quantities of   drawn: snapshots whose quantities of the session before
 //	                   the session before that the rows do not  are those they hold (trueSnapshot.stale);
-//	                   rebuild                                  checkPrevSessions, of every anchor that compares them
+//	                   rebuild                                  checkPrevSessions, of every anchor: whether it compares
+//	                                                            them, and the instruments that its note names
 //
 // R1 refuses returns over flows that are not classified, which this
 // package's series does not give yet (§14 commit 11 of the design); D18,
@@ -2330,7 +2331,7 @@ func TestSoundness(t *testing.T) {
 	var refused, undatedDays, unconfirmedDays, adjustedDays, restatedDays, endSign, unitDays, soldDays, renamedDays atomic.Int64
 	var noAnchorDays, smallSplitDays, fundWrong, symbolWrong, valuedOff, typedOff, unseenDays, restatedFunds, restatedCredits atomic.Int64
 	var startedDays, endedDays, emptiedDays, uncoveredDays, contradictedDays, firstDays, worthlessDays, earlyDays atomic.Int64
-	var prevAgreed, prevDiffered atomic.Int64
+	var prevAgreed, prevDiffered, prevUncovered, prevBroken, prevDisagreeing atomic.Int64
 	kinds := []string{"etf", "fund", "money market fund", "option", "bond", "cusip"}
 	kindDays := map[string]*atomic.Int64{}
 	for _, k := range kinds {
@@ -2380,9 +2381,12 @@ func TestSoundness(t *testing.T) {
 					firstDays.Add(int64(firstDropped(t, tr, o)))
 					uncoveredDays.Add(int64(endUncovered(t, tr, o)))
 					earlyDays.Add(int64(earlyWorthless(t, rand.New(rand.NewPCG(seed, 73)), tr, o)))
-					ag, di := checkPrevSessions(t, tr, o)
-					prevAgreed.Add(int64(ag))
-					prevDiffered.Add(int64(di))
+					pc := checkPrevSessions(t, tr, o)
+					prevAgreed.Add(int64(pc.agreed))
+					prevDiffered.Add(int64(pc.differed))
+					prevUncovered.Add(int64(pc.uncovered))
+					prevBroken.Add(int64(pc.broken))
+					prevDisagreeing.Add(int64(pc.disagreeing))
 				}, func() {
 					sm, nm, is, ws := checkSeries(t, o, "")
 					summed.Add(int64(sm))
@@ -2475,6 +2479,9 @@ func TestSoundness(t *testing.T) {
 		{later.Load(), "days held to the truth whose anchor holds a row booked after its market date"},
 		{prevAgreed.Load(), "anchors whose quantities of the session before, as Schwab sent them, agree with the rows"},
 		{prevDiffered.Load(), "anchors noted prev_session_differs for quantities of the session before that are those they hold"},
+		{prevUncovered.Load(), "anchors that do not compare their quantities of the session before for a day that no carrier covers on the way"},
+		{prevBroken.Load(), "anchors that do not compare their quantities of the session before for a row or a doubt that breaks the way"},
+		{prevDisagreeing.Load(), "anchors that do not compare their quantities of the session before for a stretch that does not agree on the way"},
 		{cut.Load(), "days cut off by days left out of the coverage"},
 		{unknownFile.Load(), "days cut off by days that a History file of unknown completeness covers"},
 		{filteredFile.Load(), "days cut off by days that a History file filtered by type or symbol covers"},
@@ -2767,40 +2774,108 @@ func checkAnchors(t *testing.T, tr *truth, o *outcome) int {
 	return n
 }
 
+// prevCounts counts what checkPrevSessions finds of a truth's anchors: of
+// those that compare their quantities of the session before, how many
+// agree and how many differ; and of the admitted snapshots whose positions
+// each carry such a quantity, how many do not compare them for a day that
+// no carrier covers on the path back to that session's day, for a row or a
+// doubt that breaks that path otherwise, and for a stretch that does not
+// agree on it.
+type prevCounts struct {
+	agreed, differed, uncovered, broken, disagreeing int
+}
+
 // checkPrevSessions checks against tr what o's anchors make of the
 // quantities of the session before their market dates that Schwab sent
-// (Anchor.PrevSessionAgrees), and returns how many of those that compare
-// them agree and how many differ. The rows rebuild what the account held
-// at the end of that session's day, off by the rows that the anchor places
-// on the wrong side of its fetch (misplaced), as its opening holdings are,
-// and within 50 millionths for each History row of an instrument that
-// enters the path by where the anchor places it. So an anchor that
-// compares them agrees when Schwab sent what the rows rebuild, before
-// History's four places, and differs, noting each instrument of which
-// Schwab sent a quantity further from that than twice those places, as of a
-// snapshot whose quantities of the session before are those it holds
-// (trueSnapshot.stale).
-func checkPrevSessions(t *testing.T, tr *truth, o *outcome) (agreed, differed int) {
+// (Anchor.PrevSessionAgrees), and counts them (prevCounts). An anchor
+// compares them exactly when nothing that its doc names keeps it from
+// that: a snapshot refused, with no position, or with a position that
+// carries neither quantity; a day that no carrier covers on the path back
+// from the snapshot to the end of that session's day, by the truth's
+// coverage, from the day after it to the last day whose rows the snapshot
+// may hold; a row of unknown amount, quantity or day, or a doubt that no
+// stretch settles, that may enter that path (back); or a crossable
+// stretch that does not agree, as checkStretches holds them, on that path
+// or holding that day in doubt: one that ends at the snapshot or before
+// it, and either ends at an anchor that may hold rows of a later day or
+// starts from an anchor of that market date fetched outside a session, as
+// inDoubt has it.
+//
+// The rows rebuild what the account held at the end of that session's
+// day, off by the rows that the anchor places on the wrong side of its
+// fetch (misplaced), as its opening holdings are, and within 50 millionths
+// for each History row of an instrument that enters the path by where the
+// anchor places it. So an anchor that compares them agrees when Schwab
+// sent what the rows rebuild, before History's four places, and differs,
+// noting each instrument of which Schwab sent a quantity further from that
+// than twice those places, as of a snapshot whose quantities of the
+// session before are those it holds (trueSnapshot.stale), and none of
+// which Schwab sent what the rows rebuild, nor one that no position holds.
+func checkPrevSessions(t *testing.T, tr *truth, o *outcome) prevCounts {
 	t.Helper()
+	var counts prevCounts
 	for _, ta := range tr.accounts {
 		a := o.accounts[ta.id]
 		rows := rowsOf(a)
 		for _, s := range ta.snapshots {
 			x := anchorOf(t, a, s.ref)
-			if x.PrevSessionAgrees == nil {
+			if refusal(ta, s, x) != "" || len(x.snap.Positions) == 0 ||
+				slices.ContainsFunc(x.snap.Positions, func(p history.ValPosition) bool { return p.PrevLongMicros == nil && p.PrevShortMicros == nil }) {
+				if x.PrevSessionAgrees != nil {
+					t.Errorf("%s, refused %q, of %d positions: its quantities of the session before agree %v; want them not compared",
+						s.ref, refusal(ta, s, x), len(x.snap.Positions), *x.PrevSessionAgrees)
+				}
 				continue
 			}
 			d := tr.sessionOf(t, mustDays(t, x.MarketDate, -1))
+			k := slices.IndexFunc(a.chain, func(y *anchor) bool { return y.FetchedAt.Equal(s.at) && y.Kind == KindSnapshot })
+			if k < 0 {
+				t.Errorf("%s is admitted, and no anchor of the account's chain was fetched at its instant", s.ref)
+				continue
+			}
+			// keeps says what keeps the anchor from comparing them, "" for
+			// nothing.
+			keeps := ""
+			switch {
+			case !coversAll(t, ta.covered, mustDays(t, d, 1), heldThrough(t, s.at)):
+				keeps = "a day that no carrier covers"
+				counts.uncovered++
+			case len(a.unknownIn(a.chain[k], d)) > 0 || len(a.doubtsIn(a.chain[k], d)) > 0:
+				keeps = "a row or a doubt that may enter it"
+				counts.broken++
+			case slices.ContainsFunc(o.stretches[ta.id], func(st Stretch) bool {
+				from, to := anchorOf(t, a, st.From), anchorOf(t, a, st.To)
+				return st.Crossable && !st.Agrees && !to.FetchedAt.After(s.at) &&
+					(d < heldThrough(t, to.FetchedAt) || from.MarketDate == d && !from.InSession)
+			}):
+				keeps = "a stretch that does not agree"
+				counts.disagreeing++
+			}
+			if keeps != "" {
+				if x.PrevSessionAgrees != nil {
+					t.Errorf("%s: its quantities of the session before agree %v, though %s, on the path back to %s, keeps them from "+
+						"that; want them not compared", s.ref, *x.PrevSessionAgrees, keeps, d)
+				}
+				continue
+			}
+			if x.PrevSessionAgrees == nil {
+				t.Errorf("%s: its quantities of the session before are not compared, and nothing on the path back to %s keeps them from that",
+					s.ref, d)
+				continue
+			}
 			_, off := ta.misplaced(rows, s.at)
 			rebuilt, sent := ta.endOf(d), ta.endOf(d)
 			rebuilt.add(off, 1)
 			if s.stale {
 				sent = ta.heldAt(s.at)
 			}
-			same, apart := true, []string(nil)
+			// gaps are how far from what the rows rebuild Schwab sent the
+			// quantity of each instrument of the snapshot's positions.
+			same, apart, gaps := true, []string(nil), map[string]int64{}
 			for _, p := range x.snap.Positions {
 				id := p.Instrument
 				gap := abs(sent.micros[id] - rebuilt.micros[id])
+				gaps[id] = gap
 				var n int64
 				for _, e := range ta.events {
 					if r := rows[e.ref]; r != nil && !e.api && e.moved.micros[id] != 0 {
@@ -2826,17 +2901,22 @@ func checkPrevSessions(t *testing.T, tr *truth, o *outcome) (agreed, differed in
 			case same && !*x.PrevSessionAgrees:
 				t.Errorf("%s, stale %v: Schwab sent its quantities of %s as the rows rebuild them, %+v, and it notes %v",
 					s.ref, s.stale, d, rebuilt, x.Notes)
+			case slices.ContainsFunc(noted, func(id string) bool { gap, ok := gaps[id]; return !ok || gap == 0 }):
+				// The engine's difference of such an instrument is within the
+				// places of the History rows on its path.
+				t.Errorf("%s, stale %v: Schwab sent its quantities of %s as %+v, the rows rebuild %+v, and it notes %v, naming an "+
+					"instrument that no position holds or that Schwab sent as the rows rebuild it", s.ref, s.stale, d, sent, rebuilt, x.Notes)
 			case same:
-				agreed++
+				counts.agreed++
 			case slices.ContainsFunc(apart, func(id string) bool { return !slices.Contains(noted, id) }):
 				t.Errorf("%s, stale %v: Schwab sent its quantities of %s as %+v, the rows rebuild %+v, and it notes %v; want %v noted",
 					s.ref, s.stale, d, sent, rebuilt, x.Notes, apart)
 			case len(apart) > 0:
-				differed++
+				counts.differed++
 			}
 		}
 	}
-	return agreed, differed
+	return counts
 }
 
 // checkStretches checks o's stretches against tr, those from the zero
