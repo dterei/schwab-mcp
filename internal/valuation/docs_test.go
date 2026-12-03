@@ -164,12 +164,16 @@ func TestRoadmapsQuestionsNameTheirProbes(t *testing.T) {
 // TestPrevSessionDocsNameCrossableStretches holds that each doc that says
 // when a snapshot's quantities of the session before are not compared, the
 // package doc, the comment of Anchor.PrevSessionAgrees, prev_session_agrees
-// of docs/store.md and open question S13 of docs/ROADMAP.md, says that a
-// stretch that does not agree keeps a snapshot from the comparison only
-// when it is crossable, as prevSessions does: one that is not crossable,
-// which a day that no carrier covers or a row of unknown amount may
-// explain, keeps none from it, as TestPrevSession's S25 holds. Each names
-// a crossable stretch that does not agree, and no other that does not.
+// of docs/store.md and open question S13 of docs/ROADMAP.md, says that
+// something that breaks the path back keeps a snapshot from the
+// comparison, as a day that no carrier covers or a row of unknown amount,
+// quantity or day does, as TestPrevSession's S0, S27 and S28 hold, and
+// that a stretch that does not agree keeps one from it only when it is
+// crossable, as prevSessions does: one that is not crossable, which such a
+// day or row may explain, keeps none from it but by breaking its path
+// back, as TestPrevSession's S25 and S27 hold. Each names what breaks the
+// path and a crossable stretch that does not agree, and no other stretch
+// that does not.
 func TestPrevSessionDocsNameCrossableStretches(t *testing.T) {
 	t.Parallel()
 	read := func(path ...string) string {
@@ -250,6 +254,8 @@ func TestPrevSessionDocsNameCrossableStretches(t *testing.T) {
 		}
 	}
 
+	// breaks matches the words that name what breaks the path back.
+	breaks := regexp.MustCompile(`\bsomething breaks (?:the|that) path\b[^,;]*, as a day that no carrier covers or a row of unknown amount, quantity or day does\b`)
 	for _, name := range []string{"the package doc", "Anchor.PrevSessionAgrees", "docs/store.md's prev_session_agrees", "docs/ROADMAP.md's S13"} {
 		p, ok := passages[name]
 		if !ok {
@@ -257,6 +263,10 @@ func TestPrevSessionDocsNameCrossableStretches(t *testing.T) {
 			continue
 		}
 		p = strings.Join(strings.Fields(p), " ")
+		if !breaks.MatchString(p) {
+			t.Errorf("%s does not say that something that breaks the path back, as a day that no carrier covers or a row of unknown amount, "+
+				"quantity or day does, keeps a snapshot from the comparison:\n%s", name, p)
+		}
 		if !strings.Contains(p, "crossable stretch that does not agree") {
 			t.Errorf("%s does not say that a crossable stretch that does not agree keeps a snapshot from the comparison:\n%s", name, p)
 		}

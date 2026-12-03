@@ -868,12 +868,15 @@ ref.
   quantities with what the rows rebuild back from the snapshot at the end
   of the session before its market date, and notes a difference
   (`prev_session_differs`), as `prev_session_agrees` of `schwabtx values
-  -json` says. It does not compare them where a crossable stretch that does
-  not agree, one whose days are all covered and in which no row of unknown
-  amount or quantity was posted, lies on the way back to that session or
-  holds it in doubt, which shows that the rows do not explain what the
-  snapshots held on the way; one that is not crossable, which a day that
-  no carrier covers or such a row may explain, keeps no snapshot from it.
+  -json` says. It does not compare them where something breaks the path
+  back to that session, as a day that no carrier covers or a row of
+  unknown amount, quantity or day does, nor where a crossable stretch that
+  does not agree, one whose days are all covered and in which no row of
+  unknown amount or quantity was posted, lies on the way back to that
+  session or holds it in doubt, which shows that the rows do not explain
+  what the snapshots held on the way; one that is not crossable, which a
+  day that no carrier covers or such a row may explain, keeps a snapshot
+  from it only when that day or row breaks the snapshot's own path back.
   Before any such stretch shows it, a position that no row moves differs
   as an answer of no would. Snapshots fetched after the close of a session
   in which the account traded, before the next session opens and after it

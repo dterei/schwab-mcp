@@ -330,8 +330,9 @@ type Anchor struct {
 	// are not compared: of a zero anchor or a snapshot refused, one with no
 	// position or with a position that carries neither quantity, when
 	// something breaks the path back to that day, as a day that no carrier
-	// covers does, or when a crossable stretch that does not agree lies on
-	// that path or holds that day in doubt.
+	// covers or a row of unknown amount, quantity or day does, or when a
+	// crossable stretch that does not agree lies on that path or holds that
+	// day in doubt.
 	PrevSessionAgrees *bool
 	// Notes say what its cash and holdings rest on: its cash from its
 	// liquidation value (cash_from_liquidation), the rows that its fetch
