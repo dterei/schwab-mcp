@@ -1,0 +1,541 @@
+[
+  {
+    "activityId": 9000001,
+    "time": "2025-03-10T15:30:00+0000",
+    "accountNumber": "29470135",
+    "type": "JOURNAL",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-03-10T04:00:00+0000",
+    "netAmount": -100.0,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": -100.0,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "JOURNAL TO ...398"
+  },
+  {
+    "activityId": 9000002,
+    "time": "2025-03-10T15:30:00+0000",
+    "accountNumber": "61803398",
+    "type": "JOURNAL",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-03-10T04:00:00+0000",
+    "netAmount": 100.0,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": 100.0,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "JOURNAL FRM ...135"
+  },
+  {
+    "activityId": 9000003,
+    "time": "2025-03-11T15:30:00+0000",
+    "accountNumber": "29470135",
+    "type": "JOURNAL",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-03-11T04:00:00+0000",
+    "netAmount": 0.0,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "EQUITY",
+          "status": "ACTIVE",
+          "symbol": "META",
+          "instrumentId": 1940083512,
+          "closingPrice": 0.0,
+          "type": "COMMON_STOCK"
+        },
+        "amount": -5.0,
+        "cost": 0.0,
+        "price": 0.0,
+        "positionEffect": null
+      }
+    ],
+    "description": "JOURNAL SHS TO ...398"
+  },
+  {
+    "activityId": 9000004,
+    "time": "2025-03-11T15:30:00+0000",
+    "accountNumber": "61803398",
+    "type": "JOURNAL",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-03-11T04:00:00+0000",
+    "netAmount": 0.0,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "EQUITY",
+          "status": "ACTIVE",
+          "symbol": "META",
+          "instrumentId": 1940083512,
+          "closingPrice": 0.0,
+          "type": "COMMON_STOCK"
+        },
+        "amount": 5.0,
+        "cost": 0.0,
+        "price": 0.0,
+        "positionEffect": null
+      }
+    ],
+    "description": "JOURNAL SHS FRM ...135"
+  },
+  {
+    "activityId": 9000005,
+    "time": "2025-03-12T15:30:00+0000",
+    "accountNumber": "29470135",
+    "type": "JOURNAL",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-03-12T04:00:00+0000",
+    "netAmount": 50.0,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": 50.0,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "BANK SWEEP TO BROKERAGE"
+  },
+  {
+    "activityId": 9000006,
+    "time": "2025-03-13T15:30:00+0000",
+    "accountNumber": "29470135",
+    "type": "JOURNAL",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-03-13T04:00:00+0000",
+    "netAmount": -50.0,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": -50.0,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "BANK SWEEP FROM BROKERAGE"
+  },
+  {
+    "activityId": 9000007,
+    "time": "2025-03-14T15:30:00+0000",
+    "accountNumber": "29470135",
+    "type": "JOURNAL",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-03-14T04:00:00+0000",
+    "netAmount": -75.0,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": -75.0,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "JOURNAL TO ...999"
+  },
+  {
+    "activityId": 9000008,
+    "time": "2025-02-21T21:00:00+0000",
+    "accountNumber": "61803398",
+    "type": "RECEIVE_AND_DELIVER",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-02-21T05:00:00+0000",
+    "netAmount": 0.0,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "OPTION",
+          "status": "ACTIVE",
+          "symbol": "XYZ   250221P00040000",
+          "instrumentId": 219771034,
+          "closingPrice": 0.0,
+          "expirationDate": "2025-02-21T04:00:00+0000",
+          "optionPremiumMultiplier": 100,
+          "putCall": "PUT",
+          "strikePrice": 40.0,
+          "type": "VANILLA",
+          "underlyingSymbol": "XYZ"
+        },
+        "amount": -2.0,
+        "cost": 0.0,
+        "price": 0.0,
+        "positionEffect": "CLOSING"
+      }
+    ],
+    "description": "Removed due to Expiration XYZ 02/21/2025 40.00 P"
+  },
+  {
+    "activityId": 9000009,
+    "time": "2025-04-01T14:00:00+0000",
+    "accountNumber": "61803398",
+    "type": "TRADE",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-04-01T04:00:00+0000",
+    "netAmount": 499.35,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": 0.65,
+        "cost": -0.65,
+        "feeType": "COMMISSION"
+      },
+      {
+        "instrument": {
+          "assetType": "EQUITY",
+          "status": "ACTIVE",
+          "symbol": "XYZ",
+          "instrumentId": 1854092,
+          "closingPrice": 50.0,
+          "type": "COMMON_STOCK"
+        },
+        "amount": -10.0,
+        "cost": 500.0,
+        "price": 50.0,
+        "positionEffect": "OPENING"
+      }
+    ]
+  },
+  {
+    "activityId": 9000010,
+    "time": "2025-04-02T14:00:00+0000",
+    "accountNumber": "61803398",
+    "type": "TRADE",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-04-02T04:00:00+0000",
+    "netAmount": -101.3,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": 1.3,
+        "cost": -1.3,
+        "feeType": "COMMISSION"
+      },
+      {
+        "instrument": {
+          "assetType": "OPTION",
+          "status": "ACTIVE",
+          "symbol": "XYZ   250620C00050000",
+          "instrumentId": 300001,
+          "closingPrice": 3.0,
+          "expirationDate": "2025-06-20T04:00:00+0000",
+          "optionPremiumMultiplier": 100,
+          "putCall": "CALL",
+          "strikePrice": 50.0,
+          "type": "VANILLA",
+          "underlyingSymbol": "XYZ"
+        },
+        "amount": 1.0,
+        "cost": -300.0,
+        "price": 3.0,
+        "positionEffect": "OPENING"
+      },
+      {
+        "instrument": {
+          "assetType": "OPTION",
+          "status": "ACTIVE",
+          "symbol": "XYZ   250620C00060000",
+          "instrumentId": 300002,
+          "closingPrice": 2.0,
+          "expirationDate": "2025-06-20T04:00:00+0000",
+          "optionPremiumMultiplier": 100,
+          "putCall": "CALL",
+          "strikePrice": 60.0,
+          "type": "VANILLA",
+          "underlyingSymbol": "XYZ"
+        },
+        "amount": -1.0,
+        "cost": 200.0,
+        "price": 2.0,
+        "positionEffect": "OPENING"
+      }
+    ]
+  },
+  {
+    "activityId": 9000011,
+    "time": "2025-04-03T14:00:00+0000",
+    "accountNumber": "61803398",
+    "type": "MONEY_MARKET",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-04-03T04:00:00+0000",
+    "netAmount": 100.0,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": 100.0,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "MONEY MARKET PURCHASE"
+  },
+  {
+    "activityId": 9000012,
+    "time": "2025-04-04T14:00:00+0000",
+    "accountNumber": "29470135",
+    "type": "ACH_DISBURSEMENT",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-04-04T04:00:00+0000",
+    "netAmount": -200.0,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": -200.0,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "ACH Debit"
+  },
+  {
+    "activityId": 9000013,
+    "time": "2025-04-07T14:00:00+0000",
+    "accountNumber": "29470135",
+    "type": "WIRE_OUT",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-04-07T04:00:00+0000",
+    "netAmount": -300.0,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": -300.0,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "Wire Outgoing"
+  },
+  {
+    "activityId": 9000014,
+    "time": "2025-04-08T14:00:00+0000",
+    "accountNumber": "29470135",
+    "type": "DIVIDEND_OR_INTEREST",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-04-08T04:00:00+0000",
+    "netAmount": -0.5,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": -0.5,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "Foreign Tax Withheld~AAPL"
+  },
+  {
+    "activityId": 9000015,
+    "time": "2025-04-08T14:01:00+0000",
+    "accountNumber": "29470135",
+    "type": "DIVIDEND_OR_INTEREST",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-04-08T04:00:00+0000",
+    "netAmount": -0.1,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": -0.1,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "ADR Fee~AAPL"
+  },
+  {
+    "activityId": 9000016,
+    "time": "2025-04-30T21:00:00+0000",
+    "accountNumber": "29470135",
+    "type": "DIVIDEND_OR_INTEREST",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-04-30T04:00:00+0000",
+    "netAmount": -3.21,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": -3.21,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "MARGIN INTEREST"
+  },
+  {
+    "activityId": 9000017,
+    "time": "2025-05-01T14:00:00+0000",
+    "accountNumber": "29470135",
+    "type": "JOURNAL",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-05-01T04:00:00+0000",
+    "netAmount": 0.4,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": 0.4,
+        "cost": 0.0,
+        "price": 0.0
+      }
+    ],
+    "description": "W-8 Withholding~BND"
+  },
+  {
+    "activityId": 9000018,
+    "time": "2025-05-02T14:00:00+0000",
+    "accountNumber": "61803398",
+    "type": "TRADE",
+    "status": "VALID",
+    "subAccount": "CASH",
+    "tradeDate": "2025-05-02T04:00:00+0000",
+    "netAmount": -500.65,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "CURRENCY",
+          "status": "ACTIVE",
+          "symbol": "CURRENCY_USD",
+          "description": "USD currency",
+          "instrumentId": 1,
+          "closingPrice": 0.0
+        },
+        "amount": 0.65,
+        "cost": -0.65,
+        "feeType": "COMMISSION"
+      },
+      {
+        "instrument": {
+          "assetType": "EQUITY",
+          "status": "ACTIVE",
+          "symbol": "XYZ",
+          "instrumentId": 1854092,
+          "closingPrice": 50.0,
+          "type": "COMMON_STOCK"
+        },
+        "amount": 10.0,
+        "cost": -500.0,
+        "price": 50.0,
+        "positionEffect": "CLOSING"
+      }
+    ]
+  }
+]

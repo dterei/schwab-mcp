@@ -234,15 +234,20 @@ func coreSides() []leakSide {
 			return rs
 		}},
 		{name: "every slot taken", opts: func(string) []envOption {
+			// The held call's time is to run out while it waits on Schwab's
+			// accounts, not on its way there: a first call opens the fake's
+			// connection and keeps the directory, so that the held call's
+			// way is short, and its time is the usual 3 seconds, which a
+			// loaded runner's way there has outlasted when it was 1.
 			return []envOption{withOptions(func(o *Options) {
-				o.MaxCalls, o.SlotWait, o.CallTimeout = 1, 50*time.Millisecond, time.Second
-			}), withFake(func(f *schwabtest.Server) {
-				f.Override(schwabtest.AccountsRoute, func(_ http.ResponseWriter, r *http.Request) {
-					waiting <- struct{}{}
-					<-r.Context().Done()
-				})
+				o.MaxCalls, o.SlotWait, o.CallTimeout = 1, 50*time.Millisecond, 3*time.Second
 			})}
 		}, run: func(t *testing.T, e *env) []result {
+			first := e.call("get_balances", `{}`)
+			e.fake.Override(schwabtest.AccountsRoute, func(_ http.ResponseWriter, r *http.Request) {
+				waiting <- struct{}{}
+				<-r.Context().Done()
+			})
 			type answer struct {
 				res *mcp.CallToolResult
 				err error
@@ -254,6 +259,11 @@ func coreSides() []leakSide {
 			}()
 			select {
 			case <-waiting:
+			case a := <-answered:
+				if a.err != nil {
+					t.Fatal("the call did not reach Schwab's accounts:", a.err)
+				}
+				t.Fatalf("the call answered before it reached Schwab's accounts: %s", e.check("get_balances", a.res).text)
 			case <-time.After(time.Minute):
 				t.Fatal("the call did not reach Schwab's accounts")
 			}
@@ -262,7 +272,7 @@ func coreSides() []leakSide {
 			if a.err != nil {
 				t.Fatal(a.err)
 			}
-			return []result{busy, e.check("get_balances", a.res)}
+			return []result{first, busy, e.check("get_balances", a.res)}
 		}},
 	}
 }

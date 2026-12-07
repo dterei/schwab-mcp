@@ -228,16 +228,21 @@ func (s *Server) uuid() string {
 	return fmt.Sprintf("00000000-0000-4000-8000-%012d", s.uuids)
 }
 
-// An answer is one the fake builds under its lock, to write after.
+// An answer is one the fake builds under its lock, to write after. Its
+// body is JSON, and any value of a request that it repeats is written by
+// encoding/json, which escapes <, > and &.
 type answer struct {
 	status int
-	header http.Header // each name as it is to be sent
+	header http.Header // each name as it is to be sent, but Content-Type
 	body   []byte
 }
 
-// write sends a, ignoring a failure to write: a client may hang up.
+// write sends a as JSON, ignoring a failure to write: a client may hang up.
+// The Content-Type is set here, not taken from a.header, so that it is
+// plain that no answer is HTML.
 func (a answer) write(w http.ResponseWriter) {
 	maps.Copy(w.Header(), a.header)
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(a.status)
 	_, _ = w.Write(a.body)
 }
@@ -250,7 +255,7 @@ func (s *Server) built(status int, body []byte) answer {
 	if status >= http.StatusBadRequest {
 		correl = "Schwab-Client-CorrelID"
 	}
-	h := http.Header{"Content-Type": {"application/json"}}
+	h := http.Header{}
 	h[correl] = []string{s.uuid()}
 	h["X-Request-Id"] = []string{s.uuid()}
 	return answer{status: status, header: h, body: body}

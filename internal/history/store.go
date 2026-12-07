@@ -114,6 +114,9 @@ type Store struct {
 	// had found the store busy (errTestBusy) once fn has read everything,
 	// so that a test sees a read run again. Only tests set it.
 	testBusyReads atomic.Int32
+	// testPause, if set, is told each pause between retries as it starts,
+	// in the retrying goroutine. Only tests set it, before the store is used.
+	testPause func(time.Duration)
 }
 
 // DefaultPath returns the store's file when no -store flag names one:

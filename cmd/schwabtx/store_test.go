@@ -252,8 +252,9 @@ func TestImportWhatSnapshotWrites(t *testing.T) {
 // links the rows the file holds, holds out a row it lacks on an inner day
 // and counts one on an end day. status -review names the held-out row and
 // the command that settles it; an export of the ledger says that it waits,
-// and one of the entries, which holds it, does not; edit -link none counts
-// it from the file, and the ledger then holds it.
+// and so does one for Ghostfolio, before its notes, as the ledger's says it
+// after the coverage; one of the entries, which holds it, does not; edit
+// -link none counts it from the file, and the ledger then holds it.
 func TestImportHistoryAndResolve(t *testing.T) {
 	f, _ := setup(t)
 	const number = "61803398"
@@ -322,11 +323,16 @@ func TestImportHistoryAndResolve(t *testing.T) {
 		}
 	}
 
-	// The ledger leaves the held-out row out, and says so; the entries
-	// hold it, and say nothing of it.
-	if _, stderr := mustRun(t, "export"); !strings.Contains(stderr,
-		"\n1 file transaction waits for you to resolve it (schwabtx status -review) and is not in this export\n") {
+	// The ledger leaves the held-out row out, and says so, and so does
+	// Ghostfolio's import, before its notes; the entries hold it, and say
+	// nothing of it.
+	waits := "\n1 file transaction waits for you to resolve it (schwabtx status -review) and is not in this export\n"
+	if _, stderr := mustRun(t, "export"); !strings.Contains(stderr, waits) {
 		t.Errorf("export of the ledger said %q", stderr)
+	}
+	if _, stderr := mustRun(t, "export", "-format", "ghostfolio"); !strings.Contains(stderr, waits) ||
+		!strings.Contains(stderr, "\nnote: ") || strings.Index(stderr, waits) > strings.Index(stderr, "\nnote: ") {
+		t.Errorf("export -format ghostfolio said %q, which should say that the row waits before its notes", stderr)
 	}
 	if entries, stderr := mustRun(t, "export", "-what", "entries"); !strings.Contains(entries, held+",") || strings.Contains(stderr, "wait") {
 		t.Errorf("export -what entries wrote\n%s\nand said %q", entries, stderr)
@@ -627,9 +633,10 @@ func TestClassifyOverride(t *testing.T) {
 
 // No output of the store's commands holds a full account number, unless
 // -show-accounts or -raw asks for one: the import's report, status, its
-// review and its details, edit, the exports and the store's own commands.
-// An export with -show-accounts to a file is readable only by you, and says
-// that it holds full numbers.
+// review and its details, edit, the exports, Portfolio Performance's and
+// Ghostfolio's too, and the store's own commands. An export with
+// -show-accounts to a file is readable only by you, and says that it holds
+// full numbers.
 func TestStoreCommandsMaskNumbers(t *testing.T) {
 	offline(t)
 	store := newStoreFile(t)
@@ -657,6 +664,9 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 		{"status", "A1"},
 		{"store", "backup", filepath.Join(dir, "backup.db")},
 		{"export", "-what", "all", "-all", "-dir", filepath.Join(dir, "export")},
+		{"export", "-format", "pp", "-dir", filepath.Join(dir, "pp")},
+		{"export", "-format", "ghostfolio"},
+		{"export", "-format", "ghostfolio", "-dir", filepath.Join(dir, "ghostfolio")},
 	} {
 		run(args...)
 	}
@@ -675,16 +685,18 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 		}
 		outputs = append(outputs, fmt.Sprint(err))
 	}
-	entries, err := os.ReadDir(filepath.Join(dir, "export"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		b, err := os.ReadFile(filepath.Join(dir, "export", e.Name()))
+	for _, folder := range []string{"export", "pp", "ghostfolio"} {
+		entries, err := os.ReadDir(filepath.Join(dir, folder))
 		if err != nil {
 			t.Fatal(err)
 		}
-		outputs = append(outputs, e.Name()+"\n"+string(b))
+		for _, e := range entries {
+			b, err := os.ReadFile(filepath.Join(dir, folder, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			outputs = append(outputs, e.Name()+"\n"+string(b))
+		}
 	}
 	for _, o := range outputs {
 		for _, n := range []string{number, other} {
