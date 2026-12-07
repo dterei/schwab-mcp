@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -546,8 +547,9 @@ func TestDefaultPath(t *testing.T) {
 // and the write that finds it out writes nothing.
 func TestNewerBinaryStops(t *testing.T) {
 	t.Parallel()
+	newer := "PRAGMA user_version = " + strconv.Itoa(len(migrations)+1)
 	for _, raise := range []string{
-		"PRAGMA user_version = 2",
+		newer,
 		"UPDATE store SET derived_with = derived_with + 1",
 		"UPDATE store SET calendar_version = calendar_version + 1",
 	} {
@@ -577,7 +579,7 @@ func TestNewerBinaryStops(t *testing.T) {
 	t.Run("reads", func(t *testing.T) {
 		t.Parallel()
 		s := newStore(t, Options{})
-		if _, err := rawDB(t, s.Path()).ExecContext(t.Context(), "PRAGMA user_version = 2"); err != nil {
+		if _, err := rawDB(t, s.Path()).ExecContext(t.Context(), newer); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.withRead(t.Context(), func(*rtx) error { return nil }); !errors.Is(err, ErrNewer) {

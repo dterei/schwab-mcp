@@ -320,12 +320,25 @@ func TestPairDecisionsAcrossAccounts(t *testing.T) {
 }
 
 // Decide refuses, with a sentence, a kind it does not take, a subject the
-// store does not hold and a value the kind does not take, the value and the
-// kind masked as free text is, and records nothing; DecideAll, given a
-// decision it refuses after one it takes, records neither. They record the
-// rest, with what each changed: whether an entry counts, its category, its
-// security, an account's kind (masked in the log too), and that two keys
-// are one security.
+// store does not hold, an account written otherwise than the store writes
+// it (acct:01) among them, and a value the kind does not take, the value
+// and the kind masked as free text is, and records nothing; DecideAll,
+// given a decision it refuses after one it takes, records neither. They
+// record the rest, with what each changed: whether an entry counts, its
+// category, its security, an account's kind (masked in the log too), and
+// that two keys are one security. An account's start and end are days, the
+// end after the start, neither on the other's day, as your latest
+// decisions of them say, or as the decisions recorded with them leave
+// them, in either order, so that both move past the end before together,
+// the start first, and both before the start before, the end first, and a
+// start moves past an end withdrawn with it; a start refused for its
+// subject leaves an end recorded with it to the log's start; a decision
+// withdrawn, auto, leaves the other free.
+// They book nothing otherwise, and the account's detail shows them, named
+// so. The day from which a key's security was worth nothing is a day of a
+// key the store holds; recorded and withdrawn, it groups no keys and
+// derives nothing again, books nothing otherwise, and the key's detail
+// shows it, named so.
 func TestDecide(t *testing.T) {
 	t.Parallel()
 	s := newStore(t, Options{})
@@ -349,14 +362,34 @@ func TestDecide(t *testing.T) {
 		{Decision{Kind: "security", Subject: "k:i:5", Value: "auto"}, "no instrument key K:i:5 in the store"},
 		{Decision{Kind: "security", Subject: "k:i:4417302", Value: "join k:i:4417355"}, `a security decision is same K…, differ K… or auto, not "join k:i:4417355"`},
 		{Decision{Kind: "security", Subject: "k:i:4417302", Value: "same k:i:4417302"}, "K:i:4417302 cannot be decided same itself"},
+		{Decision{Kind: "security", Subject: "worthless:k:i:5", Value: "2024-01-02"}, "no instrument key K:i:5 in the store"},
+		{Decision{Kind: "security", Subject: "worthless:i:4417302", Value: "2024-01-02"}, "no instrument key i:4417302 in the store"},
+		{
+			Decision{Kind: "security", Subject: "worthless:k:i:4417302", Value: "same k:i:4417355"},
+			`the day from which K:i:4417302 was worth nothing is a day, YYYY-MM-DD, or auto, not "same k:i:4417355"`,
+		},
 		{Decision{Kind: "account", Subject: "acct:9", Value: "auto"}, "no account acct:9 in the store"},
 		{Decision{Kind: "account", Subject: "acct:1", Value: "kind="}, `an account decision is kind=TEXT or auto, not "kind="`},
+		{Decision{Kind: "account", Subject: "acct:9:start", Value: "2024-01-02"}, "no account acct:9 in the store"},
+		{Decision{Kind: "account", Subject: "acct:1:begin", Value: "2024-01-02"}, "an account decision is on acct:<account>, or its start or end"},
+		// An account written otherwise than the store writes it, which
+		// every reader matches, is none of the store's.
+		{Decision{Kind: "account", Subject: "acct:01:start", Value: "2024-01-02"}, "no account acct:01 in the store"},
+		{Decision{Kind: "account", Subject: "acct:+1:end", Value: "2024-01-02"}, "no account acct:+1 in the store"},
+		{Decision{Kind: "account", Subject: "acct:01", Value: "auto"}, "no account acct:01 in the store"},
+		// No such day; its eight digits are masked, as any eight are.
+		{Decision{Kind: "account", Subject: "acct:1:start", Value: "2024-02-30"}, `an account's start is a day, YYYY-MM-DD, or auto, not "...230"`},
 		// A value typed in the wrong place may hold an account number,
 		// which a refusal masks.
 		{Decision{Kind: "category", Subject: "a:1:73508261946", Value: "12345678"}, `unknown category "...678"; one of`},
 		{Decision{Kind: "count", Subject: "a:1:73508261946", Value: "12345678"}, `a count decision is yes, no or auto, not "...678"`},
 		{Decision{Kind: "security", Subject: "k:i:4417302", Value: "12345678"}, `a security decision is same K…, differ K… or auto, not "...678"`},
+		{
+			Decision{Kind: "security", Subject: "worthless:k:i:4417302", Value: "12345678"},
+			`the day from which K:i:4417302 was worth nothing is a day, YYYY-MM-DD, or auto, not "...678"`,
+		},
 		{Decision{Kind: "account", Subject: "acct:1", Value: "12345678"}, `an account decision is kind=TEXT or auto, not "...678"`},
+		{Decision{Kind: "account", Subject: "acct:12345678:end", Value: "2024-01-02"}, "no account acct:...678 in the store"},
 		{Decision{Kind: "12345678", Subject: "acct:1", Value: "auto"}, `schwabtx takes no decision of kind "...678"`},
 	} {
 		if _, err := s.Decide(t.Context(), c.d); err == nil || !strings.HasPrefix(err.Error(), c.want) {
@@ -409,16 +442,144 @@ func TestDecide(t *testing.T) {
 	if got := storeStrings(t, s, "SELECT value FROM decision WHERE kind = 'account'"); !slices.Equal(got, []string{"kind=ira ...678"}) {
 		t.Errorf("the decision on the account's kind holds %q", got)
 	}
+	ledger := storeStrings(t, s, "SELECT ref || ' ' || category || ' ' || coalesce(security_key, '') FROM ledger ORDER BY ref")
+	if d := decide(t, s, Decision{Kind: "account", Subject: "acct:1:start", Value: "2024-01-02"}); len(d.Changes) != 0 {
+		t.Errorf("the account's start changed %+v", d.Changes)
+	}
+	if _, err := s.Decide(t.Context(), Decision{Kind: "account", Subject: "acct:1:end", Value: "2024-01-02"}); err == nil ||
+		!strings.HasSuffix(err.Error(), "started on 2024-01-02, by your decision, so it ended after that day, not on 2024-01-02") {
+		t.Errorf("an end on the start: %v", err)
+	}
+	decide(t, s, Decision{Kind: "account", Subject: "acct:1:end", Value: "2024-06-03"})
+	for _, day := range []string{"2024-06-03", "2024-07-01"} {
+		if _, err := s.Decide(t.Context(), Decision{Kind: "account", Subject: "acct:1:start", Value: day}); err == nil ||
+			!strings.HasSuffix(err.Error(), "ended on 2024-06-03, by your decision, so it started before that day, not on "+day) {
+			t.Errorf("a start on %s, the end 2024-06-03: %v", day, err)
+		}
+	}
+	if got := storeStrings(t, s, "SELECT ref || ' ' || category || ' ' || coalesce(security_key, '') FROM ledger ORDER BY ref"); !slices.Equal(got, ledger) {
+		t.Errorf("the account's start and end booked the ledger otherwise: %q, was %q", got, ledger)
+	}
+	if got := storeStrings(t, s, "SELECT kind FROM accounts WHERE account_id = 1"); !slices.Equal(got, []string{"ira ...678"}) {
+		t.Errorf("after its start and end, the account's kind is %q", got)
+	}
+	// A start and an end recorded together are checked as they leave each
+	// other, the start first, as schwabtx edit records them: both past the
+	// end before; a start past the end withdrawn with it; but not a pair
+	// whose end is before its start.
+	for _, pair := range [][2]string{{"2024-07-01", "2024-09-02"}, {"2024-10-01", "auto"}} {
+		if _, err := s.DecideAll(t.Context(), []Decision{
+			{Kind: "account", Subject: "acct:1:start", Value: pair[0]},
+			{Kind: "account", Subject: "acct:1:end", Value: pair[1]},
+		}); err != nil {
+			t.Errorf("a start on %s and an end of %s together: %v", pair[0], pair[1], err)
+		}
+		if pair[1] == "2024-09-02" {
+			if _, err := s.DecideAll(t.Context(), []Decision{
+				{Kind: "account", Subject: "acct:1:start", Value: "2024-12-02"},
+				{Kind: "account", Subject: "acct:1:end", Value: "2024-11-01"},
+			}); err == nil || !strings.HasSuffix(err.Error(), "ended on 2024-11-01, by your decision, so it started before that day, not on 2024-12-02") {
+				t.Errorf("a start after the end recorded with it: %v", err)
+			}
+		}
+	}
+	// Recorded the end first, the end is checked against the start
+	// recorded with it, not against the start of the log, 2024-10-01,
+	// which it is before; and refused when it is before the start
+	// recorded with it, which the message names.
+	if _, err := s.DecideAll(t.Context(), []Decision{
+		{Kind: "account", Subject: "acct:1:end", Value: "2024-09-02"},
+		{Kind: "account", Subject: "acct:1:start", Value: "2024-07-01"},
+	}); err != nil {
+		t.Errorf("an end on 2024-09-02 and a start on 2024-07-01 together, the end first: %v", err)
+	}
+	if _, err := s.DecideAll(t.Context(), []Decision{
+		{Kind: "account", Subject: "acct:1:end", Value: "2024-05-01"},
+		{Kind: "account", Subject: "acct:1:start", Value: "2024-06-03"},
+	}); err == nil || !strings.HasSuffix(err.Error(), "started on 2024-06-03, by your decision, so it ended after that day, not on 2024-05-01") {
+		t.Errorf("an end before the start recorded with it, the end first: %v", err)
+	}
+	// A start on acct:01:start is refused at its own check, and the end
+	// recorded with it, after the log's start, is checked against that
+	// start, not against it.
+	if _, err := s.DecideAll(t.Context(), []Decision{
+		{Kind: "account", Subject: "acct:1:end", Value: "2024-08-01"},
+		{Kind: "account", Subject: "acct:01:start", Value: "2024-09-02"},
+	}); err == nil || err.Error() != "no account acct:01 in the store" {
+		t.Errorf("an end and a start on acct:01:start together, the end first: %v", err)
+	}
+	// The start withdrawn, an end before the day it was holds.
+	decide(t, s, Decision{Kind: "account", Subject: "acct:1:start", Value: "auto"})
+	decide(t, s, Decision{Kind: "account", Subject: "acct:1:end", Value: "2024-01-02"})
+	detail, err := s.Lookup(t.Context(), "A1", "")
+	var decided []string
+	for _, sec := range detail.Sections {
+		for _, line := range sec.Lines {
+			if _, rest, ok := strings.Cut(line, "  "); ok && sec.Title == "Your decisions" {
+				decided = append(decided, rest)
+			}
+		}
+	}
+	if want := []string{
+		"account  kind=ira ...678", "account start  2024-01-02", "account end  2024-06-03", "account start  2024-07-01", "account end  2024-09-02",
+		"account start  2024-10-01", "account end  auto", "account end  2024-09-02", "account start  2024-07-01",
+		"account start  auto", "account end  2024-01-02",
+	}; err != nil ||
+		!slices.Equal(decided, want) {
+		t.Errorf("A1's detail shows the decisions %q, %v; want %q", decided, err, want)
+	}
 	decide(t, s, Decision{Kind: "security", Subject: "k:i:4417302", Value: "same k:i:4417355"})
 	if a, b := securityOf(t, s, "i:4417302"), securityOf(t, s, "i:4417355"); a != b {
 		t.Errorf("keys decided the same are in %s and %s", a, b)
+	}
+	// A key's worthless day, recorded and withdrawn, groups no keys and
+	// derives nothing again: the write that checks it marks nothing to
+	// group or derive, no entry is booked otherwise, and the keys keep
+	// their securities. The key's detail shows it, named so, beside the
+	// decision that names the key.
+	worthless := Decision{Kind: "security", Subject: "worthless:k:i:4417355", Value: "2024-03-01"}
+	if err := s.withWrite(t.Context(), "checking", func(w *wtx) error {
+		_, err := checkDecision(w, worthless)
+		if w.regroup || len(w.touched) > 0 || w.files || w.sessions {
+			t.Errorf("checking a worthless day marks the write to group the keys %v, to derive %v, the files %v and the sessions %v",
+				w.regroup, w.touched, w.files, w.sessions)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	keys := storeStrings(t, s, "SELECT key || ' ' || security_key FROM security_keys ORDER BY key")
+	ledger = storeStrings(t, s, "SELECT ref || ' ' || category || ' ' || coalesce(security_key, '') FROM ledger ORDER BY ref")
+	for _, day := range []string{"2024-03-01", "auto"} {
+		worthless.Value = day
+		if d := decide(t, s, worthless); len(d.Changes) != 0 {
+			t.Errorf("the worthless day %s changed %+v", day, d.Changes)
+		}
+	}
+	if got := storeStrings(t, s, "SELECT key || ' ' || security_key FROM security_keys ORDER BY key"); !slices.Equal(got, keys) {
+		t.Errorf("after a worthless day, the keys' securities are %q, were %q", got, keys)
+	}
+	if got := storeStrings(t, s, "SELECT ref || ' ' || category || ' ' || coalesce(security_key, '') FROM ledger ORDER BY ref"); !slices.Equal(got, ledger) {
+		t.Errorf("a worthless day booked the ledger otherwise: %q, was %q", got, ledger)
+	}
+	detail, err = s.Lookup(t.Context(), "K:i:4417355", "")
+	decided = nil
+	for _, sec := range detail.Sections {
+		for _, line := range sec.Lines {
+			if _, rest, ok := strings.Cut(line, "  "); ok && sec.Title == "Your decisions" {
+				decided = append(decided, rest)
+			}
+		}
+	}
+	if want := []string{"security  same k:i:4417355", "security worthless  2024-03-01", "security worthless  auto"}; err != nil || !slices.Equal(decided, want) {
+		t.Errorf("K:i:4417355's detail shows the decisions %q, %v; want %q", decided, err, want)
 	}
 	decide(t, s, Decision{Kind: "account", Subject: "acct:1", Value: "auto"})
 	if got := storeStrings(t, s, "SELECT coalesce(kind, 'none') FROM accounts WHERE account_id = 1"); !slices.Equal(got, []string{"none"}) {
 		t.Errorf("the account's kind, withdrawn, is %q", got)
 	}
-	if n := storeInt(t, s, "SELECT count(*) FROM decision"); n != 7 {
-		t.Errorf("the log holds %d decisions, want 7", n)
+	if n := storeInt(t, s, "SELECT count(*) FROM decision"); n != 19 {
+		t.Errorf("the log holds %d decisions, want 19", n)
 	}
 }
 

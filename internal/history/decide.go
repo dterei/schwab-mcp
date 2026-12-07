@@ -36,9 +36,17 @@ type Decision struct {
 	//	                coverage holds out count: count, hold or auto
 	//	entry_security  an entry's security: k:<key>, or auto
 	//	security        that two keys name one security or two: same k:<key>,
-	//	                differ k:<key>, or auto
+	//	                differ k:<key>, or auto. On worthless:k:<key>, the
+	//	                day from which the key's security was worth nothing,
+	//	                as a delisted one that Schwab values at 0 may be, a
+	//	                New York date (YYYY-MM-DD), or auto; the derivation
+	//	                does not read it, and the valuation does
 	//	account         an account's kind: kind=<text>, the text kept masked
-	//	                (mask.Text); or auto
+	//	                (mask.Text); or auto. On acct:<account>:start, the
+	//	                day it started, before which it held nothing, and on
+	//	                acct:<account>:end, the day from which it held
+	//	                nothing, each a New York date (YYYY-MM-DD), or auto;
+	//	                the derivation reads neither, and the valuation both
 	//	completeness    whether a file holds every type and symbol: complete,
 	//	                filtered or auto; on `-json` output, filtered withdraws
 	//	                the coverage its rows give
@@ -51,9 +59,11 @@ type Decision struct {
 	// ID>, or a:<account>:~<time>.<digest> for one without an activity ID),
 	// a row of a History file (c:<sha256 hex>:<ordinal>), which stands for
 	// the file transaction that holds it, a file's (f:<sha256 hex>), a key's
-	// (k:<key>), an account's (acct:<account>) or an action's
-	// (action:<the action as a file writes it>, kept as its letters and
-	// digits in lower case).
+	// (k:<key>, or worthless:k:<key> for the day from which its security
+	// was worth nothing), an account's (acct:<account>, or
+	// acct:<account>:start and acct:<account>:end for its start and end)
+	// or an action's (action:<the action as a file writes it>, kept as its
+	// letters and digits in lower case).
 	Subject string
 	Value   string
 	// Note is yours to say why. It is kept masked (mask.Text), as all free
@@ -109,9 +119,11 @@ func (s *Store) Decide(ctx context.Context, d Decision) (Decided, error) {
 
 // DecideAll records your decisions ds in one write, in their order, each
 // as Decide records it: checked against the store as the ones before it
-// left it, and derived before the next is checked. When one is refused,
-// none is recorded. Each Decided says what its decision changed after the
-// ones before it.
+// left it, and derived before the next is checked; but an account's start
+// and its end are each checked against the other as ds leave it, so that a
+// pair of them holds in either order, as both moved past the end before,
+// or both before the start before. When one is refused, none is recorded.
+// Each Decided says what its decision changed after the ones before it.
 func (s *Store) DecideAll(ctx context.Context, ds []Decision) ([]Decided, error) {
 	ds = slices.Clone(ds)
 	for i, d := range ds {
@@ -140,6 +152,17 @@ func (s *Store) DecideAll(ctx context.Context, ds []Decision) ([]Decided, error)
 	var out []Decided
 	err := s.withWrite(ctx, op, func(w *wtx) error {
 		out = make([]Decided, len(ds))
+		// A start or an end that is no day, or on a subject that is not
+		// the store's (acct:01:start), is refused at its own check, and
+		// leaves the other as the log does.
+		w.lives = map[string]string{}
+		for _, d := range ds {
+			acct, side, life := strings.Cut(strings.TrimPrefix(d.Subject, "acct:"), ":")
+			id, err := strconv.ParseInt(acct, 10, 64)
+			if err == nil && life && d.Kind == "account" && d.Subject == lifeSubject(id, side) && (d.Value == "auto" || isDay(d.Value)) {
+				w.lives[d.Subject] = d.Value
+			}
+		}
 		before, err := entryStates(w)
 		if err != nil {
 			return err
@@ -225,6 +248,12 @@ func checkDecision(w *wtx, d Decision) (sql.NullString, error) {
 	}
 	switch d.Kind {
 	case "security":
+		if subject, ok := strings.CutPrefix(d.Subject, worthlessPrefix); ok {
+			// The derivation does not read the day from which a key's
+			// security was worth nothing, so the decision groups no keys
+			// and derives nothing again.
+			return basis, checkWorthless(w, subject, d.Value)
+		}
 		key, _ := strings.CutPrefix(d.Subject, "k:")
 		if ok, err := keyExists(w, key); err != nil || !ok || !strings.HasPrefix(d.Subject, "k:") {
 			return refuseOr(err, "no instrument key %s in the store", keyRef(d.Subject))
@@ -245,12 +274,24 @@ func checkDecision(w *wtx, d Decision) (sql.NullString, error) {
 		w.regroup = true
 		return basis, nil
 	case "account":
-		id, err := strconv.ParseInt(strings.TrimPrefix(d.Subject, "acct:"), 10, 64)
+		acct, side, life := strings.Cut(strings.TrimPrefix(d.Subject, "acct:"), ":")
+		id, err := strconv.ParseInt(acct, 10, 64)
 		if err != nil || !strings.HasPrefix(d.Subject, "acct:") {
-			return refuse("no account %s in the store", d.Subject)
+			return refuse("no account %s in the store", mask.Text(d.Subject))
 		}
-		if ok, err := rowExists(w, "SELECT 1 FROM account WHERE account_id = ?", id); err != nil || !ok {
-			return refuseOr(err, "no account %s in the store", d.Subject)
+		if life && side != "start" && side != "end" {
+			return refuse("an account decision is on acct:<account>, or its start or end (acct:<account>:start, acct:<account>:end), not %q",
+				mask.Text(d.Subject))
+		}
+		// Every reader matches the subject as the store writes it, so an
+		// account written otherwise (acct:01, acct:+1) is none of its own.
+		if ok, err := rowExists(w, "SELECT 1 FROM account WHERE account_id = ?", id); err != nil || !ok || acct != strconv.FormatInt(id, 10) {
+			return refuseOr(err, "no account %s in the store", mask.Text("acct:"+acct))
+		}
+		if life {
+			// The derivation does not read an account's start or end, so
+			// it derives nothing again.
+			return basis, checkAccountLife(w, id, side, d.Value)
 		}
 		if kind, ok := strings.CutPrefix(d.Value, "kind="); d.Value != "auto" && (!ok || strings.TrimSpace(kind) == "") {
 			return refuse("an account decision is kind=TEXT or auto, not %q", mask.Text(d.Value))
@@ -322,6 +363,82 @@ func checkDecision(w *wtx, d Decision) (sql.NullString, error) {
 		basis = sql.NullString{String: `{"seq":` + strconv.Itoa(seq) + `}`, Valid: true}
 	}
 	return basis, nil
+}
+
+// checkAccountLife checks your decision that the account of the id started
+// or ended, as side says, on the day value, or that withdraws it (auto): a
+// New York date, YYYY-MM-DD, which leaves the account's end after its
+// start, as the decisions of the write leave the other (wtx.lives), or,
+// when none of them is of it, as your latest decision of it says.
+func checkAccountLife(w *wtx, id int64, side, value string) error {
+	if value == "auto" {
+		return nil
+	}
+	if !isDay(value) {
+		return fmt.Errorf("an account's %s is a day, YYYY-MM-DD, or auto, not %q", side, mask.Text(value))
+	}
+	other := lifeSubject(id, map[string]string{"start": "end", "end": "start"}[side])
+	then, ok := w.lives[other]
+	var err error
+	if !ok {
+		err = w.tx.QueryRowContext(w.ctx, `SELECT value FROM decision WHERE kind = 'account' AND subject = ?
+			ORDER BY decision_id DESC LIMIT 1`, other).Scan(&then)
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows) || err == nil && then == "auto":
+		return nil
+	case err != nil:
+		return err
+	}
+	if side == "start" && value < then || side == "end" && value > then {
+		return nil
+	}
+	label, err := accountLabel(w, id)
+	if err != nil {
+		return err
+	}
+	if side == "start" {
+		return fmt.Errorf("%s ended on %s, by your decision, so it started before that day, not on %s", label, then, value)
+	}
+	return fmt.Errorf("%s started on %s, by your decision, so it ended after that day, not on %s", label, then, value)
+}
+
+// worthlessPrefix starts the subject of your decision that a key's
+// security was worth nothing from a day: worthless:k:<key>. It comes
+// before the key's own subject, k:<key>, not after it: a key may hold
+// colons, as s:EQUITY:XYZ does, after a symbol that is Schwab's, so that
+// k:<key>:worthless could be the subject of another key, <key>:worthless,
+// on which a same or differ decision may be. Every same or differ decision
+// is on a subject that starts k:, as checkDecision requires and
+// loadKeyLinks reads, and none of these does.
+const worthlessPrefix = "worthless:"
+
+// checkWorthless checks your decision on subject, a key's, k:<key>, that
+// the key's security was worth nothing from the day value, or that
+// withdraws it (auto): the store holds the key, and value is a New York
+// date, YYYY-MM-DD.
+func checkWorthless(w *wtx, subject, value string) error {
+	key, isKey := strings.CutPrefix(subject, "k:")
+	if ok, err := keyExists(w, key); err != nil || !ok || !isKey {
+		return cmp.Or(err, fmt.Errorf("no instrument key %s in the store", keyRef(subject)))
+	}
+	if value != "auto" && !isDay(value) {
+		return fmt.Errorf("the day from which %s was worth nothing is a day, YYYY-MM-DD, or auto, not %q", keyRef(subject), mask.Text(value))
+	}
+	return nil
+}
+
+// lifeSubject returns the subject of your decision of the start or the end,
+// as side says, of the account of the id: acct:<account>:start or
+// acct:<account>:end.
+func lifeSubject(id int64, side string) string {
+	return "acct:" + strconv.FormatInt(id, 10) + ":" + side
+}
+
+// isDay reports whether value is a date, YYYY-MM-DD.
+func isDay(value string) bool {
+	d, err := time.Parse(time.DateOnly, value)
+	return err == nil && d.Format(time.DateOnly) == value
 }
 
 // partnerAccount returns the account of the transaction that a pair

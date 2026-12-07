@@ -189,3 +189,16 @@ Get-Content -Encoding UTF8 "$env:LOCALAPPDATA\schwabtx\snapshot.log"
 ```powershell
 Unregister-ScheduledTask 'schwabtx snapshot' -Confirm:$false
 ```
+
+## Prices in the morning (proposed)
+
+`schwabtx prices` asks Schwab for the daily prices of what your accounts
+hold and have held, and keeps them in the store
+([Fetching prices](../../../docs/store.md#fetching-prices)). The scripts
+here do not run it yet. The proposal is a run every morning from Tuesday to
+Saturday, after 06:00 New York time, with the snapshot's `.env` and login:
+a candle read on its session's evening is provisional until Schwab stamps
+it again overnight, so a morning run keeps the settled prices of the
+session before, and Saturday's keeps Friday's. It needs the store, which
+`schwabtx import` makes. Until a script runs it, run it yourself on such a
+morning.

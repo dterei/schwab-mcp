@@ -350,8 +350,10 @@ your user config directory under `schwabtx/` (on Windows in
 the files you export from schwab.com, and your decisions about them, and
 keeps all of them; what it derives from them, such as each transaction's
 category and whether it counts, it can derive again. None of these commands
-logs in or reaches the network. [docs/store.md](../../docs/store.md) is the
-reference, with a walk-through of what each command prints.
+logs in or reaches the network but `schwabtx prices`, which asks Schwab for
+the daily prices of what your accounts hold and have held, to value each
+day with. [docs/store.md](../../docs/store.md) is the reference, with a
+walk-through of what each command prints.
 
 ```sh
 schwabtx import                    # the snapshot file that schwabtx snapshot writes
@@ -363,6 +365,9 @@ schwabtx edit T73508261949 -category fee
 schwabtx export > ledger.csv       # the counted transactions, as a calculator reads them
 schwabtx export -format pp -dir pp # the ledger for Portfolio Performance; see pp/pp-setup.txt
 schwabtx export -format ghostfolio > ghostfolio.json
+schwabtx prices                    # Schwab's daily prices of what your accounts held (logs in)
+schwabtx values                    # what each account was worth at the end of each day
+schwabtx values -gaps              # why a day has no value, each with the command that fills it
 schwabtx store backup ~/history-backup.db
 ```
 
@@ -471,7 +476,14 @@ your decision.
 -same K:…            another key of the same security (REF is a key, K:…)
 -differ K:…          another key of a different security
 -auto                withdraw your -same and -differ decisions on a key
+-worthless DATE      the day from which a key's security was worth nothing, as a
+                     delisted one that Schwab values at 0: every day from it is
+                     priced at 0, in every account, unless a mark or a trade's
+                     price from that day is not 0
 -kind TEXT           an account's kind (taxable, ira, roth, ...)
+-start DATE          the day an account started: it held nothing before it
+-end DATE            the day an account emptied: every day from it is worth 0,
+                     when it held nothing at the end of that day
 -action LABEL        a History action, such as "Bank Interest", for -policy
 -policy count|hold   whether the action's held-out file rows count
 ```
@@ -491,8 +503,9 @@ folder with `-dir`, with a `manifest.json`. Files it writes are readable only
 by you. A summary of what it wrote, and of what each account's sources
 cover, goes to stderr. The tables (`-what`): `ledger`, `entries`,
 `transactions`, `legs`, `file-transactions`, `imports`, `snapshots`,
-`positions`, `balances`, `lots`, `gaps`, `flags`, `coverage` and
-`securities`; [docs/store.md](../../docs/store.md#exports) has their columns.
+`positions`, `balances`, `lots`, `gaps`, `flags`, `coverage`,
+`securities`, `prices` and `price-reads`;
+[docs/store.md](../../docs/store.md#exports) has their columns.
 
 `-format pp` and `-format ghostfolio` write the ledger as Portfolio
 Performance and Ghostfolio import it. `pp` needs `-dir`, where it writes two
@@ -562,6 +575,104 @@ API nor a complete History file covers.
 -from DATE        only flows of this day or later
 -to DATE          only flows of this day or earlier
 -json             print the flows and the warnings as JSON
+```
+
+### schwabtx values
+
+```
+schwabtx values [-store PATH] [-account ACCOUNTS] [-from DATE] [-to DATE]
+                [-every day|week|month | -gaps | -json]
+schwabtx values [-store PATH] [-account ACCOUNTS] -on DATE [-json]
+```
+
+Prints what each of your accounts was worth at the end of each day, and
+their total, worked out from the store each time it runs and never stored,
+offline. A day is exact when a snapshot taken after its close stands for
+it, each holding at the close of the day's last session, or, of what has
+no close, such as an option, at Schwab's mark in the snapshot; rebuilt when
+the rows rebuild its holdings from a snapshot before or after it, across
+days that Schwab's rows or a complete History export cover, each holding
+at its close; and missing otherwise, written `-`, never 0. A dividend
+counts on its pay date, the day that its row is booked, since the store
+keeps no ex-dates: from its ex-date, on which the close drops by it, to
+its pay date, each day's value is short of the dividend. The table has a
+row for each day of up to 62 days, else for each month's last day, and
+both ends always; then each account's runs of marks; then, of each account
+and of the total, its value on the first and the last day, what flowed in
+and out between them, `-` unless every flow of those days is known, and
+the gain, the last day's value less the first's, less what flowed in net
+of what flowed out, or, when a return over the days would not be sound, no
+gain and why, with the command that fixes it: an end without a value, days
+whose flows are not known, values either side of a stretch between two
+snapshots that does not agree, whether or not a rebuild can cross it, or
+days that it keeps missing, whose difference, as of a deposit held out,
+the values may hold and the flows do not, a flow of no known value, or a
+row booked `other` that may be a flow, with every row's ref when there are
+more than three; then how many gaps there are, with the command that lists
+them, which names the accounts by their refs. Shares moved in or out count
+at the day's price that values the holdings, not at the row's. The total
+has a value only on a day that every account has one: `-account` values
+fewer. `-on` prints one day in full: where each account's holdings come
+from, each holding with its quantity, price and value beside Schwab's
+market value, and, on a snapshot's own day, Schwab's liquidation value and
+what our value less it is made of, the closes against Schwab's marks and
+the rows posted after the snapshot, which add up to the cent.
+`-gaps` prints what keeps days missing, each cause with its days and the
+command that fills it, each stretch between two snapshots that the rows do
+not explain with the rows that may, and the snapshots refused, with why.
+Run `schwabtx prices` first: a day is priced only by the closes that the
+store holds. [docs/store.md](../../docs/store.md#values) has the rules.
+
+```
+-store PATH       the store's file
+-account ACCOUNTS only these accounts, comma-separated (default: all)
+-from DATE        the first day (default: the first day that a snapshot's holdings reach)
+-to DATE          the last day (default: the last day that has ended)
+-every EVERY      the table's rows: day, week (each Sunday) or month (each month's
+                  last day), with both ends
+-on DATE          one day in full, Schwab's own figure beside it
+-gaps             what keeps days missing and what fills each, the stretches that do
+                  not agree, and the snapshots refused
+-json             print the series as JSON: every day, the gains, the stretches and
+                  the gaps; with -on, the day's holdings too
+```
+
+### schwabtx prices
+
+```
+schwabtx prices [-store PATH] [-symbols SYM,...] [-from DATE] [-dry-run] [-json]
+```
+
+Asks Schwab for the daily prices of the stocks, ETFs and funds that your
+accounts hold and have held, and keeps them in the store, from which
+`schwabtx values` reads its closes. It is the one store command
+that logs in, as `schwabtx snapshot` does, and it asks only for tickers:
+never for an option, a future, a bond or a security known only by its
+CUSIP, which Schwab serves no price history of, and which it counts. Each
+symbol is one request, for every day from ten days before the store's
+earliest day to today, so that a split that Schwab applies to past prices
+shows; a symbol that can no longer change a value, one that no account
+holds and no new row names, is not asked again, and it says why of each
+symbol it leaves out. It prints a line for each symbol: the days kept, how
+many are new, changed or the same, and any split Schwab applied since the
+last read; or that Schwab has no price history of it. A refusal of a
+symbol is no failure; a login that has lapsed stops the run, and so does
+Schwab's refusal of market data to your app, which is recorded first;
+any other failure is recorded, the run goes on, and then it exits 1. A
+run with nothing to ask logs in to nothing. It holds the store's sync lock
+while it runs, so two runs never ask at once. Run it in the morning,
+after 06:00 New York time, when the evening's prices have settled.
+[docs/store.md](../../docs/store.md#fetching-prices) has the rules.
+
+```
+-store PATH       the store's file
+-symbols SYMS     symbols to ask for whatever your accounts hold, comma-separated,
+                  such as SPY,$SPX
+-from DATE        start every window on this day at the latest, 2000-01-01 or later
+-dry-run          print what would be asked, and why, and ask nothing: no login
+                  and no request
+-json             print what was asked, why, and what the store made of each
+                  answer, as JSON
 ```
 
 ### schwabtx store
@@ -642,8 +753,10 @@ Schwab's own error answers, rate-limit retries, snapshots, and the lookups'
 tables and JSON of the fixtures' accounts, and the store's commands on
 stores copied from a new one: imports of snapshots, `-json` output and
 History exports, what status reviews and edit settles, exports, backups and
-restores, the store's own files refused as inputs and outputs, and no full
-account number in their output. They also run the scheduler
+restores, the store's own files refused as inputs and outputs, `prices`
+against the fake's daily bars and refusals, `values` of a consistent store
+and of the demo store to the cent, and no full account number in their
+output. They also run the scheduler
 scripts as a scheduler would: `snapshot.sh` on Linux and macOS,
 `snapshot.ps1` with each PowerShell on Windows.
 

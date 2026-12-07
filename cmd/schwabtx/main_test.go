@@ -1043,6 +1043,39 @@ func TestBadFlagsFailBeforeAnyRequest(t *testing.T) {
 	}
 }
 
+// -json with -types that leave out a type says, on stderr, that the file
+// holds some types only, and how to mark it filtered once it is imported;
+// -json of every type, whether -types names them all or is not given, and
+// the table of some types, say nothing of it.
+func TestTypesSayTheFileIsFiltered(t *testing.T) {
+	f, _ := setup(t)
+	f.addAccount("11112222", 1000, 2, testNow.Add(-time.Hour), time.Hour)
+	doLogin(t)
+	var every []string
+	for _, typ := range schwab.AllTransactionTypes() {
+		every = append(every, string(typ))
+	}
+	const note = "note: -types: the file holds some types only; after importing it, mark it filtered with " +
+		"schwabtx edit F… -completeness filtered, or a valuation would take its days as whole\n"
+	for _, c := range []struct {
+		args []string
+		note bool
+	}{
+		{[]string{"-json", "-types", "trade,trade, dividend_or_interest"}, true},
+		{[]string{"-json"}, false},
+		{[]string{"-json", "-types", strings.Join(every, ",")}, false},
+		{[]string{"-types", "trade"}, false},
+	} {
+		_, stderr, err := runTx(t, c.args...)
+		if err != nil {
+			t.Fatalf("%v: %v", c.args, err)
+		}
+		if strings.Contains(stderr, note) != c.note {
+			t.Errorf("%v: stderr says\n%s", c.args, stderr)
+		}
+	}
+}
+
 func TestDateOnlyTransactionKeepsItsDate(t *testing.T) {
 	var txs []schwab.Transaction
 	if err := json.Unmarshal([]byte(`[{"activityId":1,"tradeDate":"2024-03-28","type":"JOURNAL","status":"VALID","netAmount":10,"description":"AT&T <x>"}]`), &txs); err != nil {

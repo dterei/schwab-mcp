@@ -241,10 +241,16 @@ const (
 // that Schwab keeps by the fake's clock. A day's, a week's and a month's
 // candle are stamped at midnight in Chicago of the session, of the week's
 // Monday and of the month's first day, and a week or month that starts
-// before startDate's day is left out. An option, a future, a currency
-// pair, another symbol, or a window without sessions, has no candles, as
-// Schwab answers an empty window. needPreviousClose adds the close of the
-// session before the first candle's. It needs the lock.
+// before startDate's day is left out. A symbol's daily candles are the
+// bars that SetDailyBars set for it, if it set any, of the days of the
+// window; otherwise the symbol's kind decides, as SetPriceHistoryAnswer
+// says, between the candles made up, none, a 400 and a 404. By default an
+// option, a future, a currency pair, another symbol, or a window without
+// sessions, has no candles, as Schwab answers an empty window. With
+// SetDayPhases on, the daily candles are as dayPhase gives them.
+// needPreviousClose adds the close of the session before the first
+// candle's, or, of bars that SetDailyBars set, of the latest bar before
+// it. It needs the lock.
 func (s *Server) priceHistoryAnswer(q url.Values) answer {
 	symbol := q.Get("symbol")
 	if symbol == "" {
@@ -277,18 +283,51 @@ func (s *Server) priceHistoryAnswer(q url.Values) answer {
 			from = kept
 		}
 	}
+	// The bars that SetDailyBars set are served however old; the candles
+	// made up start at the fake's first session.
+	asked := from
 	from = max(from, earliestSession)
-	var candles []candle
 	qt := s.quoteFor(symbol)
-	if qt != nil && qt.symbol == symbol && hasCandles(qt.assetType) && inOrder && from <= to {
+	if qt != nil && qt.symbol != symbol {
+		qt = nil // a future's root, whose quote is its contract's
+	}
+	kind := UnknownSymbol
+	if qt != nil {
+		kind = qt.assetType
+	}
+	bars, setBars := s.dailyBars[symbol]
+	setBars = setBars && size.long == "daily"
+	what := HistoryCandles
+	if !setBars {
+		what = s.historyAnswer(kind)
+	}
+	switch what {
+	case HistoryBadRequest:
+		return s.badRequest("symbol", "Schwab's answer to price history of "+kindWords(kind)+" is not recorded")
+	case HistoryNotFound:
+		return s.marketError(http.StatusNotFound, "Not Found", "symbol",
+			"a guess: Schwab's answer to price history of "+kindWords(kind)+" is not recorded")
+	}
+	var candles []candle
+	switch {
+	case what == HistoryEmpty || !inOrder:
+	case setBars:
+		candles = barCandles(bars, asked, to)
+	case from <= to:
 		sessions, err := nyse.Between(from, to)
 		if err != nil {
 			return s.badRequest("startDate", err.Error())
 		}
-		candles = makeCandles(qt, sessions, size, q.Get("needExtendedHoursData") != "false", from, now)
-		if len(candles) > MaxCandles {
-			candles = candles[len(candles)-MaxCandles:]
+		if qt == nil {
+			qt = &quote{symbol: symbol, last: 100}
 		}
+		candles = makeCandles(qt, sessions, size, q.Get("needExtendedHoursData") != "false", from, now)
+	}
+	if s.dayPhases && size.long == "daily" {
+		candles = inPhases(candles, now)
+	}
+	if len(candles) > MaxCandles {
+		candles = candles[len(candles)-MaxCandles:]
 	}
 	var b bytes.Buffer
 	b.WriteString(`{"candles":[`)
@@ -302,25 +341,235 @@ func (s *Server) priceHistoryAnswer(q url.Values) answer {
 	key, _ := json.Marshal(symbol)
 	fmt.Fprintf(&b, `],"symbol":%s,"empty":%t`, key, len(candles) == 0)
 	if q.Get("needPreviousClose") == "true" && len(candles) > 0 {
-		// The session before the first candle's, which every candle's
-		// stamp is after the close of.
-		if previous, err := nyse.LastClosed(candles[0].at); err == nil {
-			fmt.Fprintf(&b, `,"previousClose":%s,"previousCloseDate":%d.0`,
-				price(dayClose(qt, previous.Date)), chicagoMidnight(previous.Date).UnixMilli())
+		var last float64
+		var day nytime.Date
+		if setBars {
+			// The latest bar before the first candle's day.
+			first := nytime.DateOf(candles[0].at)
+			if i := slices.IndexFunc(bars, func(b DailyBar) bool { return b.Day >= first }); i > 0 {
+				last, day = bars[i-1].Close, bars[i-1].Day
+			}
+		} else if previous, err := nyse.LastClosed(candles[0].at); err == nil {
+			// The session before the first candle's, which every candle's
+			// stamp is after the close of.
+			last, day = dayClose(qt, previous.Date), previous.Date
+		}
+		if day != "" {
+			fmt.Fprintf(&b, `,"previousClose":%s,"previousCloseDate":%d.0`, price(last), chicagoMidnight(day).UnixMilli())
 		}
 	}
 	b.WriteByte('}')
 	return s.built(http.StatusOK, b.Bytes())
 }
 
-// hasCandles reports whether a quote of assetType has price history: a
-// stock's, a fund's and an index's do, as does a quote without an
-// assetMainType, which a test may set.
+// hasCandles reports whether a quote of assetType has price history by
+// default: a stock's, a fund's and an index's do, as does a quote without
+// an assetMainType, which a test may set.
 func hasCandles(assetType string) bool {
 	return slices.Contains([]string{"", "EQUITY", "INDEX", "MUTUAL_FUND"}, assetType)
 }
 
-// A candle is one bar that the fake makes up.
+// A DailyBar is a session's candle that a test sets with SetDailyBars:
+// its New York date, and its figures as the fake serves them.
+type DailyBar struct {
+	Day                    nytime.Date
+	Open, High, Low, Close float64
+	Volume                 int64
+}
+
+// SetDailyBars makes the fake serve exactly bars as symbol's daily price
+// history, in place of the candles it makes up: those whose Day lies in
+// the days a request asks, however old, up to the date of the fake's
+// clock, in order of day, each stamped at midnight in Chicago of its Day.
+// It serves them whether or not the world quotes symbol, and whatever
+// SetPriceHistoryAnswer says of its kind; symbol's weekly, monthly and
+// minute bars are not made from them. Called again, it replaces them,
+// which is how a test models a split or a correction between two reads;
+// called with no bars, it leaves symbol no daily candles. An empty symbol,
+// a Day that is not a date, a Day given twice, or a price that JSON cannot
+// hold fails the test, and symbol's bars stay as they were.
+func (s *Server) SetDailyBars(symbol string, bars ...DailyBar) {
+	s.t.Helper()
+	sorted, err := sortBars(symbol, bars)
+	if err != nil {
+		s.t.Errorf("schwabtest: SetDailyBars: %v", err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dailyBars == nil {
+		s.dailyBars = map[string][]DailyBar{}
+	}
+	s.dailyBars[symbol] = sorted
+}
+
+// sortBars returns a copy of bars in order of day, or why the fake cannot
+// serve them as symbol's.
+func sortBars(symbol string, bars []DailyBar) ([]DailyBar, error) {
+	if symbol == "" {
+		return nil, errors.New("bars of no symbol")
+	}
+	sorted := make([]DailyBar, len(bars))
+	copy(sorted, bars)
+	slices.SortStableFunc(sorted, func(a, b DailyBar) int { return strings.Compare(string(a.Day), string(b.Day)) })
+	for i, b := range sorted {
+		if _, err := time.Parse(time.DateOnly, string(b.Day)); err != nil {
+			return nil, fmt.Errorf("%s's bar of %q: not a date", symbol, b.Day)
+		}
+		if i > 0 && sorted[i-1].Day == b.Day {
+			return nil, fmt.Errorf("%s has two bars of %s", symbol, b.Day)
+		}
+		for _, p := range []float64{b.Open, b.High, b.Low, b.Close} {
+			if math.IsNaN(p) || math.IsInf(p, 0) {
+				return nil, fmt.Errorf("%s's bar of %s has a price that JSON cannot hold, %v", symbol, b.Day, p)
+			}
+		}
+	}
+	return sorted, nil
+}
+
+// barCandles returns the candles of bars, which are in order of day, whose
+// Day lies from from to to, each stamped at midnight in Chicago of its
+// Day.
+func barCandles(bars []DailyBar, from, to nytime.Date) []candle {
+	var out []candle
+	for _, b := range bars {
+		if b.Day >= from && b.Day <= to {
+			out = append(out, candle{
+				at: chicagoMidnight(b.Day), open: b.Open, high: b.High, low: b.Low, close: b.Close, volume: b.Volume,
+			})
+		}
+	}
+	return out
+}
+
+// A HistoryAnswer is what the fake answers to a request of price history
+// of a kind of symbol, as SetPriceHistoryAnswer sets it.
+type HistoryAnswer int
+
+// The answers to a request of price history.
+const (
+	// HistoryCandles is the candles the fake makes up, from the last price
+	// of the symbol's quote, or from 100 for a symbol it does not quote, as
+	// for a quote without a last price.
+	HistoryCandles HistoryAnswer = iota
+	// HistoryEmpty is 200 with no candles and empty true, as Schwab
+	// answers a window without candles.
+	HistoryEmpty
+	// HistoryBadRequest is 400, and HistoryNotFound 404, each with an
+	// error in the Market Data API's form whose detail says it is a guess.
+	HistoryBadRequest
+	HistoryNotFound
+)
+
+// UnknownSymbol is the kind, for SetPriceHistoryAnswer, of a symbol that
+// the world does not quote under that symbol, a future's root among them.
+// No assetMainType is spelled so.
+const UnknownSymbol = "unknown symbol"
+
+// SetPriceHistoryAnswer sets what the fake answers to a request of price
+// history, at any frequency, of a symbol of kind: the assetMainType of
+// the world's quote of that symbol, such as MUTUAL_FUND, OPTION or FUTURE,
+// "" for a quote without one, or UnknownSymbol. By default a stock's
+// (EQUITY), an index's, a fund's (MUTUAL_FUND) and a quote's without an
+// assetMainType are HistoryCandles, and every other kind's, UnknownSymbol's
+// among them, HistoryEmpty. Which Schwab sends for a fund, an option, a
+// future or a symbol it does not know is not recorded, so each default is a
+// guess. The bars that SetDailyBars set for a symbol are its daily answer
+// whatever its kind's. An answer that is none of the four fails the test.
+func (s *Server) SetPriceHistoryAnswer(kind string, answer HistoryAnswer) {
+	s.t.Helper()
+	if answer < HistoryCandles || answer > HistoryNotFound {
+		s.t.Errorf("schwabtest: SetPriceHistoryAnswer(%q): no answer is %d", kind, answer)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.historyAnswers == nil {
+		s.historyAnswers = map[string]HistoryAnswer{}
+	}
+	s.historyAnswers[kind] = answer
+}
+
+// historyAnswer returns what the fake answers to a request of price
+// history of a symbol of kind: what SetPriceHistoryAnswer set for kind,
+// or else candles for a kind that hasCandles, and none for any other. It
+// needs the lock.
+func (s *Server) historyAnswer(kind string) HistoryAnswer {
+	if a, ok := s.historyAnswers[kind]; ok {
+		return a
+	}
+	if hasCandles(kind) {
+		return HistoryCandles
+	}
+	return HistoryEmpty
+}
+
+// kindWords names a symbol of kind, for an error's detail.
+func kindWords(kind string) string {
+	switch kind {
+	case UnknownSymbol:
+		return "a symbol it does not know"
+	case "":
+		return "a symbol without an assetMainType"
+	}
+	return "a symbol of assetMainType " + kind
+}
+
+// SetDayPhases makes each daily candle that the fake serves, made up or
+// set, pass through the phases that dayPhase gives, as Schwab's has been
+// seen to: none before the session's close, then stamped at midnight in
+// New York with part of its volume, then, from 06:00 in New York the next
+// calendar day, as it is. It is off by default, which keeps the answers
+// that tests already hold, such as get_price_history's goldens, as they
+// were. Weekly, monthly and minute bars are the same either way.
+func (s *Server) SetDayPhases(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dayPhases = on
+}
+
+// eveningVolume is the share of a day's volume, in thousandths, that its
+// candle holds on the session's evening: SPY's of 2026-11-10, read at
+// 16:03 in New York that day, held 88.6% of the volume it had two days
+// later.
+const eveningVolume = 886
+
+// inPhases returns candles, daily candles in time order, as dayPhase
+// gives each at now, leaving out those that it does not serve.
+func inPhases(candles []candle, now time.Time) []candle {
+	var out []candle
+	for _, c := range candles {
+		if c, ok := dayPhase(c, now); ok {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// dayPhase returns c, the daily candle of a day, as Schwab has been seen
+// to serve it at now, and whether it serves it at all: not before the
+// close of the day's session, or 16:00 on a day without one; from then
+// until 06:00 in New York on the next calendar day, with the same prices
+// and eveningVolume of its volume, rounded down, stamped at midnight in
+// New York at the start of the day; and from then on as it is.
+func dayPhase(c candle, now time.Time) (candle, bool) {
+	ny := nytime.NewYork()
+	y, m, d := c.at.In(ny).Date()
+	closes := time.Date(y, m, d, 16, 0, 0, 0, ny)
+	if sn, ok, err := nyse.On(nytime.DateOf(c.at)); err == nil && ok {
+		closes = sn.Close
+	}
+	switch {
+	case now.Before(closes):
+		return candle{}, false
+	case now.Before(time.Date(y, m, d+1, 6, 0, 0, 0, ny)):
+		c.at, c.volume = time.Date(y, m, d, 0, 0, 0, 0, ny), c.volume*eveningVolume/1000
+	}
+	return c, true
+}
+
+// A candle is one bar that the fake serves, made up or set.
 type candle struct {
 	at                     time.Time
 	open, high, low, close float64

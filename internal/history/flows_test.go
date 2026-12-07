@@ -249,8 +249,9 @@ func TestFlowsSharesOfLegs(t *testing.T) {
 
 // The cash of a row that moves shares is part of its flow before the row's
 // own fees, which are part of the return: a History file row's Fees & Comm,
-// an API row's legs of a fee type, but not its other legs of cash; and
-// only cash besides those fees is said.
+// an API row's legs of a fee type, but not its other legs of cash; only
+// cash besides those fees is said; and the flow holds that cash apart, and
+// its shares' instrument.
 func TestFlowsSharesCash(t *testing.T) {
 	t.Parallel()
 	s := newStore(t, Options{})
@@ -268,9 +269,17 @@ func TestFlowsSharesCash(t *testing.T) {
 			securityLeg(meta, 1, 0, 600, ""), cash))
 	r := flowsOfStore(t, s, FlowQuery{})
 	want := map[string]int64{"2026-02-17": 10000, "2026-02-16": -5000, "2025-03-11": 300000, "2025-03-12": 55000}
+	cashOf := map[string]int64{"2025-03-12": -5000}
 	for _, f := range r.Flows {
 		if w, ok := want[string(f.Day)]; !ok || f.Cents == nil || *f.Cents != w {
 			t.Errorf("%s: %+v, want %d", f.Day, f, w)
+		}
+		instrument := "ABCD"
+		if f.Day < "2026" {
+			instrument = "META"
+		}
+		if f.CashCents == nil || *f.CashCents != cashOf[string(f.Day)] || len(f.Shares) != 1 || f.Shares[0].Instrument != instrument {
+			t.Errorf("%s: %+v, of cash %s besides its shares, want %d and %s", f.Day, f, cellsOf(f.CashCents), cashOf[string(f.Day)], instrument)
 		}
 	}
 	if len(r.Flows) != len(want) {

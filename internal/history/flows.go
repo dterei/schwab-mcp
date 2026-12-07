@@ -49,6 +49,11 @@ type CashFlow struct {
 	// own fees. Nil when it is not known: shares without a price, or of a
 	// quantity the store could not read exactly.
 	Cents *int64
+	// CashCents is the cash it moved besides its shares, before its own
+	// fees: all of a cash row's flow, and the cash that came or went with
+	// shares, so that the flow can be valued at another price of the
+	// shares. Nil when the row's amount is not known.
+	CashCents *int64
 	// Shares are the shares it moved, one for each security: the row's,
 	// or each of its legs' of a security when the ledger has no quantity
 	// for it, as for an API row of several. None for cash.
@@ -69,8 +74,17 @@ type CashFlow struct {
 // none.
 type FlowShares struct {
 	Symbol, SecurityKey string
-	QuantityMicros      *int64
-	Price               *float64
+	// Instrument is the id of what the shares are, as ValuationInput names
+	// it (instrumentID), the same however a row or a position names it: a
+	// ticker, an option's OCC symbol or a CUSIP, as the exports name them,
+	// which they give even a security of the store that has no symbol when
+	// it is a bond with a CUSIP or an option whose fields give its
+	// contract; for any other security of the store that has no symbol,
+	// which the exports name by nothing, its CUSIP, or its key, such as
+	// i:…, when it has no CUSIP either; "" when nothing names it.
+	Instrument     string
+	QuantityMicros *int64
+	Price          *float64
 }
 
 // A FlowWarning is what a return over the flows' days should say: a row
@@ -125,14 +139,9 @@ func (s *Store) Flows(ctx context.Context, q FlowQuery) (*FlowReport, error) {
 	}
 	var out *FlowReport
 	err := s.withRead(ctx, func(r *rtx) error {
-		out = &FlowReport{From: q.From, To: q.To}
-		set := map[int64]bool{}
-		for _, sel := range q.Accounts {
-			id, err := selectAccount(&wtx{tx: r.tx, ctx: r.ctx}, sel, false)
-			if err != nil {
-				return err
-			}
-			set[id] = true
+		set, all, err := accountSet(r, q.Accounts)
+		if err != nil {
+			return err
 		}
 		p, err := readPortable(r, o, sql.NullInt64{}, false)
 		if err != nil {
@@ -142,41 +151,72 @@ func (s *Store) Flows(ctx context.Context, q FlowQuery) (*FlowReport, error) {
 		if err != nil {
 			return err
 		}
-		var all []portableAccount
-		if err := queryEach(reader(r), func(rows *sql.Rows) error {
-			var a portableAccount
-			var nickname sql.NullString
-			err := rows.Scan(&a.id, &a.masked, &nickname)
-			a.nickname = cleanNickname(nickname.String)
-			all = append(all, a)
-			return err
-		}, `SELECT account_id, account, nickname FROM accounts ORDER BY account_id`); err != nil {
-			return err
-		}
-		labelAccounts(all)
-		every := len(set) == 0
-		for _, a := range all {
-			if every || set[a.id] {
-				set[a.id] = true
-				out.Accounts = append(out.Accounts, FlowAccount{ID: a.id, Masked: a.masked, Label: a.label, Nickname: a.nickname})
-			}
-		}
-		p.accounts = all
-		flowsOf(p, set, out)
-		out.Warnings = append(out.Warnings, coverageWarnings(out, coverage, p)...)
-		where, args := exportFilter(exportTable{day: "day"}, o, sql.NullInt64{})
-		var ids []int64
-		for id := range set {
-			ids = append(ids, id)
-		}
-		args = append([]any{mustJSON(ids)}, args...)
-		return r.queryRow(`SELECT count(*) FROM entries v WHERE v.source = 'file' AND v.counted_why IN ('held_out', 'uncertain')
-			AND v.account_id IN (SELECT value FROM json_each(?))`+strings.Replace(where, " WHERE ", " AND ", 1), args...).Scan(&out.Waiting)
+		out, err = flowReport(r, q, set, all, p, coverage)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// accountSet returns the ids of the accounts that selectors select, as
+// FlowQuery.Accounts and ValuationQuery.Accounts say, every account's when
+// they select none; and every account of the store, by id, each with its
+// label (labelAccounts).
+func accountSet(r *rtx, selectors []string) (map[int64]bool, []portableAccount, error) {
+	set := map[int64]bool{}
+	for _, sel := range selectors {
+		id, err := selectAccount(reader(r), sel, false)
+		if err != nil {
+			return nil, nil, err
+		}
+		set[id] = true
+	}
+	var all []portableAccount
+	if err := queryEach(reader(r), func(rows *sql.Rows) error {
+		var a portableAccount
+		var nickname sql.NullString
+		err := rows.Scan(&a.id, &a.masked, &nickname)
+		a.nickname = cleanNickname(nickname.String)
+		all = append(all, a)
+		return err
+	}, `SELECT account_id, account, nickname FROM accounts ORDER BY account_id`); err != nil {
+		return nil, nil, err
+	}
+	labelAccounts(all)
+	if len(set) == 0 {
+		for _, a := range all {
+			set[a.id] = true
+		}
+	}
+	return set, all, nil
+}
+
+// flowReport returns the flows of the accounts of set over q's days: of p,
+// what readPortable read of those days in the read r, with coverage, every
+// account's, and all, every account of the store with its label. It holds
+// the flows, the warnings, and how many file transactions of the days wait
+// for you.
+func flowReport(r *rtx, q FlowQuery, set map[int64]bool, all []portableAccount, p *portable, coverage []ExportCoverage) (*FlowReport, error) {
+	out := &FlowReport{From: q.From, To: q.To}
+	for _, a := range all {
+		if set[a.id] {
+			out.Accounts = append(out.Accounts, FlowAccount{ID: a.id, Masked: a.masked, Label: a.label, Nickname: a.nickname})
+		}
+	}
+	p.accounts = all
+	flowsOf(p, set, out)
+	out.Warnings = append(out.Warnings, coverageWarnings(out, coverage, p)...)
+	where, args := exportFilter(exportTable{day: "day"}, ExportOptions{From: q.From, To: q.To}, sql.NullInt64{})
+	var ids []int64
+	for id := range set {
+		ids = append(ids, id)
+	}
+	args = append([]any{mustJSON(ids)}, args...)
+	err := r.queryRow(`SELECT count(*) FROM entries v WHERE v.source = 'file' AND v.counted_why IN ('held_out', 'uncertain')
+		AND v.account_id IN (SELECT value FROM json_each(?))`+strings.Replace(where, " WHERE ", " AND ", 1), args...).Scan(&out.Waiting)
+	return out, err
 }
 
 // flowsOf adds to out the flows of the rows read of the accounts of set,
@@ -231,6 +271,7 @@ func flowsOf(p *portable, set map[int64]bool, out *FlowReport) {
 				partner = sharesOf(p, o)
 			}
 			cash := shareCash(p, x)
+			f.CashCents = &cash
 			if value := sharesValue(p, shares, partner); value != nil {
 				v := *value + cash
 				f.Cents = &v
@@ -249,7 +290,7 @@ func flowsOf(p *portable, set map[int64]bool, out *FlowReport) {
 			if cents == 0 {
 				continue
 			}
-			f.Cents = &cents
+			f.Cents, f.CashCents = &cents, &cents
 		}
 		if slices.Contains(x.Flags, "unexpected_sign") {
 			warn(x, "unexpected_sign", "a "+x.Category+" of the other sign, counted by its sign", f.Cents)
@@ -312,18 +353,22 @@ func sharesOf(p *portable, x *LedgerRow) []FlowShares {
 		if *x.QuantityMicros == 0 {
 			return nil
 		}
-		return []FlowShares{{Symbol: x.Symbol, SecurityKey: x.SecurityKey, QuantityMicros: x.QuantityMicros, Price: x.Price}}
+		return []FlowShares{{
+			Symbol: x.Symbol, SecurityKey: x.SecurityKey, Instrument: p.instrumentID(x.SecurityKey, x.Symbol),
+			QuantityMicros: x.QuantityMicros, Price: x.Price,
+		}}
 	}
 	if x.Source == "file" && x.GrossCents != nil && slices.Contains(x.Flags, "inexact") {
 		// Its amount and fees were read, so what is off the grid is its
 		// quantity.
-		return []FlowShares{{Symbol: x.Symbol, SecurityKey: x.SecurityKey, Price: x.Price}}
+		return []FlowShares{{Symbol: x.Symbol, SecurityKey: x.SecurityKey, Instrument: p.instrumentID(x.SecurityKey, x.Symbol), Price: x.Price}}
 	}
 	var shares []FlowShares
 	for _, l := range p.legs[portableKey{x.AccountID, x.Ref}] {
 		if l.AssetType != "CURRENCY" && (l.QuantityMicros == nil || *l.QuantityMicros != 0) {
 			shares = append(shares, FlowShares{
-				Symbol: l.Symbol, SecurityKey: l.SecurityKey, QuantityMicros: l.QuantityMicros, Price: l.Price,
+				Symbol: l.Symbol, SecurityKey: l.SecurityKey, Instrument: p.instrumentID(l.SecurityKey, l.Symbol),
+				QuantityMicros: l.QuantityMicros, Price: l.Price,
 			})
 		}
 	}

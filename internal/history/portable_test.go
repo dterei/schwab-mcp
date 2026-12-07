@@ -235,16 +235,8 @@ func portableStore(t *testing.T) *Store {
 	if portableMade.path == "" {
 		t.Fatal("the portable store could not be made: see the test that made it")
 	}
-	b, err := os.ReadFile(portableMade.path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "history.db")
-	if err := os.WriteFile(path, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	var ticks atomic.Int64
-	s, err := Open(t.Context(), Options{Path: path, Now: func() time.Time {
+	s, err := Open(t.Context(), Options{Path: copyFile(t, portableMade.path), Now: func() time.Time {
 		return testNow.Add(time.Hour + time.Duration(ticks.Add(1))*time.Second)
 	}})
 	if err != nil {
@@ -797,14 +789,51 @@ func TestPortablePlanReconciles(t *testing.T) {
 	}
 }
 
-// portableDemo is the demo store of the design's review, made again from
-// its files (testdata/portable): the fixtures' transactions and 18 more of
-// the API's shapes, as `schwabtx transactions -json` writes them;
-// History exports of ...783, oldest first, and of ...135; and three
-// snapshots of the fixtures' accounts.
+// demoMade is the store that portableDemo copies, made once, by the first
+// test that asks for it, in the template's directory, which TestMain
+// removes: its making costs about 3.5 seconds under -race.
+var demoMade struct {
+	once sync.Once
+	// path is the store's file, "" when it could not be made.
+	path string
+}
+
+// portableDemo returns a copy of the demo store of the design's review,
+// made again from its files (testdata/portable): the fixtures'
+// transactions and 18 more of the API's shapes, as `schwabtx transactions
+// -json` writes them; History exports of ...783, oldest first, and of
+// ...135; and three snapshots of the fixtures' accounts.
 func portableDemo(t *testing.T) *Store {
 	t.Helper()
-	s := newStore(t, Options{})
+	demoMade.once.Do(func() {
+		path := filepath.Join(filepath.Dir(template), "demo.db")
+		b, err := os.ReadFile(template)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Open(t.Context(), Options{Path: path, Now: fixedNow})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fillDemo(t, s)
+		// The last connection to close takes the -wal and -shm with it.
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		demoMade.path = path
+	})
+	if demoMade.path == "" {
+		t.Fatal("the demo store could not be made: see the test that made it")
+	}
+	return openStoreAt(t, copyFile(t, demoMade.path))
+}
+
+// fillDemo records into s what the demo store holds.
+func fillDemo(t *testing.T, s *Store) {
+	t.Helper()
 	var rows []json.RawMessage
 	if err := json.Unmarshal(schwabtest.Fixture(t, "transactions.json"), &rows); err != nil {
 		t.Fatal(err)
@@ -834,7 +863,6 @@ func portableDemo(t *testing.T) *Store {
 		lines = append(lines, snapshotLine(t, when, accounts...))
 	}
 	importFile(t, s, "snapshots.jsonl", strings.Join(lines, "\n"))
-	return s
 }
 
 // testdataFile returns the file name of testdata/portable.

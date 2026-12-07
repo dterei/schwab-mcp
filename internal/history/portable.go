@@ -90,7 +90,7 @@ type portableCash struct {
 func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool) (*portable, error) {
 	w := reader(r)
 	p := &portable{
-		legs: map[portableKey][]LegRow{}, securities: map[string]portableSecurity{}, cash: map[int64][]portableCash{},
+		legs: map[portableKey][]LegRow{}, cash: map[int64][]portableCash{},
 		given: account,
 	}
 	where, args := exportFilter(exportTable{day: "day", counted: true}, o, account)
@@ -128,26 +128,10 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 	}
 	where, args = exportFilter(exportTable{day: "day", counted: true}, o, account)
 	if err := queryEach(w, func(rows *sql.Rows) error {
-		var k portableKey
-		var l LegRow
-		var asset, symbol, security, item, fee, effect, putCall, expiration, underlying sql.NullString
-		var instrument, quantity, cash, cost sql.NullInt64
-		var price, strike, multiplier sql.NullFloat64
-		if err := rows.Scan(&k.account, &k.ref, &l.Leg, &asset, &symbol, &security, &instrument, &item, &quantity, &cash,
-			&cost, &price, &fee, &effect, &putCall, &strike, &expiration, &multiplier, &underlying); err != nil {
-			return err
-		}
-		l.AssetType, l.Symbol, l.SecurityKey, l.ItemIssueID = asset.String, symbol.String, security.String, item.String
-		l.InstrumentID, l.QuantityMicros, l.CashCents, l.CostCents = nullInt(instrument), nullInt(quantity), nullInt(cash), nullInt(cost)
-		l.Price, l.Strike, l.Multiplier = nullFloat(price), nullFloat(strike), nullFloat(multiplier)
-		l.FeeType, l.PositionEffect, l.PutCall = fee.String, effect.String, putCall.String
-		l.ExpirationDay, l.UnderlyingSymbol = nytime.Date(expiration.String), underlying.String
+		k, l, err := scanLeg(rows)
 		p.legs[k] = append(p.legs[k], l)
-		return nil
-	}, `SELECT v.account_id, v.ref, v.leg, v.asset_type, v.symbol, v.security_key, v.instrument_id, v.item_issue_id,
-		v.quantity_micros, v.cash_cents, v.cost_cents, v.price, v.fee_type, v.position_effect, v.put_call, v.strike,
-		v.expiration_day, v.multiplier, v.underlying_symbol
-		FROM legs v`+where+` ORDER BY v.account_id, v.ref, v.leg`, args...); err != nil {
+		return err
+	}, legSelect+where+` ORDER BY v.account_id, v.ref, v.leg`, args...); err != nil {
 		return nil, err
 	}
 
@@ -160,22 +144,8 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 	}
 	// Every security of the store is read, so that a security's name is
 	// the same in every export, whatever it exports.
-	if err := queryEach(w, func(rows *sql.Rows) error {
-		var s portableSecurity
-		var asset, typ, symbol, cusip, description, putCall, expiration, underlying sql.NullString
-		var strike, multiplier sql.NullFloat64
-		if err := rows.Scan(&s.key, &asset, &typ, &symbol, &cusip, &description, &putCall, &strike, &expiration,
-			&multiplier, &underlying); err != nil {
-			return err
-		}
-		s.assetType, s.typ, s.symbol, s.cusip, s.description = asset.String, typ.String, symbol.String, cusip.String, description.String
-		s.putCall, s.strike, s.multiplier = putCall.String, nullFloat(strike), nullFloat(multiplier)
-		s.expiration, s.underlying = nytime.Date(expiration.String), underlying.String
-		p.securities[s.key] = s
-		return nil
-	}, `SELECT s.security_key, s.asset_type, s.type, s.symbol, s.cusip, s.description, s.put_call, s.strike,
-		s.expiration_day, s.multiplier, s.underlying_symbol
-		FROM securities s`); err != nil {
+	var err error
+	if p.securities, err = readSecurities(w); err != nil {
 		return nil, err
 	}
 
@@ -232,6 +202,56 @@ func readPortable(r *rtx, o ExportOptions, account sql.NullInt64, withCash bool)
 		}
 	}
 	return p, nil
+}
+
+// legSelect selects the legs view's columns that a LegRow holds, after
+// the leg's account and ref, of the legs view as v.
+const legSelect = `SELECT v.account_id, v.ref, v.leg, v.asset_type, v.symbol, v.security_key, v.instrument_id, v.item_issue_id,
+	v.quantity_micros, v.cash_cents, v.cost_cents, v.price, v.fee_type, v.position_effect, v.put_call, v.strike,
+	v.expiration_day, v.multiplier, v.underlying_symbol
+	FROM legs v`
+
+// scanLeg reads a row of legSelect: the leg's row, by account and ref,
+// and the leg.
+func scanLeg(rows *sql.Rows) (portableKey, LegRow, error) {
+	var k portableKey
+	var l LegRow
+	var asset, symbol, security, item, fee, effect, putCall, expiration, underlying sql.NullString
+	var instrument, quantity, cash, cost sql.NullInt64
+	var price, strike, multiplier sql.NullFloat64
+	if err := rows.Scan(&k.account, &k.ref, &l.Leg, &asset, &symbol, &security, &instrument, &item, &quantity, &cash,
+		&cost, &price, &fee, &effect, &putCall, &strike, &expiration, &multiplier, &underlying); err != nil {
+		return k, l, err
+	}
+	l.AssetType, l.Symbol, l.SecurityKey, l.ItemIssueID = asset.String, symbol.String, security.String, item.String
+	l.InstrumentID, l.QuantityMicros, l.CashCents, l.CostCents = nullInt(instrument), nullInt(quantity), nullInt(cash), nullInt(cost)
+	l.Price, l.Strike, l.Multiplier = nullFloat(price), nullFloat(strike), nullFloat(multiplier)
+	l.FeeType, l.PositionEffect, l.PutCall = fee.String, effect.String, putCall.String
+	l.ExpirationDay, l.UnderlyingSymbol = nytime.Date(expiration.String), underlying.String
+	return k, l, nil
+}
+
+// readSecurities returns every security of the store, by key, as
+// instrumentOf reads them.
+func readSecurities(w *wtx) (map[string]portableSecurity, error) {
+	out := map[string]portableSecurity{}
+	err := queryEach(w, func(rows *sql.Rows) error {
+		var s portableSecurity
+		var asset, typ, symbol, cusip, description, putCall, expiration, underlying sql.NullString
+		var strike, multiplier sql.NullFloat64
+		if err := rows.Scan(&s.key, &asset, &typ, &symbol, &cusip, &description, &putCall, &strike, &expiration,
+			&multiplier, &underlying); err != nil {
+			return err
+		}
+		s.assetType, s.typ, s.symbol, s.cusip, s.description = asset.String, typ.String, symbol.String, cusip.String, description.String
+		s.putCall, s.strike, s.multiplier = putCall.String, nullFloat(strike), nullFloat(multiplier)
+		s.expiration, s.underlying = nytime.Date(expiration.String), underlying.String
+		out[s.key] = s
+		return nil
+	}, `SELECT s.security_key, s.asset_type, s.type, s.symbol, s.cusip, s.description, s.put_call, s.strike,
+		s.expiration_day, s.multiplier, s.underlying_symbol
+		FROM securities s`)
+	return out, err
 }
 
 // labelAccounts gives each account its label: Schwab and its masked
@@ -300,6 +320,26 @@ const (
 	kindCUSIP                       // a stock or a fund known only by its CUSIP, as a delisted one
 )
 
+// name returns the kind as the store's outputs name it: stock, option,
+// future, future_option, bond, cusip or unknown.
+func (k instrumentKind) name() string {
+	switch k {
+	case kindStock:
+		return "stock"
+	case kindOption:
+		return "option"
+	case kindFuture:
+		return "future"
+	case kindFutureOption:
+		return "future_option"
+	case kindBond:
+		return "bond"
+	case kindCUSIP:
+		return "cusip"
+	}
+	return "unknown"
+}
+
 // An instrument is a security as a portable format names it.
 type instrument struct {
 	kind instrumentKind
@@ -316,6 +356,9 @@ type instrument struct {
 	// assumedMultiplier says that an option's multiplier of 100 was not
 	// read but assumed.
 	assumedMultiplier bool
+	// contract is an option's contract, as its symbol or its security's
+	// fields give it; zero for anything else.
+	contract schwab.OCC
 }
 
 // id names the instrument, the same however a row names it: an option by
@@ -353,7 +396,7 @@ func (p *portable) instrumentOf(key, symbol string) (instrument, bool) {
 		}
 		switch {
 		case ok:
-			in.kind, in.occ = kindOption, occSymbol(occ)
+			in.kind, in.occ, in.contract = kindOption, occSymbol(occ), occ
 			if s.multiplier == nil {
 				in.multiplier, in.assumedMultiplier = 100, true
 			}
@@ -365,7 +408,8 @@ func (p *portable) instrumentOf(key, symbol string) (instrument, bool) {
 		case s.putCall != "" && s.strike != nil && s.expiration != "" && s.underlying != "":
 			strike := int64(*s.strike*1000 + 0.5)
 			in.kind = kindOption
-			in.occ = occSymbol(schwab.OCC{Root: s.underlying, Expiration: s.expiration, PutCall: s.putCall, StrikeThousandths: strike})
+			in.contract = schwab.OCC{Root: s.underlying, Expiration: s.expiration, PutCall: s.putCall, StrikeThousandths: strike}
+			in.occ = occSymbol(in.contract)
 			if s.multiplier == nil {
 				in.multiplier, in.assumedMultiplier = 100, true
 			}
@@ -393,6 +437,22 @@ func (p *portable) instrumentOf(key, symbol string) (instrument, bool) {
 		in.kind = kindUnknown
 	}
 	return in, true
+}
+
+// instrumentID returns the id of the instrument that a security key, or
+// failing that a symbol, names (instrumentOf), the same however a row or a
+// position names it: its id as the exports give it, which a security of
+// the store that has no symbol has too when it is a bond with a CUSIP or
+// an option whose fields give its contract; or, for any other security of
+// the store that has no symbol, and so no such id, its CUSIP, which a
+// History row that names it by its CUSIP gives too, or its key when it has
+// no CUSIP either; "" when neither names one.
+func (p *portable) instrumentID(key, symbol string) string {
+	in, ok := p.instrumentOf(key, symbol)
+	if !ok {
+		return ""
+	}
+	return cmp.Or(in.id(), in.cusip, key)
 }
 
 // isOptionSymbol reports whether s is an option's symbol as Schwab's API

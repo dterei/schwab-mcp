@@ -83,7 +83,7 @@ var argRules = map[string]argRule{
 
 // enumProperties are the properties that may hold an enum: the server's
 // own vocabularies (design 9.4).
-var enumProperties = []string{"detail", "source", "categories", "contract_type", "interval", "by", "sort", "markets", "index"}
+var enumProperties = []string{"detail", "source", "categories", "contract_type", "interval", "by", "sort", "markets", "index", "every"}
 
 // inputSchema returns In's schema, with each property's rule applied:
 // argRules', then def's own over them. Every property must have a

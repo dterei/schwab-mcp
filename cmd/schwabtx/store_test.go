@@ -233,7 +233,7 @@ func TestImportWhatSnapshotWrites(t *testing.T) {
 	// snapshot by the Tuesday morning after.
 	timeNow = func() time.Time { return testNow.Add(5 * 24 * time.Hour) }
 	out, _ = mustRun(t, "status")
-	for _, want := range []string{"...135", "...398", "...783", "2026-10-07 to 2026-10-08  0, and 2 sessions since\n", "schema 1, rules "} {
+	for _, want := range []string{"...135", "...398", "...783", "2026-10-07 to 2026-10-08  0, and 2 sessions since\n", "schema 2, rules "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status has no %q:\n%s", want, out)
 		}
@@ -493,8 +493,8 @@ func TestRestoreCommand(t *testing.T) {
 	mustRun(t, "import", second)
 
 	out, _ = mustRun(t, "store", "restore", "-dry-run", backup)
-	if want := "the store held 2 accounts, 0 API transactions, 3 snapshots, 0 imported files, 0 decisions\n" +
-		"the backup holds 1 account, 0 API transactions, 1 snapshot, 0 imported files, 0 decisions\nnothing was changed (-dry-run)\n"; out != want {
+	if want := "the store held 2 accounts, 0 API transactions, 3 snapshots, 0 imported files, 0 decisions, 0 price reads\n" +
+		"the backup holds 1 account, 0 API transactions, 1 snapshot, 0 imported files, 0 decisions, 0 price reads\nnothing was changed (-dry-run)\n"; out != want {
 		t.Errorf("restore -dry-run printed %q, want %q", out, want)
 	}
 	out, stderr := mustRun(t, "store", "restore", backup)
@@ -581,7 +581,12 @@ func TestPrintedCommandsNameTheStore(t *testing.T) {
 // edit -category sets a transaction's category, which the export then shows
 // as yours, flags after the ref included; -category auto gives it back to
 // the rule. An edit with an option that is refused records none of its
-// options.
+// options. edit -start and -end record the days an account started and
+// ended, in either form of a date, and auto withdraws one, each said back
+// with what it means; an end not after the start, and a day that is none,
+// are refused. A start and an end given together are each checked against
+// the other as the edit leaves it, so that both may move past the end
+// before, and a start may move past an end that the same edit withdraws.
 func TestClassifyOverride(t *testing.T) {
 	offline(t)
 	newStoreFile(t)
@@ -629,14 +634,45 @@ func TestClassifyOverride(t *testing.T) {
 	if got := entry(); got != before {
 		t.Errorf("after edits that were refused, the entry is %s, want %s", got, before)
 	}
+
+	if out, _ := mustRun(t, "edit", "A1", "-start", "08/03/2026", "-end", "2026-10-01"); out !=
+		"A1 -start 2026-08-03: recorded; no transaction is booked otherwise\n  A1 ...398 started on 2026-08-03: each day before it is worth 0\n"+
+			"A1 -end 2026-10-01: recorded; no transaction is booked otherwise\n"+
+			"  A1 ...398 ended on 2026-10-01: each day from it is worth 0, when it held nothing at the end of that day\n" {
+		t.Errorf("edit -start and -end printed %q", out)
+	}
+	for _, tc := range []struct{ args, err string }{
+		{"A1 -end 2026-08-03", "A1 ...398 started on 2026-08-03, by your decision, so it ended after that day, not on 2026-08-03"},
+		{"A1 -start 2026-13-01", `-start "...301" is not a date: give YYYY-MM-DD or MM/DD/YYYY`},
+	} {
+		if _, _, err := runTx(t, append([]string{"edit"}, strings.Fields(tc.args)...)...); err == nil || err.Error() != tc.err {
+			t.Errorf("edit %s: %v, want %s", tc.args, err, tc.err)
+		}
+	}
+	// Both moved past the end before in one edit, the start first, hold:
+	// each is checked against the other as the edit leaves it.
+	if out, _ := mustRun(t, "edit", "A1", "-start", "2026-11-01", "-end", "2026-12-01"); out !=
+		"A1 -start 2026-11-01: recorded; no transaction is booked otherwise\n  A1 ...398 started on 2026-11-01: each day before it is worth 0\n"+
+			"A1 -end 2026-12-01: recorded; no transaction is booked otherwise\n"+
+			"  A1 ...398 ended on 2026-12-01: each day from it is worth 0, when it held nothing at the end of that day\n" {
+		t.Errorf("edit -start and -end past the end before printed %q", out)
+	}
+	// So does a start on the end before, as the end is withdrawn with it.
+	if out, _ := mustRun(t, "edit", "A1", "-start", "2026-12-01", "-end", "auto"); out !=
+		"A1 -start 2026-12-01: recorded; no transaction is booked otherwise\n  A1 ...398 started on 2026-12-01: each day before it is worth 0\n"+
+			"A1 -end auto: recorded; no transaction is booked otherwise\n  A1 ...398: your decision of the day it ended is withdrawn\n" {
+		t.Errorf("edit -start and -end auto printed %q", out)
+	}
 }
 
 // No output of the store's commands holds a full account number, unless
 // -show-accounts or -raw asks for one: the import's report, status, its
-// review and its details, edit, the exports, Portfolio Performance's and
-// Ghostfolio's too, and the store's own commands. An export with
-// -show-accounts to a file is readable only by you, and says that it holds
-// full numbers.
+// review and its details, edit, of an account's kind, start and end and of
+// a key's worthless day too, which edit says back with what it means, an
+// error that says back text after K: of no key's form, the exports,
+// Portfolio Performance's and Ghostfolio's too, values, its table, a day
+// of it, its gaps and its JSON, and the store's own commands. An export with -show-accounts to a file is readable only
+// by you, and says that it holds full numbers.
 func TestStoreCommandsMaskNumbers(t *testing.T) {
 	offline(t)
 	store := newStoreFile(t)
@@ -660,15 +696,39 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 		{"status"},
 		{"status", "-review", "-all"},
 		{"status", "T1001"},
-		{"edit", "A1", "-kind", "taxable " + number},
+		{"edit", "A1", "-kind", "taxable " + number, "-start", "08/03/2026", "-end", "2026-10-01"},
 		{"status", "A1"},
 		{"store", "backup", filepath.Join(dir, "backup.db")},
 		{"export", "-what", "all", "-all", "-dir", filepath.Join(dir, "export")},
 		{"export", "-format", "pp", "-dir", filepath.Join(dir, "pp")},
 		{"export", "-format", "ghostfolio"},
 		{"export", "-format", "ghostfolio", "-dir", filepath.Join(dir, "ghostfolio")},
+		{"values", "-from", "2026-08-31"},
+		{"values", "-on", "2026-09-01"},
+		{"values", "-gaps"},
+		{"values", "-json"},
 	} {
 		run(args...)
+	}
+	// A key's worthless day, in either form of a date, is said back with
+	// what it means, and auto withdraws it.
+	const key = "K:s:FILE:ABCD@2026-10-01"
+	for _, c := range []struct{ value, said string }{
+		{"09/02/2026", key + " -worthless 2026-09-02: recorded; no transaction is booked otherwise\n  " + key +
+			": its security is worth 0 on each day from 2026-09-02, in every account, unless a mark or a trade's price from that day is not 0\n"},
+		{"auto", key + " -worthless auto: recorded; no transaction is booked otherwise\n  " + key +
+			": your decision of the day from which its security was worth nothing is withdrawn\n"},
+	} {
+		out, _ := mustRun(t, "edit", key, "-worthless", c.value)
+		if out != c.said {
+			t.Errorf("edit %s -worthless %s printed %q, want %q", key, c.value, out, c.said)
+		}
+		outputs = append(outputs, "edit\n"+out)
+	}
+	// Text after K: that has no key's form is no ref, and is said back
+	// masked.
+	if _, _, err := runTx(t, "edit", "K:"+number, "-worthless", "2026-09-02"); err == nil || err.Error() != "no instrument key K:...398 in the store" {
+		t.Errorf("edit K:...398 -worthless 2026-09-02: %v", err)
 	}
 	f := refIn(t, strings.Join(outputs, "\n"), `F[0-9a-f]{8,}`)
 	run("status", f)
@@ -677,6 +737,7 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 	for _, args := range [][]string{
 		{"edit", f, "-from", "6180-3398", "-to", "2026-10-01"},
 		{"export", "-to", number},
+		{"values", "-on", number},
 		{"import", "-from", "6180 3398", "-to", "2026-10-01", filepath.Join(dir, "transactions.json")},
 	} {
 		_, _, err := runTx(t, args...)
@@ -780,6 +841,9 @@ func TestReadCommandsNeedAStore(t *testing.T) {
 		{"store", "rebuild"},
 		{"store", "backup", filepath.Join(t.TempDir(), "b.db")},
 		{"export", "-store", filepath.Join(dir, "other.db")},
+		{"prices"},
+		{"prices", "-dry-run"},
+		{"values"},
 	} {
 		_, _, err := runTx(t, args...)
 		if err == nil || !strings.HasPrefix(err.Error(), "no store at ") || !strings.HasSuffix(err.Error(), " yet; schwabtx import makes one") {
@@ -926,6 +990,8 @@ func TestWithStore(t *testing.T) {
 		{"bring it back with: schwabtx import -forget F1 -undo", "bring it back with: schwabtx import " + flag + " -forget F1 -undo"},
 		{"then schwabtx store restore BACKUP", "then schwabtx store " + flag + " restore BACKUP"},
 		{"(schwabtx status -review)", "(schwabtx status " + flag + " -review)"},
+		{"fix: schwabtx prices -symbols AAPL -from 2026-11-02", "fix: schwabtx prices " + flag + " -symbols AAPL -from 2026-11-02"},
+		{"4 gaps; schwabtx values -gaps says how", "4 gaps; schwabtx values " + flag + " -gaps says how"},
 		{"schwabtx export -store x.db -what ledger", "schwabtx export -store x.db -what ledger"},
 		{"no store at x yet; schwabtx import makes one", "no store at x yet; schwabtx import makes one"},
 		{"those of a schwabtx transactions -json file; schwabtx snapshot takes one", "those of a schwabtx transactions -json file; schwabtx snapshot takes one"},

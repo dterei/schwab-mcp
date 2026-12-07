@@ -61,23 +61,39 @@ func (s *Store) vacuumInto(ctx context.Context, op, name string) error {
 // Counts are how much evidence a store holds: what a restore replaces.
 type Counts struct {
 	Accounts, Transactions, Snapshots, Files, Decisions int
+	// PriceReads counts the reads of price history, whose candles Schwab
+	// may not serve again as they were once it adjusts its history.
+	PriceReads int
 }
 
-// countEvidence counts the evidence that q holds.
+// evidenceCounts counts every kind of evidence but the reads of price
+// history, which schema 2 added.
+const evidenceCounts = `SELECT (SELECT count(*) FROM account), (SELECT count(*) FROM api_txn),
+	(SELECT count(*) FROM snapshot), (SELECT count(*) FROM import_file), (SELECT count(*) FROM decision)`
+
+// countEvidence counts the evidence that q holds. A store of schema 1, as
+// a backup or a store that a dry run reads without bringing it up to date
+// may be, has no table of price reads, and so holds none.
 func countEvidence(ctx context.Context, q querier) (Counts, error) {
 	var c Counts
-	err := q.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM account), (SELECT count(*) FROM api_txn),
-		(SELECT count(*) FROM snapshot), (SELECT count(*) FROM import_file), (SELECT count(*) FROM decision)`).
-		Scan(&c.Accounts, &c.Transactions, &c.Snapshots, &c.Files, &c.Decisions)
+	var prices bool
+	if err := q.QueryRowContext(ctx, "SELECT count(*) > 0 FROM sqlite_schema WHERE type = 'table' AND name = 'price_read'").Scan(&prices); err != nil {
+		return c, err
+	}
+	query := evidenceCounts + ", 0"
+	if prices {
+		query = evidenceCounts + ", (SELECT count(*) FROM price_read)"
+	}
+	err := q.QueryRowContext(ctx, query).Scan(&c.Accounts, &c.Transactions, &c.Snapshots, &c.Files, &c.Decisions, &c.PriceReads)
 	return c, err
 }
 
 // String says what c counts, as a restore reports it.
 func (c Counts) String() string {
-	return fmt.Sprintf("%d %s, %d %s, %d %s, %d %s, %d %s",
+	return fmt.Sprintf("%d %s, %d %s, %d %s, %d %s, %d %s, %d %s",
 		c.Accounts, plural(c.Accounts, "account", "accounts"), c.Transactions, plural(c.Transactions, "API transaction", "API transactions"),
 		c.Snapshots, plural(c.Snapshots, "snapshot", "snapshots"), c.Files, plural(c.Files, "imported file", "imported files"),
-		c.Decisions, plural(c.Decisions, "decision", "decisions"))
+		c.Decisions, plural(c.Decisions, "decision", "decisions"), c.PriceReads, plural(c.PriceReads, "price read", "price reads"))
 }
 
 // Restored says what Restore did, or, on a dry run, would do.
