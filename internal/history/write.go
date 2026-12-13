@@ -92,8 +92,9 @@ type wtx struct {
 	// end of the write derives again.
 	touched map[int64]bool
 	// regroup says that the write added or changed an instrument's key or
-	// name, a transaction's legs or a decision about securities, so that
-	// the end of the write groups the keys into securities again.
+	// name, a transaction's legs or a decision that two keys are one
+	// security or two, so that the end of the write groups the keys into
+	// securities again.
 	regroup bool
 	// sessions says that the write added or derived a snapshot, so that
 	// the end of the write brings the market sessions to the snapshots'
@@ -107,6 +108,11 @@ type wtx struct {
 	// one, so that the end of the write brings every file's ref, account
 	// and setting aside up to date (deriveFileFields).
 	files bool
+	// lives are, of a write of your decisions, the days that they leave
+	// each account's start and end at, by subject (acct:<account>:start,
+	// acct:<account>:end), the last of each, or auto; checkAccountLife
+	// checks each against the other as the write leaves it.
+	lives map[string]string
 }
 
 // touch marks account as one whose evidence the write changed.

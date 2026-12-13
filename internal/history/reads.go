@@ -308,24 +308,28 @@ type readRow struct {
 	complete   bool
 }
 
-// insertRead records a read and returns its id. Its outcome comes from
-// r.Err: answered, refused (a 4xx from Schwab) or failed, with Schwab's
-// status and correlation ID, and the error's text masked.
-func insertRead(w *wtx, r Read, rr readRow) (int64, error) {
-	outcome := "answered"
-	var status sql.NullInt64
-	var correl, text sql.NullString
-	if r.Err != nil {
-		outcome = "failed"
-		if e, ok := errors.AsType[*schwab.Error](r.Err); ok {
-			status = sql.NullInt64{Int64: int64(e.Status), Valid: true}
-			correl = nullString(e.CorrelID)
-			if e.Status >= 400 && e.Status < 500 {
-				outcome = "refused"
-			}
-		}
-		text = free(r.Err.Error())
+// readOutcome returns what came of a read, from r.Err: answered, refused
+// (a 4xx from Schwab) or failed, with Schwab's status and correlation ID,
+// and the error's text masked.
+func readOutcome(r Read) (outcome string, status sql.NullInt64, correl, text sql.NullString) {
+	if r.Err == nil {
+		return "answered", status, correl, text
 	}
+	outcome = "failed"
+	if e, ok := errors.AsType[*schwab.Error](r.Err); ok {
+		status = sql.NullInt64{Int64: int64(e.Status), Valid: true}
+		correl = nullString(e.CorrelID)
+		if e.Status >= 400 && e.Status < 500 {
+			outcome = "refused"
+		}
+	}
+	return outcome, status, correl, free(r.Err.Error())
+}
+
+// insertRead records a read and returns its id, with its outcome
+// (readOutcome).
+func insertRead(w *wtx, r Read, rr readRow) (int64, error) {
+	outcome, status, correl, text := readOutcome(r)
 	dups, err := json.Marshal(append([]int64{}, rr.duplicates...))
 	if err != nil {
 		return 0, err

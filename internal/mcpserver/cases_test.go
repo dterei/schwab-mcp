@@ -139,6 +139,7 @@ var toolTitles = map[string]string{
 	"search_instruments":     "Schwab instrument search",
 	"get_market_hours":       "Schwab market hours",
 	"get_movers":             "Schwab top movers",
+	"get_value_history":      "Schwab value history",
 }
 
 // Every tool has design 10.0's title, as its own and in its annotations,

@@ -127,10 +127,18 @@
 // that an older schwabtx last wrote, or one not in WAL mode, is
 // ErrNeedsUpdate until a schwabtx of this version opens it; one that a newer
 // schwabtx derived with newer rules is read as it is. Its reads are of the
-// views, but AccountNumbers, the one read of full account numbers, for a
-// caller that masks them. Ledger reads a page of the ledger, in an order
-// that is total, by day, time, ref and account, and chooses in the same read
-// transaction whose rows it reads, their totals and what waits.
+// views and, beside them, of tables' columns that hold no account number:
+// every read reads the store's versions (store); Ledger and EntryByRef
+// each entry's status (entry and txn); Ledger and Waiting which files are
+// filtered (file_fields); and ValuationInput your decisions (decision),
+// the entries' flags, quantities and status (entry, flag and txn), the
+// securities' keys (security), the snapshots' fields and positions
+// (snapshot_fields and snapshot_position) and the price evidence
+// (price_read, price_bar and price_absent). AccountNumbers is the one read
+// of full account numbers, for a caller that masks them. Ledger reads a
+// page of the ledger, in an order that is total, by day, time, ref and
+// account, and chooses in the same read transaction whose rows it reads,
+// their totals and what waits.
 // DeriveAPIEntries derives, by the rules that the ledger applies, what the
 // store would of a read of transactions that it has not recorded.
 //

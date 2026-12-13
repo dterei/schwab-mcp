@@ -66,8 +66,10 @@
 // GET /marketdata/v1/pricehistory makes up candles from a stock's, fund's
 // or index's last price on the NYSE's sessions of the window asked, up to
 // the fake's clock, as priceHistoryAnswer says, and sends none for any
-// other symbol. GET /marketdata/v1/chains filters the chain that
-// SetChains or LoadFixtures set for the symbol by the request's side,
+// other symbol; SetDailyBars sets a symbol's daily candles exactly,
+// SetPriceHistoryAnswer what a kind of symbol gets, and SetDayPhases the
+// phases of a day's candle. GET /marketdata/v1/chains filters the chain
+// that SetChains or LoadFixtures set for the symbol by the request's side,
 // dates, month, strike count about the price or strike, range, option type
 // and underlying's quote, from the fake's New York date on, its days
 // counted from that date, as chainsAnswer says; it answers a stock, fund
@@ -190,7 +192,24 @@
 //     Schwab has been seen to send none. With extended hours, a window's
 //     first session has its bars from 20:00 the evening before; whether
 //     Schwab sends them for a window that starts on the session's day is
-//     not known.
+//     not known. SetDayPhases gives a day's candle the phases that
+//     Schwab's has been seen in, in part: none before the open, as at
+//     09:00 on 2026-11-12, and none during the session either, though
+//     whether Schwab serves a forming daily candle then is not known; from
+//     the close, stamped at midnight in New York with 88.6% of its volume
+//     and the same prices, as one capture of SPY's had that evening, though
+//     how its volume grows and whether its close can change is not known;
+//     and from 06:00 in New York the next calendar day, stamped at midnight
+//     in Chicago with its whole volume, though when Schwab restamps it is
+//     not known, only that it had by 05:57.
+//   - A fund's price history, a MUTUAL_FUND quote's, is made up as a
+//     stock's is, though whether Schwab serves a fund's, or a money-market
+//     fund's, is not known.
+//   - A symbol that the world does not quote, an option, a future and a
+//     currency pair get 200 with no candles and empty true, as Schwab
+//     answers a window without candles, though its answer to each is not
+//     recorded and may be a 400 or a 404. SetPriceHistoryAnswer gives any
+//     kind of symbol any of these answers.
 //   - Of instruments, the order of a regular expression's matches, whether
 //     a symbol is found in another case, how desc-search splits words,
 //     whether the 4-character floor holds for the projections but

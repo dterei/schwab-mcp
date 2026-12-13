@@ -30,10 +30,11 @@ const (
 // fillEverySource fills s from every source the store reads, with account
 // numbers, stored and planted, whole, hyphenated and spaced, in every
 // piece of free text that a source can hold: transactions' descriptions
-// from API reads and from a -json file, a read's error, a nickname, a
-// position's description, a History CSV file's name and rows, a History
-// JSON row with an ItemIssueId whose description names its security, a
-// Realized lot's name, an account's kind and decisions' notes.
+// from API reads and from a -json file, the errors of reads of
+// transactions and of price history, a nickname, a position's
+// description, a History CSV file's name and rows, a History JSON row with
+// an ItemIssueId whose description names its security, a Realized lot's
+// name, an account's kind and decisions' notes.
 func fillEverySource(t *testing.T, s *Store) {
 	t.Helper()
 	ctx := t.Context()
@@ -78,6 +79,15 @@ func fillEverySource(t *testing.T, s *Store) {
 	if _, err := s.RecordTransactions(ctx, failed); err != nil {
 		t.Fatal(err)
 	}
+	// Reads of price history: one answered, one refused whose error names
+	// accounts, and one failed.
+	prices := priceRead(t, "XYZ", "2026-01-05", "2026-01-09", jan(10),
+		candlesJSON("XYZ", candle{day: "2026-01-08", close: 10, volume: 1}, candle{day: "2026-01-09", close: 11, volume: 2}))
+	recordPrices(t, s, prices)
+	prices.Answer, prices.Err = nil, &schwab.Error{Status: 400, Message: "no history of XYZ for " + plantedB + " (" + fileAccount + ")"}
+	recordPrices(t, s, prices)
+	prices.Err = errors.New("reading XYZ for 4821 3907: connection reset")
+	recordPrices(t, s, prices)
 	// One import of every kind of file: a -json file; a snapshot whose
 	// position's description holds a number; History exports of the files'
 	// account, a CSV file whose name holds a number and a JSON export whose
@@ -246,6 +256,10 @@ func TestViewsHoldNoAccountNumber(t *testing.T) {
 		"SELECT count(*) FROM decision WHERE note = 'from ...907'",
 		"SELECT count(*) FROM api_read WHERE error LIKE '%...618 (...398)%'",
 		"SELECT count(*) FROM api_read WHERE error LIKE '%...907: connection reset'",
+		"SELECT count(*) FROM price_read WHERE error LIKE '%...618 (...398)%' AND outcome = 'refused'",
+		"SELECT count(*) FROM price_read WHERE error LIKE '%...907: connection reset' AND outcome = 'failed'",
+		"SELECT count(*) FROM price_reads WHERE outcome = 'answered' AND candles = 2",
+		"SELECT count(*) FROM prices WHERE day = '2026-01-09' AND close = 11",
 	} {
 		if storeInt(t, s, q) != 1 {
 			t.Errorf("%s: not 1; the test did not plant what it checks", q)

@@ -219,7 +219,7 @@ type NumberedAccount struct {
 
 // AccountNumbers returns each account's id and full number, by id, for a
 // masker and for joining Schwab's accounts to the store's inside the
-// process only. It is the one read outside the views, and nothing it
+// process only. It is the one read of account numbers, and nothing it
 // returns may be shown.
 func (r *Reader) AccountNumbers(ctx context.Context) ([]NumberedAccount, error) {
 	var out []NumberedAccount

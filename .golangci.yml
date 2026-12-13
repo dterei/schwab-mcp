@@ -34,17 +34,18 @@ linters:
           deny:
             - pkg: github.com/dterei/schwab-mcp/internal/schwab/schwabtest
               desc: the fake Schwab is for tests only
-        # The store, the calendar and the masking work only on what they
-        # are given; reading from Schwab is the client's job. The list names
-        # net itself and each package of the standard library that dials
-        # without importing it here; net/url, which the store needs for its
-        # file: URIs, and net/netip stay allowed.
+        # The store, the calendar, the masking and the valuation work only
+        # on what they are given; reading from Schwab is the client's job.
+        # The list names net itself and each package of the standard
+        # library that dials without importing it here; net/url, which the
+        # store needs for its file: URIs, and net/netip stay allowed.
         offline:
           files:
             - "**/internal/history/**"
             - "**/internal/nyse/**"
             - "**/internal/nytime/**"
             - "**/internal/mask/**"
+            - "**/internal/valuation/**"
           deny:
             - pkg: net$
               desc: this package does not reach the network
@@ -60,6 +61,16 @@ linters:
               desc: this package does not reach the network
             - pkg: log/syslog
               desc: this package does not reach the network
+        # The valuation is a pure function of what internal/history reads
+        # for it in one read transaction: it reads no store itself.
+        pure:
+          files:
+            - "**/internal/valuation/**"
+          deny:
+            - pkg: database/sql
+              desc: the valuation reads no store; internal/history reads its input
+            - pkg: modernc.org/sqlite
+              desc: the valuation reads no store; internal/history reads its input
     forbidigo:
       # Analyze types, so that a renamed import of os is caught too.
       analyze-types: true

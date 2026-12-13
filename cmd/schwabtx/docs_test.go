@@ -28,7 +28,7 @@ func TestDocsNameEveryFlag(t *testing.T) {
 	readme := strings.ReplaceAll(string(b), "\r\n", "\n")
 	flagLine := regexp.MustCompile(`(?m)^  -([a-z-]+)`)
 	listed := regexp.MustCompile(`(?m)^-([a-z-]+)`)
-	for _, cmd := range []string{"import", "status", "edit", "export", "store"} {
+	for _, cmd := range []string{"import", "status", "edit", "export", "flows", "values", "prices", "store"} {
 		t.Run(cmd, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			if err := run(context.Background(), []string{cmd, "-h"}, nil, &stdout, &stderr); !errors.Is(err, flag.ErrHelp) {

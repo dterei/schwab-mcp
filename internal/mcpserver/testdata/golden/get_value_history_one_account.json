@@ -1,0 +1,169 @@
+{
+  "source": "store",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "history_not_established",
+      "message": "Days of ...135 are rebuilt across days whose transactions only schwabtx transactions -json files give, which nothing has established whole; a file made with -types holds some types only, and would leave them wrong."
+    }
+  ],
+  "next_cursor": null,
+  "complete": true,
+  "cut": [],
+  "rules": 1,
+  "from": "2026-10-26",
+  "to": "2026-11-10",
+  "every": "week",
+  "accounts": [
+    {
+      "account": "...135",
+      "account_hash": "742C51B544655B85F41224019A82CD7AB3C6BABDB67BF80531E82B306CB5F691",
+      "nickname": "Individual",
+      "store_ref": "A1",
+      "days": {
+        "exact": 4,
+        "rebuilt": 12,
+        "missing": 0
+      }
+    }
+  ],
+  "rows": [
+    {
+      "day": "2026-10-26",
+      "total": {
+        "value": 4912.33,
+        "mark": "rebuilt",
+        "known": null,
+        "reasons": [],
+        "missing_accounts": []
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "store_ref": "A1",
+          "value": 4912.33,
+          "mark": "rebuilt",
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "day": "2026-11-01",
+      "total": {
+        "value": 6945.90,
+        "mark": "rebuilt",
+        "known": null,
+        "reasons": [],
+        "missing_accounts": []
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "store_ref": "A1",
+          "value": 6945.90,
+          "mark": "rebuilt",
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "day": "2026-11-08",
+      "total": {
+        "value": 6994.25,
+        "mark": "exact",
+        "known": null,
+        "reasons": [],
+        "missing_accounts": []
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "store_ref": "A1",
+          "value": 6994.25,
+          "mark": "exact",
+          "reasons": []
+        }
+      ]
+    },
+    {
+      "day": "2026-11-10",
+      "total": {
+        "value": 7003.69,
+        "mark": "exact",
+        "known": null,
+        "reasons": [],
+        "missing_accounts": []
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "store_ref": "A1",
+          "value": 7003.69,
+          "mark": "exact",
+          "reasons": []
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "accounts": [
+      {
+        "account": "...135",
+        "store_ref": "A1",
+        "start": {
+          "day": "2026-10-26",
+          "value": 4912.33,
+          "mark": "rebuilt"
+        },
+        "end": {
+          "day": "2026-11-10",
+          "value": 7003.69,
+          "mark": "exact"
+        },
+        "inflow": 2000.00,
+        "outflow": 0.00,
+        "unknown_flows": 0,
+        "gain": 91.36,
+        "refused": [],
+        "notes": [
+          {
+            "code": "history_not_established",
+            "instruments": [],
+            "refs": [
+              "A1"
+            ],
+            "text": "Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole"
+          }
+        ]
+      }
+    ],
+    "total": {
+      "start": {
+        "day": "2026-10-26",
+        "value": 4912.33,
+        "mark": "rebuilt"
+      },
+      "end": {
+        "day": "2026-11-10",
+        "value": 7003.69,
+        "mark": "exact"
+      },
+      "inflow": 2000.00,
+      "outflow": 0.00,
+      "unknown_flows": 0,
+      "gain": 91.36,
+      "refused": [],
+      "notes": [
+        {
+          "code": "history_not_established",
+          "instruments": [],
+          "refs": [
+            "A1"
+          ],
+          "text": "Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole"
+        }
+      ]
+    }
+  },
+  "gaps": []
+}

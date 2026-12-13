@@ -84,7 +84,7 @@ current as of October 2026.
 
 ```
 cmd/schwabtx/            CLI: login, snapshot, import, sync, status, edit,
-                         export, quick lookups
+                         export, flows, prices, values, quick lookups
 cmd/schwab-mcp/          MCP server (stdio; streamable HTTP later)
 
 internal/filelock/       file locks across processes, for the token file
@@ -98,7 +98,9 @@ internal/history/        local SQLite store, sync, cash-flow classification,
                          CSV import, export
 internal/nyse/           the NYSE's sessions, for the market date of each
                          snapshot
-internal/perf/           valuations, TWR, MWR/IRR, income
+internal/valuation/      each account's value at the end of each day, exact,
+                         rebuilt or missing, worked out from the store
+internal/perf/           TWR, MWR/IRR, income
 internal/mcpserver/      MCP tools, resources and prompts over the above
 ```
 
@@ -487,7 +489,7 @@ comes once `schwabtx sync` exists.
       milestone 2 (a journal between two of your accounts is external to each
       but internal to the total): `schwabtx flows`, with what a return over
       them should warn of
-- [ ] Valuation series: exact from snapshots where they exist. Before the
+- [x] Valuation series: exact from snapshots where they exist. Before the
       first snapshot, holdings and cash are rebuilt backwards from it by
       undoing each transaction, so positions bought or transferred in before
       history starts still count, and priced with daily closes from price
@@ -497,8 +499,10 @@ comes once `schwabtx sync` exists.
 - [ ] Time-weighted return (daily chain-linked, Modified Dietz where daily
       values are missing) and money-weighted return (XIRR), per account and
       in total, over any period. The math is done (`internal/returns`), with
-      Portfolio Performance's, Excel's and LibreOffice's examples as tests;
-      the returns wait for the valuation series
+      Portfolio Performance's, Excel's and LibreOffice's examples as tests,
+      and so is its input: the valuation series gives it each period's
+      values and flows, or refuses the period, and `schwabtx values` prints
+      the gain over the series' days; the returns wait for `schwabtx perf`
 - [ ] Benchmarks from price history, such as an S&P 500 ETF. Total return
       needs the benchmark's dividends, which the API does not keep: price bars
       carry none and a quote shows only the latest one. Unless daily bars
@@ -510,7 +514,8 @@ comes once `schwabtx sync` exists.
       from positions
 - [ ] `schwabtx perf` and MCP tools for all of the above, with prompts for an
       income report and a performance report; CSV and JSON output for
-      external dashboards
+      external dashboards. `get_value_history` serves the valuation series
+      and the gain over its days, as `schwabtx values` prints them
 - [ ] Read-only SQL over the local store, for the CLI and as an MCP tool. The
       MCP tool's SQL runs in a private in-memory database holding copies of
       views that leave out the raw JSON and show accounts by nickname, hash
@@ -644,7 +649,7 @@ used where it is better than the API.
 | `get_market_hours`, `get_movers` | Market hours by date, top movers by index | markets, movers | M3 |
 | `auth_status` | Whether you are logged in and when the login expires | none | M3 |
 | `sync_history` | Brings the local store up to date and says what it covers | transactions, accounts | M3, after M2 |
-| `get_value_history` | Daily value per account and in total, each day marked exact, rebuilt or missing | the store, pricehistory | M4 |
+| `get_value_history` | Daily value per account and in total, each day marked exact, rebuilt or missing | the store | M4 |
 | `get_performance` | TWR and MWR per account and in total, against a benchmark | the store, pricehistory | M4 |
 | `get_cash_flows` | Deposits and withdrawals, classified | the store | M4 |
 | `get_income` | Dividends, interest, fees and commissions by period and symbol | the store | M4 |
@@ -686,7 +691,7 @@ Everything planned, by area.
 | MCP | Resources, a prompt, structured output, tool annotations, masked account numbers | done |
 | MCP | Streamable HTTP on `127.0.0.1`, with a token and an `Origin` check | M7 |
 | Returns | Per-account and whole-portfolio cash flows | done |
-| Returns | Daily valuation series, exact or rebuilt, with gaps reported | M4 |
+| Returns | Daily valuation series, exact or rebuilt, with gaps reported | done |
 | Returns | TWR, MWR/XIRR, Modified Dietz, per account and in total | M4 |
 | Returns | Benchmarks, income, fees, realized and unrealized gains | M4 |
 | Returns | Read-only SQL over the store | M4 |
@@ -699,100 +704,201 @@ Everything planned, by area.
 
 ## Open questions
 
-Most of these can be settled with a probe against a real account. Each one
-that can names its probe in [the live mode](live.md#the-probes) and the run
-it takes: the default run, or a watch or the rate probe, each of which runs
-alone. CI runs every probe against the fake, which settles nothing about
-Schwab, so a question stays open until a run against a real account answers
-it.
+Most of these can be settled with a probe against a real account. Each has
+the label that [the live mode](live.md#the-probes) gives it, Q1 to Q15, and
+each one that can be settled so names its probe there, of the same label,
+and the run it takes: the default run, or a watch or the rate probe, each
+of which runs alone. CI runs every probe against the fake, which settles
+nothing about Schwab, so a question stays open until a run against a real
+account answers it.
 
-- **How far back do transactions go, and what does Schwab return for a window
-  older than that (an error or an empty list)?** Schwab documents at most a
-  year per request but not how far back history reaches. One report
+- **Q1. How far back do transactions go, and what does Schwab return for a
+  window older than that (an error or an empty list)?** Schwab documents at
+  most a year per request but not how far back history reaches. One report
   ([regress#125](https://github.com/ssandy33/regress/issues/125)) quotes
   Schwab saying it starts when the account was enabled for thinkorswim.
   Another, in 2026, got empty lists for windows past an account's history
   ([schwab-cli](https://github.com/piekstra/schwab-cli/blob/main/docs/api.md)),
-  so an empty window does not show that the history has ended. Probe: Q1,
-  in the default run.
-- **Does a fill between 6 PM and midnight in New York, in the futures or
+  so an empty window does not show that the history has ended. Probe: Q1, in
+  the default run.
+- **Q2. Does a fill between 6 PM and midnight in New York, in the futures or
   overnight sessions, carry its instant in `tradeDate`, or the next day's
   midnight?** A futures-option fill at 00:15 carried its instant. It decides
   which day such a fill is booked on. Probe: Q2, in the default run, which
   needs such a fill in your history.
-- **When do initial balances move to the new session**, and do they then
-  hold the close? A snapshot taken after that could stand for the close.
-  The store keeps every snapshot, with both liquidation values and every
-  balance figure, and the session each stands for, so which one stands for
-  a close is a choice that milestone 4 makes when it reads them. Probe: Q3, a watch of balances (`-live.watch=balances`) from 15:45 in New
-  York to 10:00 the next day, which needs holdings with prices.
-- **Does the transactions `symbol` filter keep dividends and withholdings**,
-  which name their security only in their description? Probe: Q4, in the
-  default run, which needs a symbol in your history, other than SPY, VTI or
-  one of a single character, with both a trade and a dividend or a W-8
-  withholding.
-- **Does the per-account orders endpoint serve a year or only 60 days?** The
-  spec and community clients disagree. Probe: Q5, in the default run, which
-  needs an order that filled more than 67 days ago, within the year.
-- **Does `scope=readonly` give a token that cannot trade?** It appears in
-  Schwab's own spec. Most community clients send no scope, and the one
-  project known to send `readonly` has reported no effect. If it works,
+- **Q3. When do initial balances move to the new session**, and do they then
+  hold the close? A snapshot taken after that could stand for the close. The
+  store keeps every snapshot, with both liquidation values and every balance
+  figure, and the session each stands for, so which one stands for a close is
+  a choice that milestone 4 makes when it reads them. Probe: Q3, a watch of
+  balances (`-live.watch=balances`) from 15:45 in New York to 10:00 the next
+  day, which needs holdings with prices.
+- **Q4. Does the transactions `symbol` filter keep dividends and
+  withholdings**, which name their security only in their description? Probe:
+  Q4, in the default run, which needs a symbol in your history, other than
+  SPY, VTI or one of a single character, with both a trade and a dividend or a
+  W-8 withholding.
+- **Q5. Does the per-account orders endpoint serve a year or only 60 days?**
+  The spec and community clients disagree. Probe: Q5, in the default run,
+  which needs an order that filled more than 67 days ago, within the year.
+- **Q6. Does `scope=readonly` give a token that cannot trade?** It appears in
+  Schwab's own spec. Most community clients send no scope, and the one project
+  known to send `readonly` has reported no effect. If it works,
   `schwabtx login` should request it unless asked for trading, and the token
   file should record which kind of login it holds, so the server registers
-  order tools only when trading is enabled and the token allows it.
-  Switching trading on then takes one new login. Probe: Q6, in the default
-  run after a login with `&scope=readonly` added to the login link. It
-  reports the scope Schwab granted, but whether the token cannot trade stays
-  open: only an order could show it, and the live mode sends none.
-- **Does `previewOrder` work on live accounts?** One community server says it
-  returns 404 there; others use it. No probe: it would need a POST, and the
+  order tools only when trading is enabled and the token allows it. Switching
+  trading on then takes one new login. Probe: Q6, in the default run after a
+  login with `&scope=readonly` added to the login link. It reports the scope
+  Schwab granted, but whether the token cannot trade stays open: only an order
+  could show it, and the live mode sends none.
+- **Q7. Does `previewOrder` work on live accounts?** One community server says
+  it returns 404 there; others use it. No probe: it would need a POST, and the
   live mode only reads.
-- **Are daily price bars adjusted for dividends, or only for splits?** If only
-  for splits, the API has no record of a benchmark's past dividends, so total
-  return before the first recorded dividend needs a file you import. Probe:
-  Q8, over two default runs, one before the last close ahead of an ex-date of
-  SPY or VTI and one after the ex-date; it needs the Market Data product.
-- **How do you confirm an order in a client that cannot elicit?**
+- **Q8. Are daily price bars adjusted for dividends, or only for splits?** If
+  only for splits, the API has no record of a benchmark's past dividends, so
+  total return before the first recorded dividend needs a file you import.
+  Probe: Q8, over two default runs, one before the last close ahead of an
+  ex-date of SPY or VTI and one after the ex-date; it needs the Market Data
+  product.
+- **Q9. How do you confirm an order in a client that cannot elicit?**
   jkoelker/schwab-mcp sends each order to Discord or Signal for approval. A
-  command in your own terminal is simpler, but an assistant that can run
-  shell commands, as coding agents can, could run it itself. No probe: it is
-  a question of design, not of Schwab's API.
-- **Are account hashes stable across logins and across developer apps?**
+  command in your own terminal is simpler, but an assistant that can run shell
+  commands, as coding agents can, could run it itself. No probe: it is a
+  question of design, not of Schwab's API.
+- **Q10. Are account hashes stable across logins and across developer apps?**
   Schwabdev's maintainer believes a new login changes them; other clients
   treat them as stable. The store keeps data by account number either way.
   Probe: Q10, over default runs either side of a new login, or with another
   app's key.
-- **How do option expirations and assignments, transfers in kind, corporate
-  actions, money market sweeps and other transfers show up in
+- **Q11. How do option expirations and assignments, transfers in kind,
+  corporate actions, money market sweeps and other transfers show up in
   transactions?** No public sample shows an expiration, an assignment, a
   transfer in kind or a corporate action; those are probably
   RECEIVE_AND_DELIVER rows. This decides the classification rules in
   milestone 2. Until then the store books such rows `other`, flagged
   `awaits_probe` for you to set a category, and links them to History rows,
   whose actions say what they were; an answer is new rules and a rebuild.
-  Probe: Q11, in the default run, which counts the shapes of
-  the rows in your history, and so shows only the kinds of event your
-  accounts have had.
-- **Do transactions change after they post (pending to valid,
+  Probe: Q11, in the default run, which counts the shapes of the rows in your
+  history, and so shows only the kinds of event your accounts have had.
+- **Q12. Do transactions change after they post (pending to valid,
   cancellations), and how long after?** This decides the overlap for
-  incremental syncs. The store records a changed row as a revision, with
-  its raw JSON and the key paths that changed, a row that a complete read
-  leaves out as gone, never deleted, and when each row was first seen, so
-  whichever way the answer falls, nothing has been lost. Probe: Q12, over
-  two default runs or more.
-- **How soon after a fill does the trade appear in transactions?** This
-  decides whether a sync triggered by a stream event needs a delayed
-  re-check. Probe: Q13, a watch of fills (`-live.watch=fills`) for half an
-  hour, during which you place a trade by hand.
-- **How far under 120 a minute does Schwab refuse requests, and are bursts
-  what it refuses?** It answers 429 with no Retry-After, and has done so to a
-  client sending 19 a minute (see [the API notes](schwab-api.md#rate-limits)).
-  This decides the limit's rate and burst. Probe: Q14, the rate probe
-  (`-live.rate`), about ten minutes while nothing else uses the app key.
-- **Does a refresh end the older access tokens, and does it ever change the
-  refresh token?** Community clients suggest that it does not change the
+  incremental syncs. The store records a changed row as a revision, with its
+  raw JSON and the key paths that changed, a row that a complete read leaves
+  out as gone, never deleted, and when each row was first seen, so whichever
+  way the answer falls, nothing has been lost. Probe: Q12, over two default
+  runs or more.
+- **Q13. How soon after a fill does the trade appear in transactions?** This
+  decides whether a sync triggered by a stream event needs a delayed re-check.
+  Probe: Q13, a watch of fills (`-live.watch=fills`) for half an hour, during
+  which you place a trade by hand.
+- **Q14. How far under 120 a minute does Schwab refuse requests, and are
+  bursts what it refuses?** It answers 429 with no Retry-After, and has done
+  so to a client sending 19 a minute (see [the API
+  notes](schwab-api.md#rate-limits)). This decides the limit's rate and burst.
+  Probe: Q14, the rate probe (`-live.rate`), about ten minutes while nothing
+  else uses the app key.
+- **Q15. Does a refresh end the older access tokens, and does it ever change
+  the refresh token?** Community clients suggest that it does not change the
   refresh token. The login code copes either way, but each answer saves
   requests. Probe: Q15, in the default run.
+
+The valuation series of milestone 4 (`schwabtx values`) waits on the
+questions below as well, which have no probe of their own yet. Each says
+what would settle it, which for S4, S8 and S10 is a probe above, Q11, run
+over the events that it asks about. Until one is settled, the series
+leaves missing the days that its answer could change, unless a stretch
+between two snapshots that agree settles them, and its reasons and fixes
+name it by its label, as "open question S7": a label, not a snapshot's
+ref.
+
+- **S2. Does Schwab restate a trade's quantity after a later split, in the
+  API's rows or in a later History export?** The series takes an API row's
+  quantity as of its day, and holds a History row whose quantity another
+  export gives otherwise in doubt (`quantity_basis_unknown`) until its own
+  price or such a stretch settles it. A `transactions -json` read and a
+  History export of the same trades, either side of a split, would settle
+  it.
+- **S3. Which sign does a History export give an option's Expired,
+  Assigned and Exercised rows, of a long and of a short?** The series takes
+  the sign that brings the contract to 0 from its opening row, or from a
+  snapshot that holds it before its expiration, and holds a row that
+  neither settles in doubt (`option_end_sign`). One real export with the end
+  of a long option and of a short one would settle it.
+- **S4. On which day do History and the API book the stock trade of an
+  assignment or an exercise?** When it is booked on a later day than the
+  option's end, the days between, on which the account holds neither, are
+  missing (`assignment_unaligned`). The same export, and probe Q11, would
+  settle it.
+- **S6. Do Schwab's daily closes adjust for a stock dividend or a spin-off,
+  as they do for a split?** A check of a price before a stock dividend
+  settles which basis its closes are on when one basis alone fits, and else
+  the days to five sessions after it are not priced (`share_event`); a
+  spin-off's parent is not priced before it (`spin_off_parent`), nor are the
+  new shares on the days within five sessions either side of it
+  (`spin_off_window`). The daily bars of AMC around 2022-08-22 and of MMM
+  around 2024-04-01, against the closes published then, would settle it.
+- **S7. Where does a bank sweep's balance sit in a snapshot (in `savings`,
+  in a position of the sweep's fund, or outside the account), and do sweep
+  rows move `cashBalance`?** The series nets a sweep with its opposite,
+  leaves the days between them missing when they are booked on two days
+  (`sweep_split`), and holds a sweep without its opposite in doubt
+  (`sweep_unpaired`). A snapshot and the transactions of an account with a
+  bank sweep would settle it.
+- **S8. Does a MONEY_MARKET row carry the fund's shares that it moves, and
+  is the purchase of a money market fund a TRADE row of a MUTUAL_FUND?** The
+  series holds a MONEY_MARKET row of cash and no shares in doubt
+  (`money_market_cash`), since it may have moved as many shares of such a
+  fund. Probe Q11, on an account that buys a money market fund, would
+  settle it.
+- **S10. Does every option that expires get a row of its end, in the API
+  and in History, or can a position just vanish?** A path that holds an
+  option after its expiration leaves its days missing
+  (`option_without_end`). Probe Q11 over the expiration of an option held,
+  with a snapshot before it and one after, would settle it.
+- **S12. Does a TD Ameritrade account's trade in History carry a symbol and
+  a quantity, or only its description?** The series holds such a row that
+  moves no shares in doubt (`tda_trade`), since the shares it traded may be
+  in no row of the store. One History export of an account converted from
+  TD Ameritrade would settle it.
+- **S13. Is a position's quantity of the session before, as a snapshot
+  gives it (`previousSessionLongQuantity` and
+  `previousSessionShortQuantity`), what the account held at the close of
+  that session?** The series values no day by it, so that it leaves no day
+  missing: of each snapshot that anchors its account, it compares those
+  quantities with what the rows rebuild back from the snapshot at the end
+  of the session before its market date, and notes a difference
+  (`prev_session_differs`), as `prev_session_agrees` of `schwabtx values
+  -json` says. It does not compare them where something breaks the path
+  back to that session, as a day that no carrier covers or a row of
+  unknown amount, quantity or day does, nor where a crossable stretch that
+  does not agree lies on the way back to that session or holds it in
+  doubt, which shows that the rows do not explain what the snapshots held
+  on the way. A stretch is crossable when every day of it is covered, no
+  counted row of unknown amount or quantity was posted between its
+  anchors, and its account has no counted row of unknown day; one that is
+  not crossable, which a day that no carrier covers or such a row may
+  explain, keeps a snapshot from the comparison only when that day or row
+  breaks the snapshot's own path back. Of the snapshots the series
+  compares, one holding a position whose quantity changed after the close
+  of the session before, though no row moved it, differs as an answer of
+  no would. Snapshots fetched after the close of a session in which the
+  account traded, before the next session opens and after it opens, would
+  settle it, and with it when such a quantity moves to the next session,
+  as Q3 asks of the initial balances.
+- **U3. Should the series join the store's securities by their ids, the
+  ticker, OCC symbol or CUSIP that the exports give, or by the store's own
+  keys?** It joins them by their ids, noting it (`joined_by_id`), and never
+  prices an id that two securities may share (`id_conflict`), as a ticker
+  that two companies used: when they are one, `schwabtx edit K:… -same K:…`
+  says so, and when they are two, the series cannot yet tell what an
+  account held of each. No probe: it is a question of design.
+- **U10. Should a row whose amount or quantity the store could not read
+  break the paths across it, or count at the figure its source gave,
+  rounded, with a note?** It breaks them (`unknown_row`), unless you say
+  that the row moved nothing (`schwabtx edit REF -count no`). Such rows are
+  rare: the store reads every figure that is exact, or within binary noise
+  of it (see [the store's units](store.md#units-and-times)). No probe: it is
+  a question of design.
 
 ## Risks
 

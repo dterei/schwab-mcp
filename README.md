@@ -15,9 +15,10 @@ looks up your accounts, positions and balances, saves snapshots of your
 positions and balances, and keeps your history in a local store, from those
 snapshots, Schwab's own transactions and the files you export from
 schwab.com, each transaction counted once, which it exports for your
-calculators; and a read-only MCP server that answers an AI assistant about
-your accounts, balances, positions, transactions and orders, from Schwab
-and from that store.
+calculators and values at the end of each day; and a read-only MCP server
+that answers an AI assistant about your accounts, balances, positions,
+transactions and orders, and what they were worth each day, from Schwab and
+from that store.
 
 This project is not affiliated with, endorsed by or supported by Charles
 Schwab & Co.
@@ -33,8 +34,9 @@ Schwab & Co.
 | `schwabtx sync`: your whole history from Schwab's API into the store, kept current (milestone 2) | Waits for the live probes |
 | [Export formats for Portfolio Performance and Ghostfolio](docs/store.md#portfolio-performance-and-ghostfolio) (milestone 2): `schwabtx export -format pp` and `-format ghostfolio` write the ledger for each to import, and list what neither can hold | Works, not yet imported into either tool |
 | Go client for Schwab's API (milestone 1): the login, retries under a shared rate limit, and the account records | In progress, internal for now |
-| [`schwab-mcp`](docs/mcp.md) (milestone 3): a read-only MCP server over stdio for your accounts, balances, positions, transactions and orders, from Schwab and the store, account numbers masked; `schwabtx setup` saves its config | Works, not yet tried against a real account |
+| [`schwab-mcp`](docs/mcp.md) (milestone 3): a read-only MCP server over stdio for your accounts, balances, positions, transactions and orders, from Schwab and the store, and what your accounts were worth each day (`get_value_history`, milestone 4), from the store, account numbers masked; `schwabtx setup` saves its config | Works, not yet tried against a real account |
 | Market data in the MCP server (milestone 3): quotes, price history, option chains and expirations, instrument search and fundamentals, market hours, movers | Works, not yet tried against a real account |
+| [`schwabtx flows`](docs/store.md#cash-flows), [`prices`](docs/store.md#prices) and [`values`](docs/store.md#values) (milestone 4): the cash flows into and out of your accounts; Schwab's daily prices, kept in the store; and what each account and their total was worth at the end of each day, exact from a snapshot, rebuilt through the transactions, or missing with why and what fills it, with the gain over the days | Works, not yet tried against a real account |
 
 The [roadmap](docs/ROADMAP.md) has the plan and the full feature list,
 [docs/store.md](docs/store.md) describes the store and its commands,
@@ -78,9 +80,9 @@ guides, so menu names on the portal may differ slightly.
    Access if it asks.
 4. Dashboard > Apps > Create App. Add both API products, **Accounts and
    Trading Production** and **Market Data Production**: the CLI and the MCP
-   server need the first, the server's planned market-data tools the
-   second, and calls to a product the app lacks fail with "Client not
-   authorized". Set the callback URLs to
+   server need the first, `schwabtx prices` and the server's market-data
+   tools the second, and calls to a product the app lacks fail with "Client
+   not authorized". Set the callback URLs to
    `https://127.0.0.1,https://127.0.0.1:8182`: two URLs, comma-separated,
    with no trailing slashes. The CLI uses the first. The second is for an
    automatic login planned for later, which needs a port that does not
@@ -215,6 +217,13 @@ internal/history/
                 and the MCP server read
 internal/history/schwabfile/
                 the readers of schwab.com's exports and of schwabtx's own files
+internal/valuation/
+                what each account was worth at the end of each day, exact,
+                rebuilt or missing, a pure function of what internal/history
+                reads of the store for it, never stored
+internal/returns/
+                the return math: time-weighted returns bridged by Modified
+                Dietz, and money-weighted returns (XIRR)
 internal/nyse/, internal/nytime/
                 the NYSE's sessions since 2000, and New York's time zone
 internal/mask/  account numbers and free text masked to the last 3 digits
@@ -238,9 +247,11 @@ What runs where:
   standard linters (go vet, staticcheck, errcheck, ineffassign, unused) plus
   ones for error wrapping, HTTP bodies and contexts, security (gosec) and
   modern Go idioms; a rule that keeps the fake Schwab out of the programs,
-  one that keeps the network out of the store, the calendar and the masking
-  (`internal/history`, `internal/nyse`, `internal/nytime`, `internal/mask`),
-  and one that keeps `internal/history` from opening files by path. Code is
+  one that keeps the network out of the store, the calendar, the masking
+  and the valuation (`internal/history`, `internal/nyse`, `internal/nytime`,
+  `internal/mask`, `internal/valuation`), one that keeps the valuation from
+  reading the store itself, which `internal/history` reads for it, and one
+  that keeps `internal/history` from opening files by path. Code is
   formatted with gofumpt and goimports. ShellCheck checks the shell scripts.
 - **Tests** run against the fake Schwab, `internal/schwab/schwabtest`, a
   server that each test starts for itself; only the live mode, below,

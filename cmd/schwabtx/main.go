@@ -18,7 +18,10 @@
 //	schwabtx status          what the store holds, and what waits for you
 //	schwabtx edit            record your decisions about the store's transactions and files
 //	schwabtx export          write the store's ledger and views as CSV or JSON Lines
+//	schwabtx flows           the cash that came into each account from outside it, or left it
+//	schwabtx values          what each account was worth at the end of each day
 //	schwabtx store           check, rebuild, back up or restore the store
+//	schwabtx prices          ask Schwab for the daily prices of what the accounts held, into the store
 package main
 
 import (
@@ -160,6 +163,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return runExport(ctx, args, stdout, stderr)
 	case "flows":
 		return runFlows(ctx, args, stdout, stderr)
+	case "values":
+		return runValues(ctx, args, stdout, stderr)
+	case "prices":
+		return runPrices(ctx, args, stdout, stderr)
 	case "store":
 		return runStoreCommand(ctx, args, stdout, stderr)
 	case "help":
@@ -192,7 +199,14 @@ commands use without a login:
   schwabtx export       write the ledger and the store's other views as CSV or JSON Lines,
                         or for Portfolio Performance or Ghostfolio
   schwabtx flows        the cash that came into each account from outside it, or left it
+  schwabtx values       what each account was worth at the end of each day, and why a day
+                        has no value
   schwabtx store        check, rebuild, back up or restore the store
+
+and one that logs in to fill it:
+
+  schwabtx prices       ask Schwab for the daily prices of what your accounts hold and
+                        have held, and keep them in the store
 
 Run "schwabtx -h" or "schwabtx <command> -h" for flags. Credentials come from
 SCHWAB_APP_KEY and SCHWAB_APP_SECRET, or else from the config.json that
@@ -275,6 +289,12 @@ func runTransactions(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 
 	if *asJSON {
+		if len(slices.Compact(slices.Sorted(slices.Values(typeList)))) < len(schwab.AllTransactionTypes()) {
+			// Nothing in the file says so, and the store would take it for
+			// one of every type.
+			fmt.Fprintln(stderr, "note: -types: the file holds some types only; after importing it, mark it filtered with "+
+				"schwabtx edit F… -completeness filtered, or a valuation would take its days as whole")
+		}
 		return printJSON(stdout, txs)
 	}
 	fmt.Fprintf(stderr, "%d transactions from %d accounts (searched the last %d days)\n", len(txs), len(accounts), *lookback)

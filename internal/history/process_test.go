@@ -74,11 +74,11 @@ func TestOpenNewStoreConcurrently(t *testing.T) {
 		for _, p := range paths {
 			if len(fails) == 0 {
 				db := rawDB(t, p)
-				if n := queryInt(t, db, "PRAGMA user_version"); n != 1 {
-					t.Errorf("%s has schema %d, want 1", filepath.Base(p), n)
+				if n := queryInt(t, db, "PRAGMA user_version"); n != len(migrations) {
+					t.Errorf("%s has schema %d, want %d", filepath.Base(p), n, len(migrations))
 				}
-				if n := queryInt(t, db, "SELECT count(*) FROM sqlite_schema WHERE type = 'table'"); n != 35 {
-					t.Errorf("%s has %d tables, want 35", filepath.Base(p), n)
+				if n := queryInt(t, db, "SELECT count(*) FROM sqlite_schema WHERE type = 'table'"); n != 38 {
+					t.Errorf("%s has %d tables, want 38", filepath.Base(p), n)
 				}
 				if n := queryInt(t, db, "SELECT count(*) FROM store"); n != 1 {
 					t.Errorf("%s has %d store rows, want 1", filepath.Base(p), n)
@@ -130,7 +130,7 @@ func TestMigrateOnceWithBackup(t *testing.T) {
 			said[line]++
 		}
 	}
-	backups, err := filepath.Glob(path + ".schema1.*.bak")
+	backups, err := filepath.Glob(path + ".schema" + strconv.Itoa(len(migrations)) + ".*.bak")
 	if err != nil || len(backups) != 1 {
 		t.Fatalf("the backups are %q, %v; want one", backups, err)
 	}
@@ -154,7 +154,7 @@ func TestMigrateOnceWithBackup(t *testing.T) {
 	}
 	db := rawDB(t, path)
 	for q, want := range map[string]int{
-		"PRAGMA user_version":                                     2,
+		"PRAGMA user_version":                                     len(migrations) + 1,
 		"SELECT derived_with FROM store":                          2,
 		"SELECT count(*) FROM sqlite_schema WHERE name = 'later'": 1,
 		"SELECT count(*) FROM account":                            1,
@@ -165,7 +165,7 @@ func TestMigrateOnceWithBackup(t *testing.T) {
 	}
 	db = rawDB(t, backups[0])
 	for q, want := range map[string]int{
-		"PRAGMA user_version":            1,
+		"PRAGMA user_version":            len(migrations),
 		"SELECT derived_with FROM store": 1,
 		"SELECT count(*) FROM account":   1,
 	} {

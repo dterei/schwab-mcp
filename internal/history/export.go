@@ -125,6 +125,14 @@ var exportTables = []exportTable{
 		name: "securities", view: "securities", about: "the securities, with their latest symbol, CUSIP and name",
 		order: []string{"security_key"}, noAccount: true,
 	},
+	{
+		name: "prices", view: "prices", about: "each symbol's daily candles, as its latest answered read that kept candles served them",
+		order: []string{"symbol", "day"}, day: "day", noAccount: true,
+	},
+	{
+		name: "price-reads", view: "price_reads", about: "the reads of daily price history, and what came of each",
+		order: []string{"answered_at", "ref"}, span: [2]string{"first_day", "last_day"}, noAccount: true,
+	},
 }
 
 // An ExportKind is one of the tables that Export writes.
@@ -160,8 +168,9 @@ type ExportOptions struct {
 	Account string
 	// From and To bound the rows' days, each "" for no bound: an entry's
 	// or a leg's day, a transaction's trade day, a file transaction's
-	// event date, a snapshot's market date, a lot's closed date; a
-	// coverage that meets them. Imports, flags and securities have no day.
+	// event date, a snapshot's market date, a lot's closed date, a
+	// candle's day; a coverage, or a price read's days asked for, that
+	// meets them. Imports, flags and securities have no day.
 	From, To nytime.Date
 	// All exports every entry in the ledger and every leg, counted or not.
 	All bool

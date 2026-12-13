@@ -1,6 +1,8 @@
 package history
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"maps"
@@ -100,6 +102,9 @@ type world struct {
 	// before, from now, by the store's clock too.
 	op  int
 	now time.Time
+	// aside holds the refs of the files the world set aside, by their
+	// bytes' SHA-256 in hex: an export of the same bytes is refused.
+	aside map[string]string
 }
 
 // worldAccounts are the world's accounts: the fixtures', so that the
@@ -214,6 +219,28 @@ func (w *world) pick(query string) (string, bool) {
 	return got[w.rnd.IntN(len(got))], true
 }
 
+// export imports the export name, of content, with o. The store knows a
+// file by its bytes, whatever its name, and refuses one whose bytes are
+// those of a file set aside, saying how to bring it back and importing
+// nothing (docs/store.md). So an export of bytes the world set aside must
+// be refused just so, and any other is imported. It returns what the
+// operation's line of the log adds.
+func (w *world) export(o ImportOptions, name, content string) string {
+	w.t.Helper()
+	sum := sha256.Sum256([]byte(content))
+	ref, aside := w.aside[hex.EncodeToString(sum[:])]
+	if !aside {
+		importFiles(w.t, w.s, o, name, content)
+		return ""
+	}
+	_, err := w.s.Import(w.t.Context(), []FileInput{{Name: name, Content: []byte(content)}}, o)
+	if want := name + " was set aside as " + ref + "; bring it back with: schwabtx import -forget " + ref +
+		" -undo; nothing was imported"; err == nil || err.Error() != want {
+		w.t.Fatalf("importing %s, the bytes of %s, set aside: %v, want %s", name, ref, err, want)
+	}
+	return ", refused: the bytes of " + ref + ", set aside"
+}
+
 // step makes one operation at random, and returns what it did, for the
 // log.
 func (w *world) step() string {
@@ -271,20 +298,21 @@ func (w *world) step() string {
 		}
 		file := name + "_XXX" + digits + "_Transactions_" + w.stamp()
 		o := ImportOptions{Account: number}
+		var refused string
 		if k == 5 {
-			importFiles(t, s, o, file+".csv", historyCSV(rows...))
+			refused = w.export(o, file+".csv", historyCSV(rows...))
 		} else {
-			importFiles(t, s, o, file+".json", historyJSON("12/29/2025", "02/09/2026", nil, rows...))
+			refused = w.export(o, file+".json", historyJSON("12/29/2025", "02/09/2026", nil, rows...))
 		}
-		return fmt.Sprintf("a History export of %d of %s's rows", len(rows), digits)
+		return fmt.Sprintf("a History export of %d of %s's rows%s", len(rows), digits, refused)
 	case 7: // a Realized export
 		var lots [][9]string
 		for _, i := range w.some(len(worldLots)) {
 			lots = append(lots, worldLots[i])
 		}
-		importFiles(t, s, ImportOptions{Account: number, Force: true}, "XXXX0"+digits+"_GainLoss_Realized_Details_"+w.stamp()+".csv",
+		refused := w.export(ImportOptions{Account: number, Force: true}, "XXXX0"+digits+"_GainLoss_Realized_Details_"+w.stamp()+".csv",
 			realizedCSV("Mon Feb 09 10:00:00 EST 2026", "12/01/2025", "02/09/2026", lots...))
-		return fmt.Sprintf("a Realized export of %d lots of %s", len(lots), digits)
+		return fmt.Sprintf("a Realized export of %d lots of %s%s", len(lots), digits, refused)
 	case 8: // the accounts shared at login, with their hashes
 		var numbers []schwab.AccountNumber
 		for _, n := range []string{individual, options, empty} {
@@ -302,6 +330,12 @@ func (w *world) step() string {
 		undo := w.rnd.IntN(3) == 0
 		if _, err := s.Forget(ctx, ref, undo); err != nil {
 			t.Fatal(err)
+		}
+		sha := storeStrings(t, s, "SELECT lower(hex(f.sha256)) FROM import_file f JOIN file_fields d ON d.file_id = f.file_id WHERE d.ref = '"+ref+"'")[0]
+		if undo {
+			delete(w.aside, sha)
+		} else {
+			w.aside[sha] = ref
 		}
 		return fmt.Sprintf("%s set aside (undo %v)", ref, undo)
 	}
@@ -377,7 +411,10 @@ func TestIncrementalEqualsRebuild(t *testing.T) {
 	for seed := range uint64(*seeds) {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
 			t.Parallel()
-			w := &world{t: t, rnd: rand.New(rand.NewPCG(seed, 1)), now: time.Date(2026, time.February, 10, 0, 0, 0, 0, time.UTC)}
+			w := &world{
+				t: t, rnd: rand.New(rand.NewPCG(seed, 1)), now: time.Date(2026, time.February, 10, 0, 0, 0, 0, time.UTC),
+				aside: map[string]string{},
+			}
 			// The store's clock is the world's: each write comes two
 			// seconds after the read it records was sent.
 			w.s = newStore(t, Options{Now: func() time.Time { return w.sent().Add(2 * time.Second) }})

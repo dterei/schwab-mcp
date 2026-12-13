@@ -310,6 +310,13 @@ func (c *call) directory(ctx context.Context) (*dirView, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.warnDirectory(v)
+	return v, nil
+}
+
+// warnDirectory adds the warnings of what v, the directory as the call
+// loaded it, could not read of the nicknames.
+func (c *call) warnDirectory(v *dirView) {
 	if v.schwabErr == nil && v.prefsErr != nil {
 		c.s.log.Warn("the preferences could not be read", "tool", c.tool, "error", v.prefsErr)
 		c.warn("nicknames_missing", "Schwab's preferences, which hold the nicknames, could not be read, so every nickname is null.")
@@ -317,7 +324,6 @@ func (c *call) directory(ctx context.Context) (*dirView, error) {
 	if len(v.prefsProblems) > 0 {
 		c.warnProblems("the preferences", [][]schwab.Problem{v.prefsProblems}, "a nickname may be missing")
 	}
-	return v, nil
 }
 
 // warnProblems adds the warning problems for records that differed from
@@ -393,6 +399,17 @@ func (v *dirView) pick(c *call, arg string, withStoreOnly bool) ([]dirAccount, e
 // digits its number ends in, or its nickname. Several that the digits
 // match, rather than a nickname, are an error that asks for more of them.
 func matches(c *call, from []dirAccount, arg string) ([]dirAccount, error) {
+	got, byDigits := matched(from, arg)
+	if byDigits {
+		return nil, c.ambiguous(arg, got, "pass more of the last digits, or the account_hash, instead")
+	}
+	return got, nil
+}
+
+// matched returns the accounts of from that arg, an account argument that
+// is not "", matches, as matches finds them, and whether they are several
+// that the digits their numbers end in match, rather than a nickname.
+func matched(from []dirAccount, arg string) ([]dirAccount, bool) {
 	var got []dirAccount
 	switch {
 	case hashLike(arg):
@@ -431,10 +448,10 @@ func matches(c *call, from []dirAccount, arg string) ([]dirAccount, error) {
 			got = byHashPrefix(from, arg) // a hash's prefix that happens to be digits alone
 		}
 		if len(got) > 1 && perr.Kind != lookup.AmbiguousNickname {
-			return nil, c.ambiguous(arg, got, "pass more of the last digits, or the account_hash, instead")
+			return got, true
 		}
 	}
-	return got, nil
+	return got, false
 }
 
 var (

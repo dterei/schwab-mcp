@@ -1,0 +1,771 @@
+{
+  "source": "store",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "values_missing",
+      "message": "Values are missing of ...398 on 1 of the 5 days, and so of the total on 1 of the 5 days, as it needs every account's value. A missing value is null, never 0; gaps says why each is missing and what fills it."
+    },
+    {
+      "code": "history_not_established",
+      "message": "Days of ...135 are rebuilt across days whose transactions only schwabtx transactions -json files give, which nothing has established whole; a file made with -types holds some types only, and would leave them wrong."
+    },
+    {
+      "code": "flows_unknown",
+      "message": "Not every flow of ...398 over these days is known, so what flowed in and out of each, and of the total, is not known: summary's inflow and outflow are null, never 0, and its refused says why."
+    }
+  ],
+  "next_cursor": null,
+  "complete": true,
+  "cut": [],
+  "rules": 1,
+  "from": "2026-11-06",
+  "to": "2026-11-10",
+  "every": "day",
+  "accounts": [
+    {
+      "account": "...135",
+      "account_hash": "742C51B544655B85F41224019A82CD7AB3C6BABDB67BF80531E82B306CB5F691",
+      "nickname": "Individual",
+      "store_ref": "A1",
+      "days": {
+        "exact": 4,
+        "rebuilt": 1,
+        "missing": 0
+      }
+    },
+    {
+      "account": "...398",
+      "account_hash": "1C56D4AFB6D63159948EDC251323B17E5BDD4905D5174675786F7C637B43EA31",
+      "nickname": "Options & Margin",
+      "store_ref": "A2",
+      "days": {
+        "exact": 4,
+        "rebuilt": 0,
+        "missing": 1
+      }
+    }
+  ],
+  "rows": [
+    {
+      "day": "2026-11-06",
+      "total": {
+        "value": 12494.69,
+        "mark": "exact",
+        "known": null,
+        "reasons": [],
+        "missing_accounts": []
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "store_ref": "A1",
+          "value": 6994.25,
+          "mark": "exact",
+          "reasons": [],
+          "detail": {
+            "cash": 1532.59,
+            "known": null,
+            "anchor": "S1",
+            "path": "at",
+            "notes": [],
+            "schwab": {
+              "snapshot": "S1",
+              "fetched_at": "2026-11-06T16:05:00-05:00",
+              "liquidation": 6997.68,
+              "difference": -3.43,
+              "prices": -3.85,
+              "window": 0.42,
+              "window_refs": [
+                "T~20261107T013000.251695b264a4"
+              ]
+            },
+            "holdings": [
+              {
+                "instrument": "AAPL",
+                "kind": "stock",
+                "quantity": 2.1788,
+                "basis": null,
+                "price": 228.00,
+                "source": "close",
+                "session": "2026-11-06",
+                "price_from": "P3",
+                "value": 496.77,
+                "schwab_value": 495.70
+              },
+              {
+                "instrument": "SWVXX",
+                "kind": "stock",
+                "quantity": 1220.89,
+                "basis": null,
+                "price": 1.00,
+                "source": "unit",
+                "session": "2026-11-06",
+                "price_from": "S1",
+                "value": 1220.89,
+                "schwab_value": 1220.89
+              },
+              {
+                "instrument": "VTI",
+                "kind": "stock",
+                "quantity": 12,
+                "basis": null,
+                "price": 312.00,
+                "source": "close",
+                "session": "2026-11-06",
+                "price_from": "P2",
+                "value": 3744.00,
+                "schwab_value": 3748.92
+              }
+            ]
+          }
+        },
+        {
+          "account": "...398",
+          "store_ref": "A2",
+          "value": 5500.44,
+          "mark": "exact",
+          "reasons": [],
+          "detail": {
+            "cash": 5210.44,
+            "known": null,
+            "anchor": "S2",
+            "path": "at",
+            "notes": [],
+            "schwab": {
+              "snapshot": "S2",
+              "fetched_at": "2026-11-06T16:05:00-05:00",
+              "liquidation": 5503.84,
+              "difference": -3.40,
+              "prices": -3.40,
+              "window": 0.00,
+              "window_refs": []
+            },
+            "holdings": [
+              {
+                "instrument": "META",
+                "kind": "stock",
+                "quantity": 1,
+                "basis": null,
+                "price": 600.00,
+                "source": "close",
+                "session": "2026-11-06",
+                "price_from": "P1",
+                "value": 600.00,
+                "schwab_value": 603.40
+              },
+              {
+                "instrument": "XYZ260619P00045000",
+                "kind": "option",
+                "quantity": -2,
+                "basis": null,
+                "price": 155.00,
+                "source": "mark",
+                "session": "2026-11-06",
+                "price_from": "S2",
+                "value": -310.00,
+                "schwab_value": -310.00
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "day": "2026-11-07",
+      "total": {
+        "value": 12494.69,
+        "mark": "exact",
+        "known": null,
+        "reasons": [],
+        "missing_accounts": []
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "store_ref": "A1",
+          "value": 6994.25,
+          "mark": "exact",
+          "reasons": [],
+          "detail": {
+            "cash": 1532.59,
+            "known": null,
+            "anchor": "S1",
+            "path": "at",
+            "notes": [],
+            "schwab": {
+              "snapshot": "S1",
+              "fetched_at": "2026-11-06T16:05:00-05:00",
+              "liquidation": 6997.68,
+              "difference": -3.43,
+              "prices": -3.85,
+              "window": 0.42,
+              "window_refs": [
+                "T~20261107T013000.251695b264a4"
+              ]
+            },
+            "holdings": [
+              {
+                "instrument": "AAPL",
+                "kind": "stock",
+                "quantity": 2.1788,
+                "basis": null,
+                "price": 228.00,
+                "source": "close",
+                "session": "2026-11-06",
+                "price_from": "P3",
+                "value": 496.77,
+                "schwab_value": 495.70
+              },
+              {
+                "instrument": "SWVXX",
+                "kind": "stock",
+                "quantity": 1220.89,
+                "basis": null,
+                "price": 1.00,
+                "source": "unit",
+                "session": "2026-11-06",
+                "price_from": "S1",
+                "value": 1220.89,
+                "schwab_value": 1220.89
+              },
+              {
+                "instrument": "VTI",
+                "kind": "stock",
+                "quantity": 12,
+                "basis": null,
+                "price": 312.00,
+                "source": "close",
+                "session": "2026-11-06",
+                "price_from": "P2",
+                "value": 3744.00,
+                "schwab_value": 3748.92
+              }
+            ]
+          }
+        },
+        {
+          "account": "...398",
+          "store_ref": "A2",
+          "value": 5500.44,
+          "mark": "exact",
+          "reasons": [],
+          "detail": {
+            "cash": 5210.44,
+            "known": null,
+            "anchor": "S2",
+            "path": "at",
+            "notes": [],
+            "schwab": {
+              "snapshot": "S2",
+              "fetched_at": "2026-11-06T16:05:00-05:00",
+              "liquidation": 5503.84,
+              "difference": -3.40,
+              "prices": -3.40,
+              "window": 0.00,
+              "window_refs": []
+            },
+            "holdings": [
+              {
+                "instrument": "META",
+                "kind": "stock",
+                "quantity": 1,
+                "basis": null,
+                "price": 600.00,
+                "source": "close",
+                "session": "2026-11-06",
+                "price_from": "P1",
+                "value": 600.00,
+                "schwab_value": 603.40
+              },
+              {
+                "instrument": "XYZ260619P00045000",
+                "kind": "option",
+                "quantity": -2,
+                "basis": null,
+                "price": 155.00,
+                "source": "mark",
+                "session": "2026-11-06",
+                "price_from": "S2",
+                "value": -310.00,
+                "schwab_value": -310.00
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "day": "2026-11-08",
+      "total": {
+        "value": 12494.69,
+        "mark": "exact",
+        "known": null,
+        "reasons": [],
+        "missing_accounts": []
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "store_ref": "A1",
+          "value": 6994.25,
+          "mark": "exact",
+          "reasons": [],
+          "detail": {
+            "cash": 1532.59,
+            "known": null,
+            "anchor": "S1",
+            "path": "at",
+            "notes": [],
+            "schwab": {
+              "snapshot": "S1",
+              "fetched_at": "2026-11-06T16:05:00-05:00",
+              "liquidation": 6997.68,
+              "difference": -3.43,
+              "prices": -3.85,
+              "window": 0.42,
+              "window_refs": [
+                "T~20261107T013000.251695b264a4"
+              ]
+            },
+            "holdings": [
+              {
+                "instrument": "AAPL",
+                "kind": "stock",
+                "quantity": 2.1788,
+                "basis": null,
+                "price": 228.00,
+                "source": "close",
+                "session": "2026-11-06",
+                "price_from": "P3",
+                "value": 496.77,
+                "schwab_value": 495.70
+              },
+              {
+                "instrument": "SWVXX",
+                "kind": "stock",
+                "quantity": 1220.89,
+                "basis": null,
+                "price": 1.00,
+                "source": "unit",
+                "session": "2026-11-06",
+                "price_from": "S1",
+                "value": 1220.89,
+                "schwab_value": 1220.89
+              },
+              {
+                "instrument": "VTI",
+                "kind": "stock",
+                "quantity": 12,
+                "basis": null,
+                "price": 312.00,
+                "source": "close",
+                "session": "2026-11-06",
+                "price_from": "P2",
+                "value": 3744.00,
+                "schwab_value": 3748.92
+              }
+            ]
+          }
+        },
+        {
+          "account": "...398",
+          "store_ref": "A2",
+          "value": 5500.44,
+          "mark": "exact",
+          "reasons": [],
+          "detail": {
+            "cash": 5210.44,
+            "known": null,
+            "anchor": "S2",
+            "path": "at",
+            "notes": [],
+            "schwab": {
+              "snapshot": "S2",
+              "fetched_at": "2026-11-06T16:05:00-05:00",
+              "liquidation": 5503.84,
+              "difference": -3.40,
+              "prices": -3.40,
+              "window": 0.00,
+              "window_refs": []
+            },
+            "holdings": [
+              {
+                "instrument": "META",
+                "kind": "stock",
+                "quantity": 1,
+                "basis": null,
+                "price": 600.00,
+                "source": "close",
+                "session": "2026-11-06",
+                "price_from": "P1",
+                "value": 600.00,
+                "schwab_value": 603.40
+              },
+              {
+                "instrument": "XYZ260619P00045000",
+                "kind": "option",
+                "quantity": -2,
+                "basis": null,
+                "price": 155.00,
+                "source": "mark",
+                "session": "2026-11-06",
+                "price_from": "S2",
+                "value": -310.00,
+                "schwab_value": -310.00
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "day": "2026-11-09",
+      "total": {
+        "value": null,
+        "mark": "missing",
+        "known": null,
+        "reasons": [
+          "account_missing"
+        ],
+        "missing_accounts": [
+          "A2"
+        ]
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "store_ref": "A1",
+          "value": 7020.74,
+          "mark": "rebuilt",
+          "reasons": [],
+          "detail": {
+            "cash": 1303.59,
+            "known": null,
+            "anchor": "S4",
+            "path": "forward",
+            "notes": [
+              "history_not_established"
+            ],
+            "schwab": null,
+            "holdings": [
+              {
+                "instrument": "AAPL",
+                "kind": "stock",
+                "quantity": 3.1788,
+                "basis": null,
+                "price": 229.10,
+                "source": "close",
+                "session": "2026-11-09",
+                "price_from": "P3",
+                "value": 728.26,
+                "schwab_value": null
+              },
+              {
+                "instrument": "SWVXX",
+                "kind": "stock",
+                "quantity": 1220.89,
+                "basis": null,
+                "price": 1.00,
+                "source": "unit",
+                "session": "2026-11-09",
+                "price_from": "S1",
+                "value": 1220.89,
+                "schwab_value": null
+              },
+              {
+                "instrument": "VTI",
+                "kind": "stock",
+                "quantity": 12,
+                "basis": null,
+                "price": 314.00,
+                "source": "close",
+                "session": "2026-11-09",
+                "price_from": "P2",
+                "value": 3768.00,
+                "schwab_value": null
+              }
+            ]
+          }
+        },
+        {
+          "account": "...398",
+          "store_ref": "A2",
+          "value": null,
+          "mark": "missing",
+          "reasons": [
+            "not_whole",
+            "before_history"
+          ],
+          "detail": {
+            "cash": null,
+            "known": null,
+            "anchor": null,
+            "path": null,
+            "notes": [],
+            "schwab": null,
+            "holdings": []
+          }
+        }
+      ]
+    },
+    {
+      "day": "2026-11-10",
+      "total": {
+        "value": 12509.63,
+        "mark": "exact",
+        "known": null,
+        "reasons": [],
+        "missing_accounts": []
+      },
+      "accounts": [
+        {
+          "account": "...135",
+          "store_ref": "A1",
+          "value": 7003.69,
+          "mark": "exact",
+          "reasons": [],
+          "detail": {
+            "cash": 1303.59,
+            "known": null,
+            "anchor": "S7",
+            "path": "at",
+            "notes": [],
+            "schwab": {
+              "snapshot": "S7",
+              "fetched_at": "2026-11-10T16:05:00-05:00",
+              "liquidation": 6996.60,
+              "difference": 7.09,
+              "prices": 7.09,
+              "window": 0.00,
+              "window_refs": []
+            },
+            "holdings": [
+              {
+                "instrument": "AAPL",
+                "kind": "stock",
+                "quantity": 3.1788,
+                "basis": null,
+                "price": 227.51,
+                "source": "close",
+                "session": "2026-11-10",
+                "price_from": "P3",
+                "value": 723.21,
+                "schwab_value": 723.21
+              },
+              {
+                "instrument": "SWVXX",
+                "kind": "stock",
+                "quantity": 1220.89,
+                "basis": null,
+                "price": 1.00,
+                "source": "unit",
+                "session": "2026-11-10",
+                "price_from": "S1",
+                "value": 1220.89,
+                "schwab_value": 1220.89
+              },
+              {
+                "instrument": "VTI",
+                "kind": "stock",
+                "quantity": 12,
+                "basis": null,
+                "price": 313.00,
+                "source": "close",
+                "session": "2026-11-10",
+                "price_from": "P2",
+                "value": 3756.00,
+                "schwab_value": 3748.92
+              }
+            ]
+          }
+        },
+        {
+          "account": "...398",
+          "store_ref": "A2",
+          "value": 5505.94,
+          "mark": "exact",
+          "reasons": [],
+          "detail": {
+            "cash": 5210.44,
+            "known": null,
+            "anchor": "S8",
+            "path": "at",
+            "notes": [
+              "unconfirmed"
+            ],
+            "schwab": {
+              "snapshot": "S8",
+              "fetched_at": "2026-11-10T16:05:00-05:00",
+              "liquidation": 5503.84,
+              "difference": 2.10,
+              "prices": 2.10,
+              "window": 0.00,
+              "window_refs": []
+            },
+            "holdings": [
+              {
+                "instrument": "META",
+                "kind": "stock",
+                "quantity": 1,
+                "basis": null,
+                "price": 605.50,
+                "source": "close",
+                "session": "2026-11-10",
+                "price_from": "P1",
+                "value": 605.50,
+                "schwab_value": 603.40
+              },
+              {
+                "instrument": "XYZ260619P00045000",
+                "kind": "option",
+                "quantity": -2,
+                "basis": null,
+                "price": 155.00,
+                "source": "mark",
+                "session": "2026-11-10",
+                "price_from": "S8",
+                "value": -310.00,
+                "schwab_value": -310.00
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "accounts": [
+      {
+        "account": "...135",
+        "store_ref": "A1",
+        "start": {
+          "day": "2026-11-06",
+          "value": 6994.25,
+          "mark": "exact"
+        },
+        "end": {
+          "day": "2026-11-10",
+          "value": 7003.69,
+          "mark": "exact"
+        },
+        "inflow": 0.00,
+        "outflow": 0.00,
+        "unknown_flows": 0,
+        "gain": 9.44,
+        "refused": [],
+        "notes": [
+          {
+            "code": "history_not_established",
+            "instruments": [],
+            "refs": [
+              "A1"
+            ],
+            "text": "Schwab ...135: the flows of 2026-11-07 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole"
+          }
+        ]
+      },
+      {
+        "account": "...398",
+        "store_ref": "A2",
+        "start": {
+          "day": "2026-11-06",
+          "value": 5500.44,
+          "mark": "exact"
+        },
+        "end": {
+          "day": "2026-11-10",
+          "value": 5505.94,
+          "mark": "exact"
+        },
+        "inflow": null,
+        "outflow": null,
+        "unknown_flows": 0,
+        "gain": null,
+        "refused": [
+          {
+            "code": "flows_unknown",
+            "instruments": [],
+            "refs": [
+              "A2"
+            ],
+            "text": "Schwab ...398: no carrier covers 2026-11-07 to 2026-11-10 of the period, so the flows of those days are not known",
+            "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-07: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+          }
+        ],
+        "notes": []
+      }
+    ],
+    "total": {
+      "start": {
+        "day": "2026-11-06",
+        "value": 12494.69,
+        "mark": "exact"
+      },
+      "end": {
+        "day": "2026-11-10",
+        "value": 12509.63,
+        "mark": "exact"
+      },
+      "inflow": null,
+      "outflow": null,
+      "unknown_flows": 0,
+      "gain": null,
+      "refused": [
+        {
+          "code": "flows_unknown",
+          "instruments": [],
+          "refs": [
+            "A2"
+          ],
+          "text": "Schwab ...398: no carrier covers 2026-11-07 to 2026-11-10 of the period, so the flows of those days are not known",
+          "fix": "export the account's History of those days on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-07: such a file covers only the days strictly between its oldest row's day and its newest's; or schwabtx edit F… -completeness complete, of a History file of those days whose completeness nothing established, if it holds every type and symbol"
+        }
+      ],
+      "notes": [
+        {
+          "code": "history_not_established",
+          "instruments": [],
+          "refs": [
+            "A1"
+          ],
+          "text": "Schwab ...135: the flows of 2026-11-07 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole"
+        }
+      ]
+    }
+  },
+  "gaps": [
+    {
+      "code": "before_history",
+      "account": "...398",
+      "store_ref": "A2",
+      "instruments": [],
+      "runs": [
+        {
+          "from": "2026-11-09",
+          "to": "2026-11-09"
+        }
+      ],
+      "days": 1,
+      "refs": [],
+      "text": "no carrier covers any day of the account, so its history, as the store holds it, holds none",
+      "fix": "export the account's History of the days before on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or, when the account held nothing before a day, as before it was opened, schwabtx edit A2 -start DATE, DATE that day, which values every day before it at 0"
+    },
+    {
+      "code": "not_whole",
+      "account": "...398",
+      "store_ref": "A2",
+      "instruments": [],
+      "runs": [
+        {
+          "from": "2026-11-09",
+          "to": "2026-11-09"
+        }
+      ],
+      "days": 1,
+      "refs": [],
+      "text": "no carrier covers any day of the account, so no path crosses it",
+      "fix": "export the account's History of the days that no carrier covers on schwab.com, of every type and no symbol, then schwabtx import -all-types FILE; or schwabtx transactions -json -n 100000 -lookback N > FILE.json, then schwabtx import FILE.json, N enough days back that the file holds a row of the account from before 2026-11-06, the first day that a path to the missing days crosses, or from before the first of the days that no carrier covers when that is later: such a file covers only the days strictly between its oldest row's day and its newest's"
+    }
+  ]
+}

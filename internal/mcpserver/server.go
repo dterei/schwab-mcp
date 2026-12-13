@@ -63,6 +63,10 @@ type Options struct {
 	// that shows the layers above it hold on their own.
 	onBackstop  func(tool string, n int)
 	backstopOff bool
+	// onValueStep is told of each step of get_value_history's work as it
+	// begins, on the work's goroutine (valueStep), so that a test can stall
+	// the work in a step, or end the call's context there.
+	onValueStep func(step string)
 }
 
 // Server is the MCP server. It is safe for concurrent use.
@@ -91,7 +95,8 @@ type Server struct {
 	fixedURIs   []string
 	uriPatterns []*regexp.Regexp
 
-	// slots holds a token for each running call that takes a slot.
+	// slots holds a token for each running call that takes a slot, until
+	// the works that it left running have stopped too (hold).
 	slots chan struct{}
 	// root is the context that every handler's context derives from; it
 	// ends at Close, or when Run's context ends.
@@ -99,7 +104,7 @@ type Server struct {
 	cancelRoot context.CancelFunc
 
 	mu      sync.Mutex
-	calls   int           // the running calls
+	calls   int           // the running calls, and those whose works run on
 	drained chan struct{} // closed when calls falls to 0, while Close waits
 
 	closeOnce sync.Once
@@ -150,6 +155,7 @@ func New(o Options) (*Server, error) {
 	s.registerTransactions()
 	s.registerOrders()
 	s.registerMarket()
+	s.registerValues()
 	return s, nil
 }
 

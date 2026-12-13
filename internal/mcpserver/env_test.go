@@ -741,8 +741,9 @@ func (e *env) unclean() []string {
 			}
 		}
 		outside := hashRun.ReplaceAllString(line, "#")
+		bare := separators.Replace(outside)
 		for i, re := range numbers {
-			if re.MatchString(outside) {
+			if strings.Contains(bare, e.planted[i]) && re.MatchString(outside) {
 				found = append(found, fmt.Sprintf("the server sent or logged the planted number %s: %.300s", e.planted[i], line))
 			}
 		}
@@ -769,6 +770,12 @@ func linesAfter(s string, from int) ([]string, int) {
 
 // hashRun is a run of 32 or more hex digits, an account hash.
 var hashRun = regexp.MustCompile(`[0-9A-Fa-f]{32,}`)
+
+// separators drops from a line every character that plantedPattern lets
+// stand between two digits, so that a line can hold a planted number only
+// if what is left of it holds the number's digits in a row: unclean runs
+// the pattern, which is slow over many lines and numbers, only then.
+var separators = strings.NewReplacer(" ", "", "\t", "", "-", "", "\u2013", "", "\u2014", "")
 
 // plantedPattern matches n at digit boundaries, written plainly or with
 // up to three spaces, or a dash with a space or none on each side, between
@@ -947,5 +954,40 @@ func TestUncleanReadsEachLineOnce(t *testing.T) {
 	fmt.Fprintln(e.logs, `4321`)
 	if found := e.unclean(); len(found) != 1 {
 		t.Errorf("a line finished after a scan: %v", found)
+	}
+}
+
+// The leak scan finds a planted number written plainly or as mask.Text
+// reads one, its digits grouped by up to three spaces or a tab, or by a
+// dash, an en dash or an em dash with a space or none on each side; and
+// not one grouped by more, one that more digits run on from, or one that
+// an account hash holds.
+func TestUncleanFindsWrittenNumbers(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, withoutStore())
+	e.plant("76543218")
+	if found := e.unclean(); len(found) != 0 {
+		t.Fatalf("a new server: %v", found)
+	}
+	for line, want := range map[string]int{
+		"number=76543218":     1,
+		"number=7654 3218":    1,
+		"number=7654   3218":  1,
+		"number=7654\t3218":   1,
+		"number=76 54 32 18":  1,
+		"number=7654-3218":    1,
+		"number=7654 - 3218":  1,
+		"number=7654–3218":    1,
+		"number=7654 — 3218":  1,
+		"number=7654    3218": 0,
+		"number=7654--3218":   0,
+		"number=176543218":    0,
+		"number=765432189":    0,
+		"hash=a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d676543218c9d0e1f2": 0,
+	} {
+		fmt.Fprintln(e.logs, line)
+		if found := e.unclean(); len(found) != want {
+			t.Errorf("%q: found %d, want %d: %v", line, len(found), want, found)
+		}
 	}
 }

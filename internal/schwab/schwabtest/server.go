@@ -125,6 +125,13 @@ type Server struct {
 	preference string // SetUserPreference's body
 	rules      TransactionRules
 	quotes     []*quote // the quote book (marketdata.go), in the order set
+	// dailyBars are the candles that SetDailyBars set, by symbol, each
+	// symbol's in order of day; historyAnswers are what
+	// SetPriceHistoryAnswer set, by kind; and dayPhases is whether
+	// SetDayPhases is on (marketdata.go).
+	dailyBars      map[string][]DailyBar
+	historyAnswers map[string]HistoryAnswer
+	dayPhases      bool
 	// chains are the option chains (chains.go) by symbol, and
 	// expirations the bodies of the expiration chains by symbol.
 	chains      map[string]*chain

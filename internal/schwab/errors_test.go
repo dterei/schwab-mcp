@@ -244,3 +244,31 @@ func TestSaid(t *testing.T) {
 		}
 	}
 }
+
+// Compose applies its function to Schwab's own words alone, what Said
+// returns, the code and the nested code, and keeps the status, the tries,
+// the correlation ID and the reference as sent; with the words as they
+// are, it writes what Error does.
+func TestErrorCompose(t *testing.T) {
+	marked := func(s string) string { return "<" + s + ">" }
+	for _, tc := range []struct {
+		e    *Error
+		want string
+	}{
+		{
+			&Error{Status: 403, Tries: 2, Message: "denied 61803398", CorrelID: "00000000-0000-4000-8000-000000000003", Reference: "18.9efa3f17.1792539138.32dec4a"},
+			"HTTP 403 from Schwab after 2 tries: <denied 61803398> (correlation ID 00000000-0000-4000-8000-000000000003) (reference #18.9efa3f17.1792539138.32dec4a)",
+		},
+		{&Error{Status: 401, Code: "invalid_client", Message: "Unauthorized"}, "HTTP 401 from Schwab: <Unauthorized> (<invalid_client>)"},
+		{&Error{Status: 400, Code: "unsupported_token_type", Detail: "invalid_grant"}, "HTTP 400 from Schwab: <unsupported_token_type> (<invalid_grant>)"},
+		{&Error{Status: 502, Code: "protocol.http.TooBigBody"}, "HTTP 502 from Schwab: <protocol.http.TooBigBody>"},
+		{&Error{Status: 503, CorrelID: "c-1"}, "HTTP 503 from Schwab (correlation ID c-1)"},
+	} {
+		if got := tc.e.Compose(marked); got != tc.want {
+			t.Errorf("Compose: %q\nwant %q", got, tc.want)
+		}
+		if got, want := tc.e.Compose(func(s string) string { return s }), tc.e.Error(); got != want || got != strings.NewReplacer("<", "", ">", "").Replace(tc.want) {
+			t.Errorf("Compose with the words as they are: %q, Error: %q", got, want)
+		}
+	}
+}

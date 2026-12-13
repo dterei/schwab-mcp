@@ -75,7 +75,15 @@ type Error struct {
 	Body string
 }
 
-func (e *Error) Error() string {
+func (e *Error) Error() string { return e.Compose(func(s string) string { return s }) }
+
+// Compose returns what Error does, with words applied to Schwab's own words
+// in it: what Said returns, the error code and the code nested in an OAuth
+// error's description. Those may quote what the request sent, such as an
+// account number, so a caller that shows them masks them as free text
+// (mask.Text); the status, the tries, the correlation ID and the reference
+// stay as sent, so that the user can quote them to Schwab.
+func (e *Error) Compose(words func(string) string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "HTTP %d from Schwab", e.Status)
 	if e.Tries > 1 {
@@ -83,13 +91,13 @@ func (e *Error) Error() string {
 	}
 	switch said := e.Said(); {
 	case said != "" && e.Code != "":
-		fmt.Fprintf(&b, ": %s (%s)", said, e.Code)
+		fmt.Fprintf(&b, ": %s (%s)", words(said), words(e.Code))
 	case said != "":
-		b.WriteString(": " + said)
+		b.WriteString(": " + words(said))
 	case e.Detail != "":
-		fmt.Fprintf(&b, ": %s (%s)", e.Code, e.Detail)
+		fmt.Fprintf(&b, ": %s (%s)", words(e.Code), words(e.Detail))
 	case e.Code != "":
-		b.WriteString(": " + e.Code)
+		b.WriteString(": " + words(e.Code))
 	}
 	if e.CorrelID != "" {
 		fmt.Fprintf(&b, " (correlation ID %s)", e.CorrelID)

@@ -1306,7 +1306,7 @@ func TestOlderWindows(t *testing.T) {
 func TestTransactionsStoreStates(t *testing.T) {
 	t.Parallel()
 	newer := storeCopy(t)
-	exec(t, rawStore(t, newer), "PRAGMA user_version = 2")
+	exec(t, rawStore(t, newer), "PRAGMA user_version = 99")
 	e := newEnv(t, withStore(newer))
 	r := e.call("get_transactions", `{"from":"2025-01-01","to":"2025-12-31"}`)
 	if r.isError || !slices.Contains(r.warnings(), "store_unavailable") || !strings.Contains(r.text, "[store_newer]") ||

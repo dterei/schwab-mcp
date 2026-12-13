@@ -11,7 +11,8 @@ import (
 
 // schwabtx flows prints each account's external flows, its sums and the
 // total's, and what a return over them should say; -json the same as
-// JSON; an account the store does not hold is refused.
+// JSON, with each flow's cash besides its shares and each share's
+// instrument; an account the store does not hold is refused.
 func TestFlows(t *testing.T) {
 	offline(t)
 	newStoreFile(t)
@@ -39,10 +40,12 @@ func TestFlows(t *testing.T) {
 		Flows []struct {
 			Ref     string   `json:"ref"`
 			Amount  *float64 `json:"amount"`
+			Cash    *float64 `json:"cash"`
 			InTotal bool     `json:"in_total"`
 			Shares  []struct {
-				Symbol   string   `json:"symbol"`
-				Quantity *float64 `json:"quantity"`
+				Symbol     string   `json:"symbol"`
+				Instrument string   `json:"instrument"`
+				Quantity   *float64 `json:"quantity"`
 			} `json:"shares"`
 		} `json:"flows"`
 		Inflow   float64 `json:"inflow"`
@@ -59,7 +62,9 @@ func TestFlows(t *testing.T) {
 		t.Errorf("flows -json -from:\n%s", out)
 	}
 	if r.Flows[0].Shares == nil || len(r.Flows[0].Shares) != 0 || len(r.Flows[1].Shares) != 1 ||
-		r.Flows[1].Shares[0].Symbol != "XYZ" || r.Flows[1].Shares[0].Quantity == nil || *r.Flows[1].Shares[0].Quantity != 10 {
+		r.Flows[1].Shares[0].Symbol != "XYZ" || r.Flows[1].Shares[0].Quantity == nil || *r.Flows[1].Shares[0].Quantity != 10 ||
+		r.Flows[1].Shares[0].Instrument != "XYZ" || r.Flows[0].Cash == nil || *r.Flows[0].Cash != -1000 ||
+		r.Flows[1].Cash == nil || *r.Flows[1].Cash != 0 {
 		t.Errorf("flows -json -from, the shares:\n%s", out)
 	}
 	if _, _, err := runTx(t, "flows", "-account", "999"); err == nil {
@@ -72,14 +77,15 @@ func TestFlows(t *testing.T) {
 
 // The table lists the shares of each security a flow moved, joined by
 // commas, a quantity that the store could not read exactly as ?; -json
-// lists them, that quantity null, and none for cash.
+// lists them, that quantity null, each with its instrument, and none for
+// cash, and gives each flow the cash it moved besides its shares.
 func TestWriteFlowsShares(t *testing.T) {
-	five, cents := int64(5_000_000), int64(500_000)
+	five, cents, none := int64(5_000_000), int64(500_000), int64(0)
 	r := &history.FlowReport{Flows: []history.CashFlow{
-		{AccountID: 1, Account: "Schwab ...135", Ref: "T101", Day: "2025-01-06", Category: "deposit", Cents: &cents},
+		{AccountID: 1, Account: "Schwab ...135", Ref: "T101", Day: "2025-01-06", Category: "deposit", Cents: &cents, CashCents: &cents},
 		{
-			AccountID: 1, Account: "Schwab ...135", Ref: "T102", Day: "2025-03-11", Category: "transfer_in",
-			Shares: []history.FlowShares{{Symbol: "META", QuantityMicros: &five}, {Symbol: "AAPL"}},
+			AccountID: 1, Account: "Schwab ...135", Ref: "T102", Day: "2025-03-11", Category: "transfer_in", CashCents: &none,
+			Shares: []history.FlowShares{{Symbol: "META", Instrument: "META", QuantityMicros: &five}, {Symbol: "AAPL", Instrument: "AAPL"}},
 		},
 	}}
 	var b bytes.Buffer
@@ -93,9 +99,11 @@ func TestWriteFlowsShares(t *testing.T) {
 	}
 	var j struct {
 		Flows []struct {
+			Cash   *float64 `json:"cash"`
 			Shares []struct {
-				Symbol   string   `json:"symbol"`
-				Quantity *float64 `json:"quantity"`
+				Symbol     string   `json:"symbol"`
+				Instrument string   `json:"instrument"`
+				Quantity   *float64 `json:"quantity"`
 			} `json:"shares"`
 		} `json:"flows"`
 	}
@@ -104,7 +112,8 @@ func TestWriteFlowsShares(t *testing.T) {
 	}
 	if len(j.Flows) != 2 || j.Flows[0].Shares == nil || len(j.Flows[0].Shares) != 0 || len(j.Flows[1].Shares) != 2 ||
 		j.Flows[1].Shares[0].Quantity == nil || *j.Flows[1].Shares[0].Quantity != 5 || j.Flows[1].Shares[1].Symbol != "AAPL" ||
-		j.Flows[1].Shares[1].Quantity != nil {
+		j.Flows[1].Shares[1].Quantity != nil || j.Flows[1].Shares[0].Instrument != "META" || j.Flows[1].Shares[1].Instrument != "AAPL" ||
+		j.Flows[0].Cash == nil || *j.Flows[0].Cash != 5000 || j.Flows[1].Cash == nil || *j.Flows[1].Cash != 0 {
 		t.Errorf("the JSON:\n%s", b.String())
 	}
 }

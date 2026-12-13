@@ -8,17 +8,25 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dterei/schwab-mcp/internal/nytime"
 )
 
-// volume runs TestVolume, which takes minutes: by hand, and in make volume.
-var volume = flag.Bool("history.volume", false, "TestVolume: run it (a year of History exports and five years of snapshots)")
+// volume runs TestVolume, which takes minutes, and TestPricesViewOneBasis
+// at the scale of a real store: by hand, and in make volume.
+var volume = flag.Bool("history.volume", false, "TestVolume: run it (a year of History exports, five years of snapshots, "+
+	"a year of candles of 100 tickers and the valuation's input); "+
+	"TestPricesViewOneBasis: read 30 symbols of 27 years")
 
 // The store holds a real history's volume (23 of the design): a year of
 // History exports of 3,000 rows a quarter (one export of 1,000 rows a
 // month, below the cap of an export) and a snapshot file of five years, a
 // line each evening, in one import; derived as it is written, it is what a
-// rebuild derives; Check finds it sound; and every table exports. It runs
-// only with -history.volume, and logs how long each step took.
+// rebuild derives; Check finds it sound; every table exports; and, with a
+// year of daily candles of each of the 100 tickers that it trades read
+// twice, the valuation's input of every account holds every row, snapshot
+// and candle. It runs only with -history.volume, and logs how long each step
+// took.
 func TestVolume(t *testing.T) {
 	if !*volume {
 		t.Skip("a test of volume: run it with -history.volume, or make volume")
@@ -111,4 +119,47 @@ func TestVolume(t *testing.T) {
 		}
 	}
 	took("exporting every table")
+
+	// A year of daily candles of each of the 100 tickers that the rows buy
+	// and sell, each read twice alike, as runs of schwabtx prices on two
+	// days read them.
+	var sessions []nytime.Date
+	for d := time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC); d.Year() == 2025; d = d.AddDate(0, 0, 1) {
+		if d.Weekday() != time.Saturday && d.Weekday() != time.Sunday {
+			sessions = append(sessions, nytime.Date(d.Format(time.DateOnly)))
+		}
+	}
+	for i := range 250 {
+		if i%5 > 1 {
+			continue // its rows are dividends, which move no shares
+		}
+		symbol := fmt.Sprintf("S%03d", i)
+		candles := make([]candle, len(sessions))
+		for j, d := range sessions {
+			candles[j] = candle{day: d, close: float64(1000+i*7+j%50) / 100, volume: int64(1000 + j)}
+		}
+		body := candlesJSON(symbol, candles...)
+		for n := range 2 {
+			answered := time.Date(2026, time.January, 5+n, 18, 0, 0, 0, time.UTC)
+			recordPrices(t, s, priceRead(t, symbol, sessions[0], sessions[len(sessions)-1], answered, body))
+		}
+	}
+	took(fmt.Sprintf("recording two reads of %d candles of each of 100 tickers", len(sessions)))
+	in, err := s.ValuationInput(ctx, ValuationQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	took("reading the valuation's input")
+	positions, bars := 0, 0
+	for _, v := range in.Snapshots {
+		positions += len(v.Positions)
+	}
+	for _, p := range in.Prices {
+		bars += len(p.Bars)
+	}
+	if len(in.Rows) != 12_000 || len(in.Snapshots) != len(accounts)*1826 || bars != 100*len(sessions) {
+		t.Errorf("the input holds %d rows, %d snapshots and %d candles", len(in.Rows), len(in.Snapshots), bars)
+	}
+	t.Logf("the input holds %d rows, %d snapshots of %d positions, %d instruments and %d candles of %d tickers",
+		len(in.Rows), len(in.Snapshots), positions, len(in.Instruments), bars, len(in.Prices))
 }

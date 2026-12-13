@@ -476,7 +476,7 @@ func TestListAccountsShowsTheStoresAccounts(t *testing.T) {
 func TestListAccountsWithoutTheStore(t *testing.T) {
 	t.Parallel()
 	path := storeCopy(t)
-	exec(t, rawStore(t, path), "PRAGMA user_version = 2")
+	exec(t, rawStore(t, path), "PRAGMA user_version = 99")
 	r := newEnv(t, withStore(path)).call("list_accounts", `{}`)
 	if r.isError || accountsOf(t, r)["...135"]["store_ref"] != nil || !slices.Contains(r.warnings(), "store_unavailable") ||
 		!strings.Contains(r.text, "written by a newer schwabtx") {
@@ -504,7 +504,7 @@ func TestListAccountsQuotesErrorsWhole(t *testing.T) {
 	notReady := newEnv(t)
 	notReady.fake.Override(schwabtest.AccountNumbersRoute, schwabtest.Whitelabel)
 	newer := storeCopy(t)
-	exec(t, rawStore(t, newer), "PRAGMA user_version = 2")
+	exec(t, rawStore(t, newer), "PRAGMA user_version = 99")
 	newerStore := newEnv(t, withStore(newer))
 	for _, tc := range []struct {
 		e            *env

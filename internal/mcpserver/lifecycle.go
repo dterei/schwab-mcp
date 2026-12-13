@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"runtime/debug"
+	"sync"
 	"time"
 )
 
 // The server's lifecycle (design 5.5 to 5.8): the root context that every
 // handler's context derives from, the slots that bound how many calls run
-// at once, each call's budget, and the one place that starts a goroutine.
+// at once, what a call holds until its work stops, each call's budget, and
+// the one place that starts a goroutine.
 
 // safeGo runs f in a goroutine of its own, the only way the server starts
 // one, and sends what it returns, or the panic it recovered as an error,
@@ -42,7 +44,8 @@ func (s *Server) rootContext(ctx context.Context) (context.Context, context.Canc
 }
 
 // begin marks a call as running until the function it returns is called,
-// so that Close can wait for the calls to end.
+// once the call and the works that it left running have ended (hold), so
+// that Close can wait for them.
 func (s *Server) begin() func() {
 	s.mu.Lock()
 	s.calls++
@@ -55,6 +58,55 @@ func (s *Server) begin() func() {
 			close(s.drained)
 			s.drained = nil
 		}
+	}
+}
+
+// A hold is what a call keeps until it has ended and every work that it
+// left running has stopped (keep): its place among the running calls that
+// Close waits for, and its slot. A call of get_value_history answers by
+// its deadline though its work, stuck in a step that does not check the
+// call's context, runs on to its next check; until then the work keeps
+// what the call held, so that no more calls and works run at once than the
+// slots allow, and Close waits for the work as for a running call.
+type hold struct {
+	mu sync.Mutex
+	// n counts the call, until it ends, and each work that it left running.
+	n int
+	// ends give back what the call holds, in the order it took them.
+	ends []func()
+}
+
+// newHold returns the hold of a call that has taken what end gives back.
+func newHold(end func()) *hold { return &hold{n: 1, ends: []func(){end}} }
+
+// add adds end, which gives back something more that the call has taken.
+func (h *hold) add(end func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ends = append(h.ends, end)
+}
+
+// keep keeps what h holds for a work that the call starts, until the
+// function it returns is called, once the work has stopped.
+func (h *hold) keep() func() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.n++
+	return sync.OnceFunc(h.drop)
+}
+
+// drop ends what the call, or one of its works, keeps; the last gives back
+// what h holds, in the order the call took it.
+func (h *hold) drop() {
+	h.mu.Lock()
+	h.n--
+	var ends []func()
+	if h.n == 0 {
+		ends, h.ends = h.ends, nil
+	}
+	h.mu.Unlock()
+	for _, end := range ends {
+		end()
 	}
 }
 
@@ -96,9 +148,10 @@ func (c *call) roomForMore() bool {
 const closeWait = 200 * time.Millisecond
 
 // Close ends the root context, so that every running handler ends, waits
-// at most 200 ms for them, and closes the store's reader, waiting at most
-// 200 ms for that, and logging what went wrong. A call that comes
-// afterwards finds its context ended.
+// at most 200 ms for them, and for the works that their calls left running
+// (hold), and closes the store's reader, waiting at most 200 ms for that,
+// and logging what went wrong. A call that comes afterwards finds its
+// context ended.
 func (s *Server) Close() error {
 	s.closeOnce.Do(func() {
 		s.cancelRoot()
