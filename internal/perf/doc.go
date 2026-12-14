@@ -63,9 +63,13 @@
 // flow may leave far from the true time-weighted return, as 11.54%
 // against 0.495% when 1,000.00 is held for 29 days and 100,000.00 put in
 // on the 30th, a day that earns 0.495%. Its text names the days of each
-// Large run, up to three, or past three how many there are, says that a
-// value is needed on them, and names the schwabtx values -gaps that says
-// what fills them. Days without a value that hold no flow leave a return
+// Large run that the engine reaches, up to three, or past three how many
+// there are, says that a value is needed on them, and names the schwabtx
+// values -gaps that says what fills them. Of such a return, the engine
+// reaches every run of the period but when the one rate loses more than
+// all of the capital over a Large run: it stops at that run, so that the
+// runs after it are in neither the text nor Gaps until that run's days
+// have a value. Days without a value that hold no flow leave a return
 // exact, and the money-weighted return, which needs no value between the
 // period's ends, is given whatever the days between them hold.
 //

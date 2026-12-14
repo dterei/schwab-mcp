@@ -1360,7 +1360,9 @@ total: from 100.00 exact to 0.00 exact, in 141.00, out 239.00, gain -2.00
 // docs/store.md's list of perf -json's fields gives a gap its own entry,
 // nested under time_weighted's, which names from, to and large as its
 // fields and says what each is, and that a large one leaves the return
-// with no figure, which is never approximate; the rules' table of codes
+// with no figure, which is never approximate; that the gaps of large_gap
+// stop at a large run over which the one rate loses more than all of the
+// capital, as TestLargeGap of internal/perf holds; the rules' table of codes
 // has large_gap's row; the JSON of a gap that the section shows is what
 // -json writes of ...004; and what the list says that the table writes of
 // a row's gaps is what gapLines writes: a line of each of up to three
@@ -1532,6 +1534,8 @@ total: from 4000.00 exact to 7250.00 exact, in 3150.00, out 0.00, gain 100.00
 		"and `from` the day of the value before the run, or, when nothing was held on that day, the day before the run's first flow,",
 		"so that the days without a value that the gap bridges are those between `from` and `to`.",
 		"`large` is true when one of its flows was 10% or more of its capital, and then the time-weighted return has no figure, `large_gap`.",
+		"or, of `large_gap`, would bridge, up to and with a large run over which the one rate loses more than all of the capital, " +
+			"when it does, at which the return stops;",
 		"`approximate`, which covers both `cumulative_pct` and `annual_pct`, true when it has a figure and `gaps` holds any;",
 		"Of a row that has a figure, with three runs or fewer, the table writes a line of each, `the days between FROM and TO have no value`, " +
 			"and of a row with more, one line that counts them, `N runs of days without a value hold a flow`, " +
