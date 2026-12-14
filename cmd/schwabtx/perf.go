@@ -354,6 +354,8 @@ func writePerfJSON(w io.Writer, path string, in *history.ValuationInput, s *valu
 		Code string `json:"code"`
 		Text string `json:"text"`
 	}
+	// A gapJSON is a returns.Gap: the days without a value that it bridges
+	// are those between From and To, the day of the value after them.
 	type gapJSON struct {
 		From  string `json:"from"`
 		To    string `json:"to"`

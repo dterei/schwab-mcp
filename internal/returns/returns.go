@@ -76,7 +76,12 @@ type TWR struct {
 	UndefinedFrom, UndefinedTo nytime.Date
 }
 
-// A Gap is a run of days without a value, (From, To], that a flow fell in.
+// A Gap is a run of days without a value that TimeWeighted bridges by
+// Modified Dietz, because a flow fell in the run or on the day of the value
+// after it, as (From, To]: To is the day of the value after the run, whose
+// flows the Gap holds, and From the day of the value before the run, or,
+// when nothing was held on that day, the day before the run's first flow.
+// The days without a value that it bridges are those between From and To.
 type Gap struct {
 	From, To nytime.Date
 	// Large says that a flow in it was 10% or more of its average capital,

@@ -2492,10 +2492,17 @@ result, not even the total's.
   `text`, which say why the figure beside each is null, and are null when
   it is not, the same code in both when the return has no figure; `from`,
   `to`, `days` and `held_days`, the days it is over and how many of them it
-  counts, null when it has no figure; `approximate`, true when it bridges a
-  run of days without a value that holds a flow, which covers both
-  `cumulative_pct` and `annual_pct`; and `gaps`, each such run, `from`,
-  `to` and `large`, a flow in it of 10% or more of its capital;
+  counts, null when it has no figure; `approximate`, which covers both
+  `cumulative_pct` and `annual_pct`, true when `gaps` holds any; and
+  `gaps`, each run of days without a value that it bridges by Modified
+  Dietz, because a flow fell in the run or on the day of the value after
+  it, as (`from`, `to`]: `to` is the day of the value after the run, whose
+  flows the gap holds, and `from` the day of the value before the run, or,
+  when nothing was held on that day, the day before the run's first flow,
+  so that the days without a value that the gap bridges are those between
+  `from` and `to`, which the table's line of it writes
+  `the days between FROM and TO have no value`; and `large`, true when one
+  of its flows was 10% or more of its capital;
 - `money_weighted`: `cumulative_pct`, the return over the days of its cash,
   and `annual_pct`, its rate a year, the XIRR; `none` and `annual_none`, as
   the time-weighted return's; `from`, `to` and `days`, the first and the

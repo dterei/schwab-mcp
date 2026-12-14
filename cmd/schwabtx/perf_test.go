@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1337,6 +1338,116 @@ total: from 100.00 exact to 0.00 exact, in 141.00, out 239.00, gain -2.00
 			t.Fatalf("%s, as JSON: %v", c.name, err)
 		}
 		samePerfJSON(t, c.name+", as JSON", j.String(), store, in, valuation.Version, "2026-11-10", c.rep)
+	}
+}
+
+// perf -json gives each gap of a time-weighted return as docs/store.md
+// says, (from, to]: to, the day of the value after a run of days without a
+// value, whose flows the gap holds, even when they fall on that day alone;
+// from, the day of the value before the run, or, when nothing was held on
+// that day, the day before the run's first flow; so that the days without
+// a value that the gap bridges are those between from and to. Of a series
+// whose days from 2026-03-02 to 2026-03-09 have no value, ...001 puts
+// 1,000.00 in on 2026-03-05; so does ...002, which held nothing on
+// 2026-03-01; ...003 puts 50.00 in on 2026-03-10, too little to be large;
+// and the total holds all three flows. docs/store.md's list of perf
+// -json's fields says what from and to are.
+func TestPerfJSONGaps(t *testing.T) {
+	t.Parallel()
+	// days returns the days of an account, or of the total, worth start
+	// cents on 2026-03-01 and end on 2026-03-10, with no value between
+	// them, each day covered.
+	days := func(start, end int64) []valuation.Day {
+		var out []valuation.Day
+		for i := 1; i <= 10; i++ {
+			d := valuation.Day{Day: nytime.Date(fmt.Sprintf("2026-03-%02d", i)), Mark: valuation.Missing, Covered: true}
+			switch i {
+			case 1:
+				d.Mark, d.Cents = valuation.Exact, new(start)
+			case 10:
+				d.Mark, d.Cents = valuation.Exact, new(end)
+			}
+			out = append(out, d)
+		}
+		return out
+	}
+	deposit := func(id int64, ref string, day nytime.Date, cents int64) history.CashFlow {
+		return history.CashFlow{AccountID: id, Ref: ref, Day: day, Cents: new(cents), CashCents: new(cents)}
+	}
+	flows := []history.CashFlow{
+		deposit(1, "C1", "2026-03-05", 100_000), deposit(2, "C2", "2026-03-05", 100_000), deposit(3, "C3", "2026-03-10", 5_000),
+	}
+	s := &valuation.Series{
+		Version: valuation.Version, From: "2026-03-01", To: "2026-03-10",
+		Accounts: []valuation.AccountSeries{
+			{AccountID: 1, Label: "Schwab ...001", Days: days(100_000, 201_000), Flows: flows[:1]},
+			{AccountID: 2, Label: "Schwab ...002", Days: days(0, 101_000), Flows: flows[1:2]},
+			{AccountID: 3, Label: "Schwab ...003", Days: days(100_000, 110_000), Flows: flows[2:]},
+		},
+		Total: days(200_000, 412_000), TotalFlows: flows,
+	}
+	rep, err := perf.Of(context.Background(), s, perf.PeriodOf(s, perf.Ask{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := &history.ValuationInput{Accounts: []history.ValAccount{{ID: 1, Masked: "...001"}, {ID: 2, Masked: "...002"}, {ID: 3, Masked: "...003"}}}
+	var b bytes.Buffer
+	if err := writePerfJSON(&b, filepath.Join(t.TempDir(), "history.db"), in, s, rep, "2026-03-10"); err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Results []struct {
+			Label        string `json:"label"`
+			TimeWeighted struct {
+				Approximate bool `json:"approximate"`
+				Gaps        []struct {
+					From  string `json:"from"`
+					To    string `json:"to"`
+					Large bool   `json:"large"`
+				} `json:"gaps"`
+			} `json:"time_weighted"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(b.Bytes(), &out); err != nil {
+		t.Fatalf("perf -json is not JSON: %v\n%s", err, b.String())
+	}
+	var got []string
+	for _, r := range out.Results {
+		line := []string{fmt.Sprintf("%s, approximate %v:", r.Label, r.TimeWeighted.Approximate)}
+		for _, g := range r.TimeWeighted.Gaps {
+			line = append(line, fmt.Sprintf("(%s, %s]", g.From, g.To))
+			if g.Large {
+				line = append(line, "large")
+			}
+		}
+		got = append(got, strings.Join(line, " "))
+	}
+	if want := []string{
+		"Schwab ...001, approximate true: (2026-03-01, 2026-03-10] large",
+		"Schwab ...002, approximate true: (2026-03-04, 2026-03-10] large",
+		"Schwab ...003, approximate true: (2026-03-01, 2026-03-10]",
+		"total, approximate true: (2026-03-01, 2026-03-10] large",
+	}; !slices.Equal(got, want) {
+		t.Errorf("perf -json's gaps:\n%s\nwant\n%s\nin:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), b.String())
+	}
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "store.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// fields is the list of the time-weighted return's fields under perf
+	// -json, its words joined by single spaces.
+	_, fields, _ := strings.Cut(strings.Join(strings.Fields(string(doc)), " "), "### `perf -json`")
+	_, fields, _ = strings.Cut(fields, "- `time_weighted`:")
+	fields, _, _ = strings.Cut(fields, "- `money_weighted`:")
+	for _, says := range []string{
+		"because a flow fell in the run or on the day of the value after it, as (`from`, `to`]: " +
+			"`to` is the day of the value after the run, whose flows the gap holds,",
+		"and `from` the day of the value before the run, or, when nothing was held on that day, the day before the run's first flow,",
+		"so that the days without a value that the gap bridges are those between `from` and `to`",
+	} {
+		if !strings.Contains(fields, says) {
+			t.Errorf("docs/store.md's list of the time-weighted return's fields under perf -json does not say %q; it says:\n%s", says, fields)
+		}
 	}
 }
 
