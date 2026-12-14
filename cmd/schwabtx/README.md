@@ -368,6 +368,7 @@ schwabtx export -format ghostfolio > ghostfolio.json
 schwabtx prices                    # Schwab's daily prices of what your accounts held (logs in)
 schwabtx values                    # what each account was worth at the end of each day
 schwabtx values -gaps              # why a day has no value, each with the command that fills it
+schwabtx perf                      # each account's return over a period, and the total's
 schwabtx store backup ~/history-backup.db
 ```
 
@@ -637,6 +638,43 @@ store holds. [docs/store.md](../../docs/store.md#values) has the rules.
                   the gaps; with -on, the day's holdings too
 ```
 
+### schwabtx perf
+
+```
+schwabtx perf [-store PATH] [-account ACCOUNTS] [-from DATE] [-to DATE]
+```
+
+Prints each of your accounts' return over a period, and their total's:
+time-weighted, which leaves aside when money came in or went out, and so
+judges the investments, and money-weighted, which counts it, and so is what
+your own money earned; each with its rate a year, given only over a year
+or more, and the gain. The return runs from the value at the end of
+`-from` to the value at the end of `-to`; by default, from the first to
+the last day on which the total has a value, which is a day on which every
+account has one. An end that you give is never moved, and one that has not
+ended is refused. The table writes each rate as a percent, after `~` when
+the time-weighted return bridges days without a value, or `-` when there
+is none; under it, each `-` has a line that says why, and values' summary
+of each row gives the gain, the refusals with the commands that fix them,
+the days that the return bridges with the command that fills them, and a
+close that may yet change a figure. It reads the store only, offline, as
+`schwabtx values` does. [docs/store.md](../../docs/store.md#performance)
+has the rules.
+
+```
+-store PATH       the store's file
+-account ACCOUNTS only these accounts, comma-separated (default: all)
+-from DATE        the base day: the return runs from the value at the end of this day
+                  (default: the first day that the total has a value)
+-to DATE          the last day (default: the last day that the total has a value; never
+                  a day that has not ended)
+```
+
+```sh
+schwabtx perf                                             # each account and the total, over the days the total has a value
+schwabtx perf -account A3 -from 2025-12-31 -to 2026-06-30 # A3's first half of 2026, from the end of 2025-12-31
+```
+
 ### schwabtx prices
 
 ```
@@ -755,8 +793,8 @@ stores copied from a new one: imports of snapshots, `-json` output and
 History exports, what status reviews and edit settles, exports, backups and
 restores, the store's own files refused as inputs and outputs, `prices`
 against the fake's daily bars and refusals, `values` of a consistent store
-and of the demo store to the cent, and no full account number in their
-output. They also run the scheduler
+and of the demo store to the cent, `perf` of the consistent store, and no
+full account number in their output. They also run the scheduler
 scripts as a scheduler would: `snapshot.sh` on Linux and macOS,
 `snapshot.ps1` with each PowerShell on Windows.
 

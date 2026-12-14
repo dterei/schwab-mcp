@@ -291,8 +291,9 @@ func valuesStore(t *testing.T, store string) (twin string) {
 // the 250.00 in a gain of 267.28; what flowed in and out of them is -, not
 // known, rather than nothing. Valued with -store, as the store that a
 // command opens without -store is not, every command that it prints names
-// it, in the text and in -json. No output holds a full account number. The
-// cases run side by side, as subtests.
+// it, in the text and in -json. schwabtx perf runs on the store and the
+// twin as testPerf says. No output, of values or of perf, holds a full
+// account number. The cases run side by side, as subtests.
 func TestValues(t *testing.T) {
 	valuesFake(t)
 	twin := valuesStore(t, newStoreFile(t))
@@ -300,14 +301,19 @@ func TestValues(t *testing.T) {
 		mu      sync.Mutex
 		outputs []string
 	)
-	values := func(t *testing.T, args ...string) (string, error) {
-		t.Helper()
-		stdout, stderr, err := runTx(t, append([]string{"values"}, args...)...)
-		mu.Lock()
-		outputs = append(outputs, stdout+stderr+fmt.Sprint(err))
-		mu.Unlock()
-		return stdout, err
+	// command returns a run of schwabtx cmd with args, which keeps what it
+	// printed for the scan below.
+	command := func(cmd string) func(t *testing.T, args ...string) (string, error) {
+		return func(t *testing.T, args ...string) (string, error) {
+			t.Helper()
+			stdout, stderr, err := runTx(t, append([]string{cmd}, args...)...)
+			mu.Lock()
+			outputs = append(outputs, stdout+stderr+fmt.Sprint(err))
+			mu.Unlock()
+			return stdout, err
+		}
 	}
+	values := command("values")
 	// The parallel subtests end after this function returns, and so before
 	// its cleanups.
 	t.Cleanup(func() {
@@ -1325,6 +1331,10 @@ A2 not_whole [] [[2026-11-09 2026-11-09]], days 1, recovers 0: export the accoun
 A3 no_anchor [S3 S6 S9] [[2026-11-05 2026-11-10]], days 6, recovers 6: a snapshot with current balances: schwabtx snapshot, then schwabtx import -store TWIN`, "\n"); strings.Join(got, "\n") != want {
 			t.Errorf("values -store TWIN -json -from 2026-11-05:\n%s\nwant\n%s", strings.Join(got, "\n"), want)
 		}
+	})
+	t.Run("perf", func(t *testing.T) {
+		t.Parallel()
+		testPerf(t, command("perf"), twin)
 	})
 }
 

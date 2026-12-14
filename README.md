@@ -37,6 +37,7 @@ Schwab & Co.
 | [`schwab-mcp`](docs/mcp.md) (milestone 3): a read-only MCP server over stdio for your accounts, balances, positions, transactions and orders, from Schwab and the store, and what your accounts were worth each day (`get_value_history`, milestone 4), from the store, account numbers masked; `schwabtx setup` saves its config | Works, not yet tried against a real account |
 | Market data in the MCP server (milestone 3): quotes, price history, option chains and expirations, instrument search and fundamentals, market hours, movers | Works, not yet tried against a real account |
 | [`schwabtx flows`](docs/store.md#cash-flows), [`prices`](docs/store.md#prices) and [`values`](docs/store.md#values) (milestone 4): the cash flows into and out of your accounts; Schwab's daily prices, kept in the store; and what each account and their total was worth at the end of each day, exact from a snapshot, rebuilt through the transactions, or missing with why and what fills it, with the gain over the days | Works, not yet tried against a real account |
+| [`schwabtx perf`](docs/store.md#performance) (milestone 4): each account's time-weighted and money-weighted return over a period, and their total's, each with its rate a year over a year or more, or why it has none and what fixes it | Works, not yet tried against a real account |
 
 The [roadmap](docs/ROADMAP.md) has the plan and the full feature list,
 [docs/store.md](docs/store.md) describes the store and its commands,
