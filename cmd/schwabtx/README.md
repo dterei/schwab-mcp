@@ -651,13 +651,15 @@ your own money earned; each with its rate a year, given only over a year
 or more, and the gain. The return runs from the value at the end of
 `-from` to the value at the end of `-to`; by default, from the first to
 the last day on which the total has a value, which is a day on which every
-account has one. An end that you give is never moved, and one that has not
-ended is refused. The table writes each rate as a percent, after `~` when
-the time-weighted return bridges days without a value, or `-` when there
-is none; under it, each `-` has a line that says why, and values' summary
-of each row gives the gain, the refusals with the commands that fix them,
-the days that the return bridges with the command that fills them, and a
-close that may yet change a figure. It reads the store only, offline, as
+account has one, or, when it has a value on fewer than two days, from the
+first day that a snapshot's holdings reach to the last day that has ended.
+An end that you give is never moved, and one that has not ended is
+refused. The table writes each rate as a percent, after `~` when the
+time-weighted return bridges days without a value, or `-` when there is
+none; under it, each `-` has a line that says why, and values' summary of
+each row gives the gain, the refusals with the commands that fix them, the
+days that the return bridges with the command that fills them, and a close
+that may yet change a figure. It reads the store only, offline, as
 `schwabtx values` does. [docs/store.md](../../docs/store.md#performance)
 has the rules.
 
@@ -665,9 +667,10 @@ has the rules.
 -store PATH       the store's file
 -account ACCOUNTS only these accounts, comma-separated (default: all)
 -from DATE        the base day: the return runs from the value at the end of this day
-                  (default: the first day that the total has a value)
--to DATE          the last day (default: the last day that the total has a value; never
-                  a day that has not ended)
+                  (default: the first day that the total has a value, or else the first
+                  day that a snapshot's holdings reach)
+-to DATE          the last day (default: the last day that the total has a value, or else
+                  the last day that has ended; never a day that has not ended)
 ```
 
 ```sh

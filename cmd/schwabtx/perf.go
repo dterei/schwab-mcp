@@ -119,11 +119,12 @@ const basisText = "returns after the fees and taxes the accounts paid, with divi
 // writePerf writes rep: the period's line, which says which rules chose
 // its ends, and the basis of the returns; a table of each account's row
 // and the total's, each rate a figure, ~ and a figure when it is
-// approximate, or -, and the gain; under it, why no rate a year is given
-// over a period of under 365 days, and why a period of no days has no
-// return; and then values' summary of each row over the period
-// (writeSummaryRows), with perf's lines under each row's sentence
-// (perfLines), so that every - of the table has a line that says why.
+// approximate, or - when it has none, and the gain; under it, why no rate
+// a year is given over a period of some days but under 365, and why a
+// period of no days has no return; and then values' summary of each row
+// over the period (writeSummaryRows), with perf's lines under each row's
+// sentence (perfLines), so that every - of the table has a line that says
+// why.
 func writePerf(b *strings.Builder, rep perf.Report) error {
 	p := rep.Period
 	fmt.Fprintf(b, "%s\n%s\n\n", p.Line(), basisText)

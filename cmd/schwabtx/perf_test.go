@@ -2,12 +2,14 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/dterei/schwab-mcp/internal/mask"
 	"github.com/dterei/schwab-mcp/internal/nytime"
 	"github.com/dterei/schwab-mcp/internal/perf"
 	"github.com/dterei/schwab-mcp/internal/returns"
@@ -26,21 +28,32 @@ import (
 // crossing the stretch whose 250.00 the flows do not explain, and prints no
 // return of 3.8%, as the math would make of it. ...783, whose series is its
 // one day 2026-11-10, has no return, and since every row is refused, no
-// line under the table says why a period of no days has none. Every - of a
-// table has a line that says why; an account given by a full number is
-// refused as values refuses it.
+// line under the table says why a period of no days has none. -to
+// 2026-10-26, the first day that a snapshot's holdings reach, makes the
+// series that day alone, so that the period has no days and ...135 no
+// return, which the line under the table says, with the command of values
+// that says what keeps 2026-10-25 without a value: of every account, a
+// command that names no -account; of ...135, which -account chose by its
+// full number, one that names it -account A1. Every - of a table has a
+// line that says why; a full number that no account of the store has is
+// refused, and said back masked, as values refuses it.
 func testPerf(t *testing.T, run func(t *testing.T, args ...string) (string, error), twin string) {
+	// known masks the store's account numbers in what a failure writes of
+	// the arguments, which may hold one.
+	var known mask.Known
+	known.Add(cashNumber, marginNumber, emptyNumber)
 	// golden checks that perf with args prints want, written after a
 	// newline, the twin's path written TWIN, and that each - of its table
 	// has a line that says why.
 	golden := func(t *testing.T, want string, args ...string) string {
 		t.Helper()
+		name := "perf " + known.Text(strings.Join(args, " "))
 		got, err := run(t, args...)
 		got = strings.ReplaceAll(got, quoteArg(twin), "TWIN")
 		if want = strings.TrimPrefix(want, "\n"); err != nil || got != want {
-			t.Errorf("perf %s: %v\n%s\nwant\n%s", strings.Join(args, " "), err, got, want)
+			t.Errorf("%s: %v\n%s\nwant\n%s", name, err, got, want)
 		}
-		dashesSaid(t, "perf "+strings.Join(args, " "), got)
+		dashesSaid(t, name, got)
 		return got
 	}
 	t.Run("one account", func(t *testing.T) {
@@ -182,6 +195,51 @@ total: from - missing to - missing, in 0.00, out 0.00, no gain
       fix: what schwabtx values -from 2026-11-10 -to 2026-11-10 -gaps names, which fills the day
 `, "-account", "...783")
 	})
+	t.Run("the first day reached", func(t *testing.T) {
+		t.Parallel()
+		golden(t, `
+from the end of 2026-10-26 to the end of 2026-10-26, 0 days: no snapshot's holdings reach a day before -to, so the series is that day alone
+returns after the fees and taxes the accounts paid, with dividends and interest counted when paid; time-weighted leaves aside when money came in or went out, money-weighted counts it
+
+account        time-weighted  a year  money-weighted  a year  gain
+Schwab ...135              -       -               -       -  0.00
+Schwab ...398              -       -               -       -     -
+Schwab ...783              -       -               -       -     -
+total                      -       -               -       -     -
+no return: no snapshot's holdings reach a day before 2026-10-26, so the series is that day alone, and a return runs from the end of one day to the end of a later one; schwabtx values -from 2026-10-25 -to 2026-10-26 -gaps says what keeps the day before without a value
+
+from 2026-10-26 to 2026-10-26, the gain is the last day's value less the first's, less what flowed in net of what flowed out:
+Schwab ...135: from 4912.33 rebuilt to 4912.33 rebuilt, in 0.00, out 0.00, gain 0.00
+Schwab ...398: from - missing to - missing, in 0.00, out 0.00, no gain
+  refused:
+    period_end_missing: Schwab ...398 has no value on 2026-10-26, the period's first and last day: no day of the series has one
+      fix: what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day
+Schwab ...783: from - missing to - missing, in 0.00, out 0.00, no gain
+  refused:
+    period_end_missing: Schwab ...783 has no value on 2026-10-26, the period's first and last day: no day of the series has one
+      fix: what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day
+total: from - missing to - missing, in 0.00, out 0.00, no gain
+  refused:
+    period_end_missing: the set's total has no value on 2026-10-26, the period's first and last day: no day of the series has one; Schwab ...398 and Schwab ...783 have no value on the day, which the set's total needs
+      fix: what schwabtx values -from 2026-10-26 -to 2026-10-26 -gaps names, which fills the day; or fewer accounts, those that have a value on the day: -account
+`, "-to", "2026-10-26")
+	})
+	t.Run("the first day reached, of a set", func(t *testing.T) {
+		t.Parallel()
+		golden(t, `
+from the end of 2026-10-26 to the end of 2026-10-26, 0 days: no snapshot's holdings reach a day before -to, so the series is that day alone
+returns after the fees and taxes the accounts paid, with dividends and interest counted when paid; time-weighted leaves aside when money came in or went out, money-weighted counts it
+
+account        time-weighted  a year  money-weighted  a year  gain
+Schwab ...135              -       -               -       -  0.00
+total                      -       -               -       -  0.00
+no return: no snapshot's holdings reach a day before 2026-10-26, so the series is that day alone, and a return runs from the end of one day to the end of a later one; schwabtx values -account A1 -from 2026-10-25 -to 2026-10-26 -gaps says what keeps the day before without a value
+
+from 2026-10-26 to 2026-10-26, the gain is the last day's value less the first's, less what flowed in net of what flowed out:
+Schwab ...135: from 4912.33 rebuilt to 4912.33 rebuilt, in 0.00, out 0.00, gain 0.00
+total: from 4912.33 rebuilt to 4912.33 rebuilt, in 0.00, out 0.00, gain 0.00
+`, "-account", cashNumber, "-to", "2026-10-26")
+	})
 	t.Run("refused", func(t *testing.T) {
 		t.Parallel()
 		want := `no account in the store matches -account "...999"`
@@ -204,9 +262,9 @@ var (
 // the summary that says why it has no return, or that the row is refused,
 // or, of a period of no days, the line under the table that says why it
 // has none; a rate a year's, its measure's, or the line under the table
-// that says why a period of under 365 days has none, or a line of its row
-// that says why the measure has none; and the gain's, its row's sentence,
-// which says no gain.
+// that says why a period of some days but under 365 has none, or a line of
+// its row that says why the measure has none; and the gain's, its row's
+// sentence, which says no gain.
 func dashesSaid(t *testing.T, name, out string) {
 	t.Helper()
 	parts := strings.SplitN(out, "\n\n", 3)
@@ -289,22 +347,24 @@ func under(over string) *perf.Why {
 // writePerf writes reports, built here as perf.Of gives them, each figure
 // as perf works it out of the values and flows of its row, but those that
 // no input gives: the period's line and the basis; the table, each rate as
-// PctText writes it, after ~ when the time-weighted return bridges a run
-// of days without a value, or -, and the gain; under it, why a period of
-// under 365 days has no rate a year, and why a period of no days has no
-// return, unless every row is refused; then values' summary of each row,
-// with perf's lines under its sentence, in their order: why a measure
-// that is not refused has no return, the rates that fit the cash when
-// several do, and each is in range; the days of a measure's figure that
-// are not the period's; each run of days without a value that the
-// time-weighted return bridges, large when its flow is 10% of the capital
-// or more, with the command of values that says what fills it, which names
-// an account's ref, and the total's set only when -account chose it, or,
-// past three runs, how many there are and how many large; over a period of
-// 365 days or more, why a measure that has a figure has no rate a year; and
-// what the first and last day of a row that has a figure rest on, which
-// may yet change it, though not of a row that is refused. Every - of a
-// table has a line that says why.
+// PctText writes it, a time-weighted figure that bridges a run of days
+// without a value after ~, in either cell, and a cell with no figure -,
+// and the gain; under it, why a period of some days but under 365 has no
+// rate a year, and why a period of no days has no return, unless every row
+// is refused; then values' summary of each row, with perf's lines under its
+// sentence, in their order: why a measure that is not refused has no
+// return, the rates that fit the cash when several do, and each is in
+// range, and a year only when a rate a year would be given; the days of a
+// measure's figure that are not the period's; each run of days without a
+// value that the time-weighted return bridges, up to three, large when its
+// flow is 10% of the capital or more, with the command of values that says
+// what fills it, which names an account's ref, and the total's set only
+// when -account chose it, or, past three runs, how many there are and how
+// many large; over a period of 365 days or more, why a measure that has a
+// figure has no rate a year; and what the first and last day of a row that
+// has a figure of either measure rest on, which may yet change it, though
+// not of a row that is refused. Every - of a table has a line that says
+// why.
 func TestPerfWriters(t *testing.T) {
 	t.Parallel()
 	provisional := valuation.Reason{
@@ -312,26 +372,35 @@ func TestPerfWriters(t *testing.T) {
 		Text: "VTI's close of 2026-11-10, as P4 served it, may yet change: P4 was answered before Schwab settled the candle, " +
 			"which it does by 06:00 New York the next day; schwabtx prices -symbols VTI reads it again",
 	}
-	unconfirmed := valuation.Reason{
-		Code: "unconfirmed", Refs: []string{"S9"},
-		Text: "S9 was fetched before the end of 2024-01-01, and nothing confirms the rows posted from then to the end of the day: " +
-			"no carrier covers every day from 2023-12-29 to it, and no snapshot fetched after it is reached through stretches that agree",
+	// unconfirmed returns the note of day, exact as of snapshot, which was
+	// fetched before the day's end, after the session of market.
+	unconfirmed := func(snapshot string, day, market nytime.Date) valuation.Reason {
+		return valuation.Reason{
+			Code: "unconfirmed", Refs: []string{snapshot},
+			Text: fmt.Sprintf("%s was fetched before the end of %s, and nothing confirms the rows posted from then to the end of the day: "+
+				"no carrier covers every day from %s to it, and no snapshot fetched after it is reached through stretches that agree",
+				snapshot, day, market),
+		}
 	}
-	// R1 is ...135's ends and its deposit of 2000.00 on 2026-10-29, with
-	// every day between them missing, and ...783 funded on 2026-10-29 and
-	// emptied on 2026-11-08, of a set that -account chose.
+	// R1 is ...135's ends, the first of them unconfirmed and the last
+	// resting on a close that may yet change, and its deposit of 2000.00 on
+	// 2026-10-29, with every day between them missing, and ...783 funded on
+	// 2026-10-29 and emptied on 2026-11-08, of a set that -account chose.
 	r1 := perf.Period{
 		From: "2026-10-26", To: "2026-11-10", Days: 15, FromIs: perf.FirstValued, ToIs: perf.LastValued, FirstValued: "2026-10-26",
 		LastValued: "2026-11-10", Narrowed: true,
 	}
 	whole := []returns.Gap{{From: "2026-10-26", To: "2026-11-10", Large: true}}
+	started := []valuation.Reason{unconfirmed("S1", r1.From, "2026-10-23")}
 	// R2 is a month whose rows bridge runs of days without a value: two,
 	// one of them large; four, none large; and five, two large; and the
 	// total's one, which holds them all.
 	r2 := perf.Period{From: "2026-03-01", To: "2026-03-31", Days: 30, FromIs: perf.Asked, ToIs: perf.Asked}
 	under30 := under("30 days")
 	// R3 is three years, over which each row has none of a figure for
-	// another reason.
+	// another reason; ...102, which has a money-weighted figure alone, and
+	// ...107, which has a time-weighted one alone, end on a day that may yet
+	// change, as ...109 does.
 	r3 := perf.Period{
 		From: "2021-01-01", To: "2024-01-01", Days: 1095, FromIs: perf.FirstValued, ToIs: perf.LastValued, FirstValued: "2021-01-01",
 		LastValued: "2024-01-01",
@@ -342,6 +411,9 @@ func TestPerfWriters(t *testing.T) {
 			"candidates may explain; the values of the period hold it and its flows do not, so that a return across the stretch would " +
 			"count it as gain or loss",
 		Fix: "schwabtx edit Cb51d23a9.1 -link none, if no API row is it",
+	}
+	ended3 := func(snapshot string) []valuation.Reason {
+		return []valuation.Reason{unconfirmed(snapshot, r3.To, "2023-12-29")}
 	}
 	refusedIn := func(id int64) valuation.ReturnsInput {
 		in := perfIn(id, r3.From, r3.To, 100_000, 110_000, 0, 0)
@@ -395,6 +467,30 @@ func TestPerfWriters(t *testing.T) {
 	}
 	lossTotal := loss
 	lossTotal.AccountID, lossTotal.Label, lossTotal.In.AccountID = 0, "total", 0
+	// R7 is R2's month of one account whose cash two rates fit, as X-1's
+	// does: 100.00, 2.00 put in on 2026-03-03 and on 2026-03-08, 239.00
+	// taken out on 2026-03-16, which empties it, and 137.00 put in on
+	// 2026-03-31 and lost that day; its time-weighted return bridges three
+	// runs of days without a value, the last of them large.
+	roots := why(returns.MultipleRoots, "2 rates fit the cash from the end of 2026-03-01 to the end of 2026-03-31, so the money-weighted "+
+		"return is not one number")
+	three := perf.Result{
+		AccountID: 1, Label: "Schwab ...301", In: perfIn(1, r2.From, r2.To, 10_000, 0, 14_100, 23_900),
+		TWR: perf.TimeWeighted{
+			Cumulative: new(-1.0), AnnualNone: under30, From: r2.From, To: r2.To, Days: 30, Held: 16,
+			Gaps: []returns.Gap{
+				{From: "2026-03-01", To: "2026-03-05"},
+				{From: "2026-03-05", To: "2026-03-12"},
+				{From: "2026-03-12", To: "2026-03-16", Large: true},
+			},
+		},
+		MWR: perf.MoneyWeighted{
+			None: roots, AnnualNone: roots, From: r2.From, To: r2.To, Days: 30,
+			RootsCumulative: []float64{0.17766257856379855, 0.5111428558271685},
+		},
+	}
+	threeTotal := three
+	threeTotal.AccountID, threeTotal.Label, threeTotal.In.AccountID = 0, "total", 0
 
 	for _, c := range []struct {
 		name string
@@ -408,7 +504,7 @@ func TestPerfWriters(t *testing.T) {
 				Accounts: []perf.Result{
 					{
 						AccountID: 1, Label: "Schwab ...135", In: perfIn(1, r1.From, r1.To, 491_233, 700_369, 200_000, 0),
-						EndNotes: []valuation.Reason{provisional},
+						StartNotes: started, EndNotes: []valuation.Reason{provisional},
 						TWR: perf.TimeWeighted{
 							Cumulative: new(0.013747310902999743), AnnualNone: under("15 days"), From: r1.From, To: r1.To, Days: 15, Held: 15,
 							Gaps: whole,
@@ -428,7 +524,8 @@ func TestPerfWriters(t *testing.T) {
 					},
 				},
 				Total: perf.Result{
-					Label: "total", In: perfIn(0, r1.From, r1.To, 491_233, 700_369, 300_000, 101_000), EndNotes: []valuation.Reason{provisional},
+					Label: "total", In: perfIn(0, r1.From, r1.To, 491_233, 700_369, 300_000, 101_000), StartNotes: started,
+					EndNotes: []valuation.Reason{provisional},
 					TWR: perf.TimeWeighted{
 						Cumulative: new(0.013738767333288493), AnnualNone: under("15 days"), From: r1.From, To: r1.To, Days: 15, Held: 15, Gaps: whole,
 					},
@@ -448,6 +545,8 @@ no rate a year over 15 days: a rate a year needs 365 days or more
 from 2026-10-26 to 2026-11-10, the gain is the last day's value less the first's, less what flowed in net of what flowed out:
 Schwab ...135: from 4912.33 exact to 7003.69 exact, in 2000.00, out 0.00, gain 91.36
   time-weighted approximate: the days between 2026-10-26 and 2026-11-10 have no value and hold a flow of 10% or more of the capital (large), which Modified Dietz bridges, and the return may be far from the true time-weighted return; schwabtx values -account A1 -from 2026-10-26 -to 2026-11-10 -gaps says what fills them
+  the start rests on:
+    unconfirmed: S1 was fetched before the end of 2026-10-26, and nothing confirms the rows posted from then to the end of the day: no carrier covers every day from 2026-10-23 to it, and no snapshot fetched after it is reached through stretches that agree
   the end rests on:
     close_provisional: VTI's close of 2026-11-10, as P4 served it, may yet change: P4 was answered before Schwab settled the candle, which it does by 06:00 New York the next day; schwabtx prices -symbols VTI reads it again
 Schwab ...783: from 0.00 exact to 0.00 exact, in 1000.00, out 1010.00, gain 10.00
@@ -455,6 +554,8 @@ Schwab ...783: from 0.00 exact to 0.00 exact, in 1000.00, out 1010.00, gain 10.0
   money-weighted from the end of 2026-10-29 to the end of 2026-11-08, the first and the last day of its cash
 total: from 4912.33 exact to 7003.69 exact, in 3000.00, out 1010.00, gain 101.36
   time-weighted approximate: the days between 2026-10-26 and 2026-11-10 have no value and hold a flow of 10% or more of the capital (large), which Modified Dietz bridges, and the return may be far from the true time-weighted return; schwabtx values -account A1,A3 -from 2026-10-26 -to 2026-11-10 -gaps says what fills them
+  the start rests on:
+    unconfirmed: S1 was fetched before the end of 2026-10-26, and nothing confirms the rows posted from then to the end of the day: no carrier covers every day from 2026-10-23 to it, and no snapshot fetched after it is reached through stretches that agree
   the end rests on:
     close_provisional: VTI's close of 2026-11-10, as P4 served it, may yet change: P4 was answered before Schwab settled the candle, which it does by 06:00 New York the next day; schwabtx prices -symbols VTI reads it again
 `,
@@ -547,7 +648,7 @@ total: from 17000.00 exact to 20095.00 exact, in 2795.00, out 15.00, gain 315.00
 						},
 					},
 					{
-						AccountID: 2, Label: "Schwab ...102", In: perfIn(2, r3.From, r3.To, 100_000, 10_000, 0, 0),
+						AccountID: 2, Label: "Schwab ...102", In: perfIn(2, r3.From, r3.To, 100_000, 10_000, 0, 0), EndNotes: ended3("S2"),
 						TWR: noTWR(returns.LostAll, "from the end of 2021-01-01 to the end of 2021-01-02 the portfolio lost more than all of its "+
 							"capital, so the time-weighted return has no meaning"),
 						MWR: perf.MoneyWeighted{
@@ -592,7 +693,7 @@ total: from 17000.00 exact to 20095.00 exact, in 2795.00, out 15.00, gain 315.00
 						},
 					},
 					{
-						AccountID: 7, Label: "Schwab ...107", In: perfIn(7, r3.From, r3.To, 100_000, 0, 0, 0),
+						AccountID: 7, Label: "Schwab ...107", In: perfIn(7, r3.From, r3.To, 100_000, 0, 0, 0), EndNotes: ended3("S7"),
 						TWR: perf.TimeWeighted{Cumulative: new(-1.0), Annual: new(-1.0), From: r3.From, To: r3.To, Days: 1095, Held: 1095},
 						MWR: noMWR(returns.NoSignChange, "the cash of the period, its start value put in, its flows and its end value taken out, "+
 							"is all of one sign, so no rate fits it"),
@@ -611,12 +712,12 @@ total: from 17000.00 exact to 20095.00 exact, in 2795.00, out 15.00, gain 315.00
 						},
 					},
 					{
-						AccountID: 9, Label: "Schwab ...109", In: refusedIn(9), EndNotes: []valuation.Reason{unconfirmed},
+						AccountID: 9, Label: "Schwab ...109", In: refusedIn(9), EndNotes: ended3("S9"),
 						TWR: perf.TimeWeighted{None: refused, AnnualNone: refused}, MWR: perf.MoneyWeighted{None: refused, AnnualNone: refused},
 					},
 				},
 				Total: perf.Result{
-					Label: "total", In: refusedIn(0), EndNotes: []valuation.Reason{unconfirmed},
+					Label: "total", In: refusedIn(0), EndNotes: append(append(ended3("S2"), ended3("S7")...), ended3("S9")...),
 					TWR: perf.TimeWeighted{None: refused, AnnualNone: refused}, MWR: perf.MoneyWeighted{None: refused, AnnualNone: refused},
 				},
 			},
@@ -642,6 +743,8 @@ Schwab ...101: from 1000.00 exact to 100.00 exact, in 0.00, out 2000.00, gain 11
   no money-weighted return: no rate fits the cash from the end of 2021-01-01 to the end of 2024-01-01
 Schwab ...102: from 1000.00 exact to 100.00 exact, in 0.00, out 0.00, gain -900.00
   no time-weighted return: from the end of 2021-01-01 to the end of 2021-01-02 the portfolio lost more than all of its capital, so the time-weighted return has no meaning
+  the end rests on:
+    unconfirmed: S2 was fetched before the end of 2024-01-01, and nothing confirms the rows posted from then to the end of the day: no carrier covers every day from 2023-12-29 to it, and no snapshot fetched after it is reached through stretches that agree
 Schwab ...103: from 0.00 exact to 0.00 exact, in 0.00, out 0.00, gain 0.00
   no time-weighted return: nothing was held from the end of 2021-01-01 to the end of 2024-01-01, so there is no time-weighted return
   no money-weighted return: nothing was held at the end of 2021-01-01, and each day's flows, with the value at the end of 2024-01-01, net to 0, so there is no cash to weigh and no money-weighted return
@@ -658,6 +761,8 @@ Schwab ...106: from 1000.00 exact to 1150.00 exact, in 1000.00, out 1025.00, gai
   no time-weighted rate a year: it held nothing on 364 of its 1095 days, which a rate a year would count
 Schwab ...107: from 1000.00 exact to 0.00 exact, in 0.00, out 0.00, gain -1000.00
   no money-weighted return: the cash of the period, its start value put in, its flows and its end value taken out, is all of one sign, so no rate fits it
+  the end rests on:
+    unconfirmed: S7 was fetched before the end of 2024-01-01, and nothing confirms the rows posted from then to the end of the day: no carrier covers every day from 2023-12-29 to it, and no snapshot fetched after it is reached through stretches that agree
 Schwab ...108: from 1000.00 exact to 1500.00 exact, in 0.00, out 0.00, gain 500.00
   no money-weighted rate a year: the rate a year is too large to give
 Schwab ...109: from 1000.00 exact to 1100.00 exact, in -, out -, no gain
@@ -855,6 +960,31 @@ Schwab ...135: from 7020.74 rebuilt to 7003.69 exact, in 0.00, out 0.00, gain -1
 total: from 7020.74 rebuilt to 7003.69 exact, in 0.00, out 0.00, gain -17.05
   notes:
     history_not_established: Schwab ...135: the flows of 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole
+`,
+		},
+		{
+			"three runs of days without a value, and rates that fit the cash over under a year",
+			perf.Report{Period: r2, Accounts: []perf.Result{three}, Total: threeTotal},
+			`
+from the end of 2026-03-01 to the end of 2026-03-31, 30 days: as -from and -to ask
+returns after the fees and taxes the accounts paid, with dividends and interest counted when paid; time-weighted leaves aside when money came in or went out, money-weighted counts it
+
+account        time-weighted  a year  money-weighted  a year   gain
+Schwab ...301      ~-100.00%       -               -       -  -2.00
+total              ~-100.00%       -               -       -  -2.00
+no rate a year over 30 days: a rate a year needs 365 days or more
+
+from 2026-03-01 to 2026-03-31, the gain is the last day's value less the first's, less what flowed in net of what flowed out:
+Schwab ...301: from 100.00 exact to 0.00 exact, in 141.00, out 239.00, gain -2.00
+  no money-weighted return: 2 rates fit the cash from the end of 2026-03-01 to the end of 2026-03-31, so the money-weighted return is not one number; over those days they are 17.77% and 51.11%
+  time-weighted approximate: the days between 2026-03-01 and 2026-03-05 have no value and hold a flow, which Modified Dietz bridges; schwabtx values -account A1 -from 2026-03-01 -to 2026-03-05 -gaps says what fills them
+  time-weighted approximate: the days between 2026-03-05 and 2026-03-12 have no value and hold a flow, which Modified Dietz bridges; schwabtx values -account A1 -from 2026-03-05 -to 2026-03-12 -gaps says what fills them
+  time-weighted approximate: the days between 2026-03-12 and 2026-03-16 have no value and hold a flow of 10% or more of the capital (large), which Modified Dietz bridges, and the return may be far from the true time-weighted return; schwabtx values -account A1 -from 2026-03-12 -to 2026-03-16 -gaps says what fills them
+total: from 100.00 exact to 0.00 exact, in 141.00, out 239.00, gain -2.00
+  no money-weighted return: 2 rates fit the cash from the end of 2026-03-01 to the end of 2026-03-31, so the money-weighted return is not one number; over those days they are 17.77% and 51.11%
+  time-weighted approximate: the days between 2026-03-01 and 2026-03-05 have no value and hold a flow, which Modified Dietz bridges; schwabtx values -from 2026-03-01 -to 2026-03-05 -gaps says what fills them
+  time-weighted approximate: the days between 2026-03-05 and 2026-03-12 have no value and hold a flow, which Modified Dietz bridges; schwabtx values -from 2026-03-05 -to 2026-03-12 -gaps says what fills them
+  time-weighted approximate: the days between 2026-03-12 and 2026-03-16 have no value and hold a flow of 10% or more of the capital (large), which Modified Dietz bridges, and the return may be far from the true time-weighted return; schwabtx values -from 2026-03-12 -to 2026-03-16 -gaps says what fills them
 `,
 		},
 	} {
