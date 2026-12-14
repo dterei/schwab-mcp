@@ -1,14 +1,19 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dterei/schwab-mcp/internal/history"
 	"github.com/dterei/schwab-mcp/internal/mask"
 	"github.com/dterei/schwab-mcp/internal/nytime"
 	"github.com/dterei/schwab-mcp/internal/perf"
@@ -16,10 +21,15 @@ import (
 	"github.com/dterei/schwab-mcp/internal/valuation"
 )
 
-// testPerf runs schwabtx perf, through run, which keeps what it printed
-// for TestValues' scan, on TestValues' store and its twin. ...135 alone
-// runs over its first and last valued days, 2026-10-26 to 2026-11-10, its
-// returns over 15 days with no rate a year, and its total the same. Of
+// testPerf runs schwabtx perf, through run, which keeps what it printed for
+// TestValues' scan, on TestValues' store and its twin. ...135 alone runs
+// over its first and last valued days, 2026-10-26 to 2026-11-10, its
+// returns over 15 days with no rate a year, and its total the same; with
+// -json, each rate is a percent to 6 places, 1.305218 and 1.403358, beside
+// the days of each measure and values -json's summary of each row. What
+// -json prints of every account, of ...135 given by its full number over no
+// days, and of the twin's ...135 from 2026-11-05, is what perf.Of gives of
+// the store over the period that the same flags ask for (samePerfJSON). Of
 // every account, the total has a value on no day, so the period is the
 // series' own, and only ...135 has a return; ...398 and ...783 are refused,
 // as the total is. With ...398, whose snapshots start on 2026-11-06, the
@@ -34,9 +44,9 @@ import (
 // return, which the line under the table says, with the command of values
 // that says what keeps 2026-10-25 without a value: of every account, a
 // command that names no -account; of ...135, which -account chose by its
-// full number, one that names it -account A1. Every - of a table has a
-// line that says why; a full number that no account of the store has is
-// refused, and said back masked, as values refuses it.
+// full number, one that names it -account A1. Every - of a table has a line
+// that says why; a full number that no account of the store has is refused,
+// and said back masked, as values refuses it.
 func testPerf(t *testing.T, run func(t *testing.T, args ...string) (string, error), twin string) {
 	// known masks the store's account numbers in what a failure writes of
 	// the arguments, which may hold one.
@@ -75,6 +85,200 @@ total: from 4912.33 rebuilt to 7003.69 exact, in 2000.00, out 0.00, gain 91.36
   notes:
     history_not_established: Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole
 `, "-account", "...135")
+	})
+	t.Run("one account, as JSON", func(t *testing.T) {
+		t.Parallel()
+		got, err := run(t, "-account", "...135", "-json")
+		if want := strings.TrimPrefix(`
+{
+  "rules": 1,
+  "return_rules": 1,
+  "from": "2026-10-26",
+  "to": "2026-11-10",
+  "days": 15,
+  "from_is": "first_valued",
+  "to_is": "last_valued",
+  "last_ended": "2026-11-10",
+  "accounts": [
+    {
+      "account_id": 1,
+      "account": "...135",
+      "label": "Schwab ...135"
+    }
+  ],
+  "results": [
+    {
+      "account_id": 1,
+      "label": "Schwab ...135",
+      "start": {
+        "day": "2026-10-26",
+        "mark": "rebuilt",
+        "value": 4912.33
+      },
+      "end": {
+        "day": "2026-11-10",
+        "mark": "exact",
+        "value": 7003.69
+      },
+      "inflow": 2000.00,
+      "outflow": 0.00,
+      "unknown": 0,
+      "gain": 91.36,
+      "refused": [],
+      "notes": [
+        {
+          "code": "history_not_established",
+          "instruments": [],
+          "refs": [
+            "A1"
+          ],
+          "text": "Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole"
+        }
+      ],
+      "start_notes": [],
+      "end_notes": [],
+      "time_weighted": {
+        "cumulative_pct": 1.305218,
+        "annual_pct": null,
+        "none": null,
+        "annual_none": {
+          "code": "under_a_year",
+          "text": "over 15 days: a rate a year needs 365 days or more"
+        },
+        "from": "2026-10-26",
+        "to": "2026-11-10",
+        "days": 15,
+        "held_days": 15,
+        "approximate": false,
+        "gaps": []
+      },
+      "money_weighted": {
+        "cumulative_pct": 1.403358,
+        "annual_pct": null,
+        "none": null,
+        "annual_none": {
+          "code": "under_a_year",
+          "text": "over 15 days: a rate a year needs 365 days or more"
+        },
+        "from": "2026-10-26",
+        "to": "2026-11-10",
+        "days": 15,
+        "roots_cumulative_pct": [],
+        "roots_annual_pct": []
+      }
+    },
+    {
+      "account_id": 0,
+      "label": "total",
+      "start": {
+        "day": "2026-10-26",
+        "mark": "rebuilt",
+        "value": 4912.33
+      },
+      "end": {
+        "day": "2026-11-10",
+        "mark": "exact",
+        "value": 7003.69
+      },
+      "inflow": 2000.00,
+      "outflow": 0.00,
+      "unknown": 0,
+      "gain": 91.36,
+      "refused": [],
+      "notes": [
+        {
+          "code": "history_not_established",
+          "instruments": [],
+          "refs": [
+            "A1"
+          ],
+          "text": "Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole"
+        }
+      ],
+      "start_notes": [],
+      "end_notes": [],
+      "time_weighted": {
+        "cumulative_pct": 1.305218,
+        "annual_pct": null,
+        "none": null,
+        "annual_none": {
+          "code": "under_a_year",
+          "text": "over 15 days: a rate a year needs 365 days or more"
+        },
+        "from": "2026-10-26",
+        "to": "2026-11-10",
+        "days": 15,
+        "held_days": 15,
+        "approximate": false,
+        "gaps": []
+      },
+      "money_weighted": {
+        "cumulative_pct": 1.403358,
+        "annual_pct": null,
+        "none": null,
+        "annual_none": {
+          "code": "under_a_year",
+          "text": "over 15 days: a rate a year needs 365 days or more"
+        },
+        "from": "2026-10-26",
+        "to": "2026-11-10",
+        "days": 15,
+        "roots_cumulative_pct": [],
+        "roots_annual_pct": []
+      }
+    }
+  ]
+}
+`, "\n"); err != nil || got != want {
+			t.Errorf("perf -account ...135 -json: %v\n%s\nwant\n%s", err, got, want)
+		}
+	})
+	t.Run("JSON is what perf.Of gives", func(t *testing.T) {
+		t.Parallel()
+		store, err := storePath("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			name, store string
+			args        []string
+			// accounts, from and to are what args ask for.
+			accounts []string
+			from, to nytime.Date
+		}{
+			{"every account", store, nil, nil, "", ""},
+			{"no days", store, []string{"-account", cashNumber, "-to", "2026-10-26"}, []string{cashNumber}, "", "2026-10-26"},
+			{"twin", twin, []string{"-store", twin, "-account", "...135", "-from", "2026-11-05"}, []string{"...135"}, "2026-11-05", ""},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
+				name := "perf " + known.Text(strings.Join(c.args, " ")) + " -json"
+				got, err := run(t, append(c.args, "-json")...)
+				if err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				s, err := openStore(t.Context(), c.store, io.Discard)
+				if err != nil {
+					t.Fatal(err)
+				}
+				in, err := s.ValuationInput(t.Context(), history.ValuationQuery{Accounts: c.accounts})
+				if cerr := s.Close(); err == nil {
+					err = cerr
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				series, err := valuation.ComputeContext(t.Context(), in, valuation.Options{Now: valuesNow, From: c.from, To: c.to})
+				if err != nil {
+					t.Fatal(err)
+				}
+				rep, err := perf.Of(t.Context(), series, perf.PeriodOf(series, perf.Ask{From: c.from, To: c.to, Narrowed: c.accounts != nil}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				samePerfJSON(t, name, got, c.store, in, series.Version, valuation.LastEnded(valuesNow), rep)
+			})
+		}
 	})
 	t.Run("every account", func(t *testing.T) {
 		t.Parallel()
@@ -312,6 +516,131 @@ func dashesSaid(t *testing.T, name, out string) {
 	}
 }
 
+// samePerfJSON checks that out, what perf -json printed, holds rep as perf
+// -json says it writes it: rules, the version of the valuation's rules; the
+// period, and lastEnded as the last day that has ended; the accounts, each
+// with the masked number that in gives it; and of each account, then of
+// the total, the row of values -json's summary of it (summaryOf), the notes
+// of its first and last day that it rests on, and its two returns, each
+// rate as perf.Pct writes it, why beside each rate that has none, and the
+// days that a measure runs over null unless it has a figure, or is a
+// money-weighted return that no rate fits or several do; every field there,
+// a list with nothing in it [] and a figure that there is none of null; and
+// each command in a text naming the store at path, as withStore writes it.
+// The order of the fields is not checked: the golden of perf -json holds
+// it.
+func samePerfJSON(t *testing.T, name, out, path string, in *history.ValuationInput, rules int, lastEnded nytime.Date, rep perf.Report) {
+	t.Helper()
+	// generic returns v as encoding/json reads it back, its numbers as
+	// json.Number, and canonical writes that, the fields of each object in
+	// the order of their names, so that two that hold the same are written
+	// the same.
+	generic := func(v any) any {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := json.NewDecoder(bytes.NewReader(b))
+		d.UseNumber()
+		var g any
+		if err := d.Decode(&g); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	canonical := func(v any) string {
+		b, err := json.MarshalIndent(generic(v), "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	d := json.NewDecoder(strings.NewReader(out))
+	d.UseNumber()
+	var got map[string]any
+	if err := d.Decode(&got); err != nil {
+		t.Errorf("%s is not JSON: %v\n%s", name, err, out)
+		return
+	}
+	pct := func(x *float64) any {
+		if x == nil {
+			return nil
+		}
+		v, _ := perf.Pct(*x)
+		return json.Number(v)
+	}
+	pcts := func(xs []float64) []any {
+		out := []any{}
+		for i := range xs {
+			out = append(out, pct(&xs[i]))
+		}
+		return out
+	}
+	why := func(w *perf.Why) any {
+		if w == nil {
+			return nil
+		}
+		return map[string]any{"code": w.Code, "text": withStore(path, w.Text)}
+	}
+	masked := map[int64]string{}
+	for _, a := range in.Accounts {
+		masked[a.ID] = a.Masked
+	}
+	accounts := []any{}
+	for _, r := range rep.Accounts {
+		accounts = append(accounts, map[string]any{"account_id": r.AccountID, "account": masked[r.AccountID], "label": r.Label})
+	}
+	p := rep.Period
+	want := map[string]any{
+		"rules": rules, "return_rules": perf.Version, "from": p.From, "to": p.To, "days": p.Days, "from_is": p.FromIs, "to_is": p.ToIs,
+		"last_ended": lastEnded, "accounts": accounts,
+	}
+	var results []any
+	rows := rep.Accounts
+	if len(rows) > 0 {
+		rows = append(slices.Clone(rows), rep.Total)
+	}
+	for _, r := range rows {
+		row := generic(summaryOf(path, r.Label, r.In)).(map[string]any)
+		row["start_notes"], row["end_notes"] = reasons(path, r.StartNotes), reasons(path, r.EndNotes)
+		tw, mw := r.TWR, r.MWR
+		gaps := []any{}
+		for _, g := range tw.Gaps {
+			gaps = append(gaps, map[string]any{"from": g.From, "to": g.To, "large": g.Large})
+		}
+		twj := map[string]any{
+			"cumulative_pct": pct(tw.Cumulative), "annual_pct": pct(tw.Annual), "none": why(tw.None), "annual_none": why(tw.AnnualNone),
+			"from": nil, "to": nil, "days": nil, "held_days": nil, "approximate": len(tw.Gaps) > 0, "gaps": gaps,
+		}
+		if tw.Cumulative != nil {
+			twj["from"], twj["to"], twj["days"], twj["held_days"] = tw.From, tw.To, tw.Days, tw.Held
+		}
+		mwj := map[string]any{
+			"cumulative_pct": pct(mw.Cumulative), "annual_pct": pct(mw.Annual), "none": why(mw.None), "annual_none": why(mw.AnnualNone),
+			"from": nil, "to": nil, "days": nil, "roots_cumulative_pct": pcts(mw.RootsCumulative), "roots_annual_pct": pcts(mw.RootsAnnual),
+		}
+		if mw.Cumulative != nil || mw.None != nil && (mw.None.Code == returns.NoRoot || mw.None.Code == returns.MultipleRoots) {
+			mwj["from"], mwj["to"], mwj["days"] = mw.From, mw.To, mw.Days
+		}
+		row["time_weighted"], row["money_weighted"] = twj, mwj
+		results = append(results, row)
+	}
+	gotResults, _ := got["results"].([]any)
+	delete(got, "results")
+	if g, w := canonical(got), canonical(want); g != w {
+		t.Errorf("%s:\n%s\nwant\n%s", name, g, w)
+	}
+	if len(gotResults) != len(results) {
+		t.Errorf("%s has %d results, want %d:\n%s", name, len(gotResults), len(results), out)
+		return
+	}
+	for i := range results {
+		if g, w := canonical(gotResults[i]), canonical(results[i]); g != w {
+			t.Errorf("%s, result %d:\n%s\nwant\n%s", name, i, g, w)
+		}
+	}
+}
+
 // perfIn returns what Series.Returns gives of the row of id over from to
 // to, nothing refused: its first and last days exact, of start and end,
 // what flowed in and out, and the gain, all in cents.
@@ -364,9 +693,12 @@ func under(over string) *perf.Why {
 // figure has no rate a year; and what the first and last day of a row that
 // has a figure of either measure rest on, which may yet change it, though
 // not of a row that is refused. Every - of a table has a line that says
-// why.
+// why. writePerfJSON writes each report as perf -json says it does
+// (samePerfJSON), its texts' commands naming the store with -store when it
+// is not the one that a command opens without it.
 func TestPerfWriters(t *testing.T) {
 	t.Parallel()
+	store := filepath.Join(t.TempDir(), "history.db")
 	provisional := valuation.Reason{
 		Code: "close_provisional", IDs: []string{"VTI"}, Refs: []string{"P4"},
 		Text: "VTI's close of 2026-11-10, as P4 served it, may yet change: P4 was answered before Schwab settled the candle, " +
@@ -996,13 +1328,24 @@ total: from 100.00 exact to 0.00 exact, in 141.00, out 239.00, gain -2.00
 			t.Errorf("%s:\n%s\nwant\n%s", c.name, got, want)
 		}
 		dashesSaid(t, c.name, b.String())
+		in := &history.ValuationInput{}
+		for _, r := range c.rep.Accounts {
+			in.Accounts = append(in.Accounts, history.ValAccount{ID: r.AccountID, Masked: strings.TrimPrefix(r.Label, "Schwab ")})
+		}
+		var j bytes.Buffer
+		if err := writePerfJSON(&j, store, in, &valuation.Series{Version: valuation.Version}, c.rep, "2026-11-10"); err != nil {
+			t.Fatalf("%s, as JSON: %v", c.name, err)
+		}
+		samePerfJSON(t, c.name+", as JSON", j.String(), store, in, valuation.Version, "2026-11-10", c.rep)
 	}
 }
 
 // Each argument that perf refuses is refused before the store opens, with
 // why, a day or an argument that holds a number masked, as values refuses
 // it: here, with no store, which perf would refuse otherwise, and leaves
-// uncreated. A store that holds no account says so, as values does.
+// uncreated. A store that holds no account says so, as values does; with
+// -json, it has no account and no result, not even the total's, over the
+// series' one day, the last that has ended.
 func TestPerfFlags(t *testing.T) {
 	offline(t)
 	none := filepath.Join(t.TempDir(), "none.db")
@@ -1029,5 +1372,22 @@ func TestPerfFlags(t *testing.T) {
 	out, _, err := runTx(t, "perf")
 	if want := "the store holds no account yet; schwabtx import adds the accounts of a snapshot or an export\n"; err != nil || out != want {
 		t.Errorf("perf on an empty store: %v, printed %q; want %q", err, out, want)
+	}
+	out, _, err = runTx(t, "perf", "-json")
+	if want := strings.TrimPrefix(`
+{
+  "rules": 1,
+  "return_rules": 1,
+  "from": "2026-10-07",
+  "to": "2026-10-07",
+  "days": 0,
+  "from_is": "first_reached",
+  "to_is": "last_ended",
+  "last_ended": "2026-10-07",
+  "accounts": [],
+  "results": []
+}
+`, "\n"); err != nil || out != want {
+		t.Errorf("perf -json on an empty store: %v\n%s\nwant\n%s", err, out, want)
 	}
 }

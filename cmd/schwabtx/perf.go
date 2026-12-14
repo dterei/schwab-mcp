@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -26,7 +27,8 @@ import (
 // an end that is given is never moved, so that a -to that has not ended is
 // refused. Under the table, values' summary of each row says what its
 // return runs between, and why a return that the store does not support
-// is refused.
+// is refused; -json prints the same as JSON, with values' summary of each
+// row as values -json writes it.
 func runPerf(ctx context.Context, args []string, stdout, stderr io.Writer) (err error) {
 	fl := flag.NewFlagSet("schwabtx perf", flag.ContinueOnError)
 	fl.SetOutput(stderr)
@@ -36,6 +38,7 @@ func runPerf(ctx context.Context, args []string, stdout, stderr io.Writer) (err 
 		"that the total has a value, or else the first day that a snapshot's holdings reach)")
 	to := fl.String("to", "", "the last day (default: the last day that the total has a value, or else the last day that has ended; never a day "+
 		"that has not ended)")
+	asJSON := fl.Bool("json", false, "print the returns as JSON")
 	fl.Usage = func() {
 		fmt.Fprint(fl.Output(), "Usage of schwabtx perf:\n\n  schwabtx perf [flags]\n\nPrints each account's return over a period, and "+
 			"the total's: time-weighted,\nwhich leaves aside when money came in or went out, and money-weighted, which\ncounts it; "+
@@ -95,18 +98,21 @@ func runPerf(ctx context.Context, args []string, stdout, stderr io.Writer) (err 
 	if err != nil {
 		return err
 	}
+	// A store that holds no account has no row, not even the total's.
+	rep := perf.Report{Period: perf.PeriodOf(series, perf.Ask{From: o.From, To: o.To, Narrowed: *account != ""})}
+	if len(series.Accounts) > 0 {
+		if rep, err = perf.Of(ctx, series, rep.Period); err != nil {
+			return err
+		}
+	}
+	if *asJSON {
+		return writePerfJSON(stdout, path, in, series, rep, last)
+	}
 	var b strings.Builder
-	if len(series.Accounts) == 0 {
+	if len(rep.Accounts) == 0 {
 		b.WriteString("the store holds no account yet; schwabtx import adds the accounts of a snapshot or an export\n")
-	} else {
-		p := perf.PeriodOf(series, perf.Ask{From: o.From, To: o.To, Narrowed: *account != ""})
-		rep, err := perf.Of(ctx, series, p)
-		if err != nil {
-			return err
-		}
-		if err := writePerf(&b, rep); err != nil {
-			return err
-		}
+	} else if err := writePerf(&b, rep); err != nil {
+		return err
 	}
 	_, err = io.WriteString(stdout, withStore(path, b.String()))
 	return err
@@ -327,4 +333,157 @@ func andList(words []string) string {
 		return strings.Join(words[:n-1], ", ") + " and " + words[n-1]
 	}
 	return strings.Join(words, "")
+}
+
+// writePerfJSON writes rep, worked out of s, the series of in, as JSON: the
+// versions of the valuation's rules and of perf's, the period, which rules
+// chose its ends, and lastEnded, the last day that has ended; the accounts,
+// each with its masked number; and of each account, then of the total, the
+// row of values -json's summary (summaryOf), what its first and last day
+// rest on that may yet change it, and its time-weighted and money-weighted
+// returns. Each rate is a percent as perf.Pct writes it, null, never 0,
+// when there is none, with why beside it; the days that a measure runs over
+// are null when it has no figure, but those of a money-weighted return that
+// no rate fits, or that several do, which are the days of its cash. A
+// report of no account, of a store that holds none, has no row, not even
+// the total's. A command in a text names the store with -store, as
+// withStore writes it. Its field names are documented in docs/store.md
+// ("perf -json").
+func writePerfJSON(w io.Writer, path string, in *history.ValuationInput, s *valuation.Series, rep perf.Report, lastEnded nytime.Date) error {
+	type whyJSON struct {
+		Code string `json:"code"`
+		Text string `json:"text"`
+	}
+	type gapJSON struct {
+		From  string `json:"from"`
+		To    string `json:"to"`
+		Large bool   `json:"large"`
+	}
+	type timeWeightedJSON struct {
+		Cumulative  *json.Number `json:"cumulative_pct"`
+		Annual      *json.Number `json:"annual_pct"`
+		None        *whyJSON     `json:"none"`
+		AnnualNone  *whyJSON     `json:"annual_none"`
+		From        *string      `json:"from"`
+		To          *string      `json:"to"`
+		Days        *int         `json:"days"`
+		Held        *int         `json:"held_days"`
+		Approximate bool         `json:"approximate"`
+		Gaps        []gapJSON    `json:"gaps"`
+	}
+	type moneyWeightedJSON struct {
+		Cumulative      *json.Number  `json:"cumulative_pct"`
+		Annual          *json.Number  `json:"annual_pct"`
+		None            *whyJSON      `json:"none"`
+		AnnualNone      *whyJSON      `json:"annual_none"`
+		From            *string       `json:"from"`
+		To              *string       `json:"to"`
+		Days            *int          `json:"days"`
+		RootsCumulative []json.Number `json:"roots_cumulative_pct"`
+		RootsAnnual     []json.Number `json:"roots_annual_pct"`
+	}
+	type resultJSON struct {
+		summaryJSON
+		StartNotes    []reasonJSON      `json:"start_notes"`
+		EndNotes      []reasonJSON      `json:"end_notes"`
+		TimeWeighted  timeWeightedJSON  `json:"time_weighted"`
+		MoneyWeighted moneyWeightedJSON `json:"money_weighted"`
+	}
+	type accountJSON struct {
+		ID      int64  `json:"account_id"`
+		Account string `json:"account"`
+		Label   string `json:"label"`
+	}
+	// A rate that perf gives is always one that Pct writes; one that it
+	// does not would be a bug, and is an error rather than a number that
+	// is not the rate.
+	var bad error
+	rates := func(xs ...float64) []json.Number {
+		out := []json.Number{}
+		for _, x := range xs {
+			v, ok := perf.Pct(x)
+			if !ok && bad == nil {
+				bad = fmt.Errorf("perf gave the rate %v, which is no percent that it writes", x)
+			}
+			out = append(out, json.Number(v))
+		}
+		return out
+	}
+	rate := func(x *float64) *json.Number {
+		if x == nil {
+			return nil
+		}
+		return &rates(*x)[0]
+	}
+	why := func(w *perf.Why) *whyJSON {
+		if w == nil {
+			return nil
+		}
+		return &whyJSON{Code: w.Code, Text: withStore(path, w.Text)}
+	}
+	// span returns the days of a measure, each nil when it has none.
+	span := func(from, to nytime.Date, days int) (*string, *string, *int) {
+		if from == "" {
+			return nil, nil, nil
+		}
+		f, t := string(from), string(to)
+		return &f, &t, &days
+	}
+	masked := map[int64]string{}
+	for _, a := range in.Accounts {
+		masked[a.ID] = a.Masked
+	}
+	p := rep.Period
+	out := struct {
+		Rules       int           `json:"rules"`
+		ReturnRules int           `json:"return_rules"`
+		From        string        `json:"from"`
+		To          string        `json:"to"`
+		Days        int           `json:"days"`
+		FromIs      string        `json:"from_is"`
+		ToIs        string        `json:"to_is"`
+		LastEnded   string        `json:"last_ended"`
+		Accounts    []accountJSON `json:"accounts"`
+		Results     []resultJSON  `json:"results"`
+	}{
+		Rules: s.Version, ReturnRules: perf.Version, From: string(p.From), To: string(p.To), Days: p.Days, FromIs: p.FromIs, ToIs: p.ToIs,
+		LastEnded: string(lastEnded), Accounts: []accountJSON{}, Results: []resultJSON{},
+	}
+	for _, r := range rep.Accounts {
+		out.Accounts = append(out.Accounts, accountJSON{ID: r.AccountID, Account: masked[r.AccountID], Label: r.Label})
+	}
+	results := rep.Accounts
+	if len(results) > 0 {
+		results = append(append([]perf.Result(nil), results...), rep.Total)
+	}
+	for _, r := range results {
+		tw, mw := r.TWR, r.MWR
+		j := resultJSON{
+			summaryJSON: summaryOf(path, r.Label, r.In), StartNotes: reasons(path, r.StartNotes), EndNotes: reasons(path, r.EndNotes),
+			TimeWeighted: timeWeightedJSON{
+				Cumulative: rate(tw.Cumulative), Annual: rate(tw.Annual), None: why(tw.None), AnnualNone: why(tw.AnnualNone),
+				Approximate: tw.Approximate(), Gaps: []gapJSON{},
+			},
+			MoneyWeighted: moneyWeightedJSON{
+				Cumulative: rate(mw.Cumulative), Annual: rate(mw.Annual), None: why(mw.None), AnnualNone: why(mw.AnnualNone),
+				RootsCumulative: rates(mw.RootsCumulative...), RootsAnnual: rates(mw.RootsAnnual...),
+			},
+		}
+		j.TimeWeighted.From, j.TimeWeighted.To, j.TimeWeighted.Days = span(tw.From, tw.To, tw.Days)
+		if tw.From != "" {
+			j.TimeWeighted.Held = &tw.Held
+		}
+		for _, g := range tw.Gaps {
+			j.TimeWeighted.Gaps = append(j.TimeWeighted.Gaps, gapJSON{From: string(g.From), To: string(g.To), Large: g.Large})
+		}
+		j.MoneyWeighted.From, j.MoneyWeighted.To, j.MoneyWeighted.Days = span(mw.From, mw.To, mw.Days)
+		out.Results = append(out.Results, j)
+	}
+	if bad != nil {
+		return bad
+	}
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
 }

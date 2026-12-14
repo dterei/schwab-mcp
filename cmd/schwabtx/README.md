@@ -641,7 +641,7 @@ store holds. [docs/store.md](../../docs/store.md#values) has the rules.
 ### schwabtx perf
 
 ```
-schwabtx perf [-store PATH] [-account ACCOUNTS] [-from DATE] [-to DATE]
+schwabtx perf [-store PATH] [-account ACCOUNTS] [-from DATE] [-to DATE] [-json]
 ```
 
 Prints each of your accounts' return over a period, and their total's:
@@ -659,9 +659,11 @@ time-weighted return bridges days without a value, or `-` when there is
 none; under it, each `-` has a line that says why, and values' summary of
 each row gives the gain, the refusals with the commands that fix them, the
 days that the return bridges with the command that fills them, and a close
-that may yet change a figure. It reads the store only, offline, as
-`schwabtx values` does. [docs/store.md](../../docs/store.md#performance)
-has the rules.
+that may yet change a figure. `-json` prints the same as JSON: each rate a
+percent to six places, or null with why there is none, the days that each
+return runs over, and each row's summary as `values -json` writes it. It
+reads the store only, offline, as `schwabtx values` does.
+[docs/store.md](../../docs/store.md#performance) has the rules.
 
 ```
 -store PATH       the store's file
@@ -671,11 +673,13 @@ has the rules.
                   day that a snapshot's holdings reach)
 -to DATE          the last day (default: the last day that the total has a value, or else
                   the last day that has ended; never a day that has not ended)
+-json             print the returns as JSON
 ```
 
 ```sh
 schwabtx perf                                             # each account and the total, over the days the total has a value
 schwabtx perf -account A3 -from 2025-12-31 -to 2026-06-30 # A3's first half of 2026, from the end of 2025-12-31
+schwabtx perf -json > perf.json                           # the same returns, for a script to read
 ```
 
 ### schwabtx prices

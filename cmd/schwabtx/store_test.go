@@ -671,9 +671,9 @@ func TestClassifyOverride(t *testing.T) {
 // a key's worthless day too, which edit says back with what it means, an
 // error that says back text after K: of no key's form, the exports,
 // Portfolio Performance's and Ghostfolio's too, values, its table, a day
-// of it, its gaps and its JSON, perf, and the store's own commands. An
-// export with -show-accounts to a file is readable only by you, and says
-// that it holds full numbers.
+// of it, its gaps and its JSON, perf and its JSON, and the store's own
+// commands. An export with -show-accounts to a file is readable only by
+// you, and says that it holds full numbers.
 func TestStoreCommandsMaskNumbers(t *testing.T) {
 	offline(t)
 	store := newStoreFile(t)
@@ -709,6 +709,7 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 		{"values", "-gaps"},
 		{"values", "-json"},
 		{"perf", "-from", "2026-08-31"},
+		{"perf", "-json"},
 	} {
 		run(args...)
 	}
