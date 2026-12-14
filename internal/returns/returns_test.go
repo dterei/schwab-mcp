@@ -723,15 +723,17 @@ func TestAnnualized(t *testing.T) {
 // held nothing until a day after From, Through set when it held nothing
 // after a day before To, and counts Held days of it, fewer when it held
 // nothing on some; one that has no number sets none of the three, and
-// names the days of its sub-period that has none. A money-weighted return is over
-// (Base, Last], the first and the last day of its cash, which in a period
-// that starts with nothing is a day after the time-weighted return's
-// Inception, as the time-weighted return counts a deposit into nothing
-// from the start of its day.
+// names the days of its sub-period that has none. Days on which nothing
+// was held do not make it approximate; only its Gaps do. A money-weighted
+// return is over (Base, Last], the first and the last day of its cash,
+// which in a period that starts with nothing is a day after the
+// time-weighted return's Inception, as the time-weighted return counts a
+// deposit into nothing from the start of its day.
 func TestSpans(t *testing.T) {
 	type twr struct {
 		inception, through nytime.Date
 		span, held         int
+		approximate        bool
 		cause              string
 		from, to           nytime.Date
 	}
@@ -778,7 +780,7 @@ func TestSpans(t *testing.T) {
 			"from nothing, the deposit between two values",
 			[]Value{{"2025-01-01", 0}, {"2025-01-10", 1100}},
 			[]Flow{{"2025-01-06", 1000}},
-			twr{inception: "2025-01-05", span: 5, held: 5},
+			twr{inception: "2025-01-05", span: 5, held: 5, approximate: true},
 			mwr{base: "2025-01-06", last: "2025-01-10"},
 		},
 		{
@@ -792,7 +794,7 @@ func TestSpans(t *testing.T) {
 			"emptied between two values",
 			[]Value{{"2024-01-01", 1000}, {"2024-01-05", 0}, {"2024-01-09", 0}},
 			[]Flow{{"2024-01-03", -1050}},
-			twr{through: "2024-01-03", span: 2, held: 2},
+			twr{through: "2024-01-03", span: 2, held: 2, approximate: true},
 			mwr{base: "2024-01-01", last: "2024-01-03"},
 		},
 		{
@@ -816,7 +818,7 @@ func TestSpans(t *testing.T) {
 			"emptied, and refilled on the last day",
 			[]Value{{"2021-01-01", 100}, {"2022-01-01", 0}, {"2023-01-01", 0}},
 			[]Flow{{"2022-01-01", -230}, {"2023-01-01", 132}},
-			twr{span: 730, held: 366},
+			twr{span: 730, held: 366, approximate: true},
 			mwr{base: "2021-01-01", last: "2023-01-01", cause: MultipleRoots},
 		},
 		{
@@ -878,7 +880,10 @@ func TestSpans(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		got := twr{inception: r.Inception, through: r.Through, held: r.Held, cause: r.Cause, from: r.UndefinedFrom, to: r.UndefinedTo}
+		got := twr{
+			inception: r.Inception, through: r.Through, held: r.Held, approximate: r.Approximate(),
+			cause: r.Cause, from: r.UndefinedFrom, to: r.UndefinedTo,
+		}
 		if r.Cause == "" {
 			start, end := r.From, r.To
 			if r.Inception != "" {

@@ -86,8 +86,9 @@ type Gap struct {
 
 // Approximate reports whether the return bridges a gap.
 //
-// A period that starts from nothing has its Inception; one that holds
-// nothing from some day on counts nothing from then.
+// Days on which the portfolio held nothing do not make the return
+// approximate: it counts nothing on them, and, when it has a number,
+// Inception, Through and Held say which days it is over.
 func (r TWR) Approximate() bool { return len(r.Gaps) > 0 }
 
 // TimeWeighted returns the time-weighted return over the period from the
