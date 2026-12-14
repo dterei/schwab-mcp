@@ -50,15 +50,14 @@ type TWR struct {
 	// Undefined is set.
 	Return float64
 	// Inception is the first day from which the portfolio held anything,
-	// when after From: the return is over (Inception, To].
+	// when after From, and Through the last day it held anything, when
+	// that is before To: the return is over (Inception or From, Through or
+	// To]. Held is how many days of that span the return counts: fewer
+	// when the portfolio held nothing on some of them. All three are unset
+	// when Undefined is set.
 	Inception nytime.Date
-	// Through is the last day the portfolio held anything, when that is
-	// before To: the return is over (Inception or From, Through or To].
-	// Held is how many days of that span the return counts: fewer when the
-	// portfolio held nothing on some of them. Both are unset when
-	// Undefined is set.
-	Through nytime.Date
-	Held    int
+	Through   nytime.Date
+	Held      int
 	// Gaps are the runs of days without a value that a flow fell in,
 	// bridged by Modified Dietz, which makes the return approximate.
 	Gaps []Gap
@@ -120,6 +119,7 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 	}
 	growth := 1.0
 	started := false
+	inception := nytime.Date("")        // the day the first sub-period starts from nothing, when after From
 	held, through := 0, nytime.Date("") // the days counted, and the last of them
 	for i := 1; i < len(values); i++ {
 		a, b := values[i-1], values[i]
@@ -142,8 +142,8 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 		}
 		if !started {
 			started = true
-			if from.Amount == 0 {
-				out.Inception = from.Day
+			if from.Amount == 0 && from.Day > out.From {
+				inception = from.Day
 			}
 		}
 		r, capital, err := dietz(from, to, in)
@@ -184,9 +184,7 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 		out.Cause, out.UndefinedFrom, out.UndefinedTo = NothingHeld, out.From, out.To
 		return out, nil
 	}
-	if out.Inception == out.From {
-		out.Inception = ""
-	}
+	out.Inception = inception
 	if through < out.To {
 		out.Through = through
 	}
@@ -448,7 +446,10 @@ func Days(from, to nytime.Date) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return int(tb.Sub(ta) / (24 * time.Hour)), nil
+	// Each day is read as its midnight in UTC, so the seconds between two
+	// are whole days. tb.Sub(ta) would stop at the 292 years or so that a
+	// time.Duration holds.
+	return int((tb.Unix() - ta.Unix()) / 86400), nil
 }
 
 // dollars writes an amount of dollars with two places.

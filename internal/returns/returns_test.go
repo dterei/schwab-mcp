@@ -230,14 +230,15 @@ func TestTimeWeightedLossOfMoreThanAll(t *testing.T) {
 
 // A time-weighted return that has no number gives its Cause, and as
 // UndefinedFrom and UndefinedTo the first and the last day of the
-// sub-period that has none, the days its Undefined names; it sets neither
-// Through nor Held. Undefined's words are pinned as they stood before
-// Cause was added. The cases are those of TestTimeWeightedNothingHeld,
-// TestTimeWeightedNoBase, TestTimeWeightedNegativeCapital and
-// TestTimeWeightedLossOfMoreThanAll; a day that loses more than all after
-// one that counts; two sub-periods that start on the eve of a deposit into
-// nothing; and two runs that end with nothing after a last flow out, where
-// UndefinedTo is that flow's day and UndefinedOn the run's end.
+// sub-period that has none, the days its Undefined names; it sets none of
+// Inception, Through and Held, not even when it starts from nothing.
+// Undefined's words are pinned as they stood before Cause was added. The
+// cases are those of TestTimeWeightedNothingHeld, TestTimeWeightedNoBase,
+// TestTimeWeightedNegativeCapital and TestTimeWeightedLossOfMoreThanAll; a
+// day that loses more than all after one that counts; two sub-periods that
+// start on the eve of a deposit into nothing; and two runs that end with
+// nothing after a last flow out, where UndefinedTo is that flow's day and
+// UndefinedOn the run's end.
 func TestTimeWeightedCauses(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -323,7 +324,7 @@ func TestTimeWeightedCauses(t *testing.T) {
 	} {
 		r, err := TimeWeighted(tc.values, tc.flows)
 		if err != nil || r.Cause != tc.cause || r.UndefinedFrom != tc.from || r.UndefinedTo != tc.to ||
-			r.UndefinedOn != tc.on || r.Undefined != tc.undefined || r.Through != "" || r.Held != 0 {
+			r.UndefinedOn != tc.on || r.Undefined != tc.undefined || r.Inception != "" || r.Through != "" || r.Held != 0 {
 			t.Errorf("%s: %+v, %v", tc.name, r, err)
 		}
 	}
@@ -544,6 +545,12 @@ func TestMoneyWeighted(t *testing.T) {
 	if m.Undefined == "" {
 		t.Errorf("all paid in: %+v", m)
 	}
+	// Doubled over the 119,069 days from 1700 to 2026: 2^(365/119069) - 1
+	// a year, over more days than a time.Duration holds.
+	m, err = MoneyWeighted(Value{"1700-01-01", 1000}, Value{"2026-01-01", 2000}, nil)
+	if err != nil || m.Undefined != "" || !near(m.Annual, 0.002127066643597684822, 1e-12) || !near(m.Period, 1, 1e-9) {
+		t.Errorf("over more than 292 years: %+v, %v", m, err)
+	}
 }
 
 // Over fewer days than a year, XIRR searches by the return over the days,
@@ -712,10 +719,11 @@ func TestAnnualized(t *testing.T) {
 }
 
 // The days that each return runs over. A time-weighted return is over
-// (Inception or From, Through or To], Through set when the portfolio held
-// nothing after a day before To, and counts Held days of it, fewer when it
-// held nothing on some; one that has no number sets neither, and names the
-// days of its sub-period that has none. A money-weighted return is over
+// (Inception or From, Through or To], Inception set when the portfolio
+// held nothing until a day after From, Through set when it held nothing
+// after a day before To, and counts Held days of it, fewer when it held
+// nothing on some; one that has no number sets none of the three, and
+// names the days of its sub-period that has none. A money-weighted return is over
 // (Base, Last], the first and the last day of its cash, which in a period
 // that starts with nothing is a day after the time-weighted return's
 // Inception, as the time-weighted return counts a deposit into nothing
@@ -758,6 +766,13 @@ func TestSpans(t *testing.T) {
 			[]Flow{{"2024-01-03", 1000}},
 			twr{inception: "2024-01-02", span: 2, held: 2},
 			mwr{base: "2024-01-03", last: "2024-01-04"},
+		},
+		{
+			"from nothing, the deposit the day after From",
+			[]Value{{"2024-01-01", 0}, {"2024-01-02", 1000}, {"2024-01-03", 1100}},
+			[]Flow{{"2024-01-02", 1000}},
+			twr{span: 2, held: 2},
+			mwr{base: "2024-01-02", last: "2024-01-03"},
 		},
 		{
 			"from nothing, the deposit between two values",
@@ -842,6 +857,15 @@ func TestSpans(t *testing.T) {
 			twr{cause: NothingHeld, from: "2024-01-01", to: "2024-01-31"},
 			mwr{cause: NoCash},
 		},
+		// The days are counted as any others when there are more of them
+		// than a time.Duration holds.
+		{
+			"over more than 292 years",
+			[]Value{{"1700-01-01", 1000}, {"2026-01-01", 2000}},
+			nil,
+			twr{span: 119069, held: 119069},
+			mwr{base: "1700-01-01", last: "2026-01-01"},
+		},
 		{
 			"a deposit into nothing on the last day",
 			[]Value{{"2025-01-01", 0}, {"2025-01-02", 0}, {"2025-01-03", 1000}},
@@ -882,7 +906,8 @@ func TestSpans(t *testing.T) {
 
 // Days counts the calendar days of (from, to]: over a leap day, and over
 // the days on which New York's clocks change, as over any other; less
-// than 0 when to is before from. It fails on what is not a day.
+// than 0 when to is before from; and over more than the 292 years that a
+// time.Duration holds, as over fewer. It fails on what is not a day.
 func TestDays(t *testing.T) {
 	for _, tc := range []struct {
 		from, to nytime.Date
@@ -897,6 +922,9 @@ func TestDays(t *testing.T) {
 		{"2026-03-07", "2026-03-09", 2},
 		{"2026-10-31", "2026-11-02", 2},
 		{"2024-01-02", "2024-01-01", -1},
+		{"1700-01-01", "2026-01-01", 119069},
+		{"0001-01-01", "9999-12-31", 3652058},
+		{"9999-12-31", "0001-01-01", -3652058},
 	} {
 		if got, err := Days(tc.from, tc.to); err != nil || got != tc.want {
 			t.Errorf("%s to %s: %d, %v; want %d", tc.from, tc.to, got, err, tc.want)
