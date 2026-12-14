@@ -14,6 +14,12 @@ import (
 // received: no rate makes its value 0.
 var ErrNoSignChange = errors.New("the cash is all paid or all received, so no rate of return fits it")
 
+// errNoCash is xirr's error when no day's cash is left once each day's is
+// added together. It is ErrNoSignChange to errors.Is, and has its text, so
+// that XIRR fails on such cash as on cash all of one sign; MoneyWeighted
+// tells it apart, as the cause NoCash.
+var errNoCash = fmt.Errorf("%w", ErrNoSignChange)
+
 // ErrNoRoot is XIRR's error for cash that changes sign but whose value no
 // rate that XIRR searches makes 0, as when the value comes near 0 without
 // reaching it. XIRR searches the rates that compound, from the cash's
@@ -59,10 +65,10 @@ const cancels = 1e-9
 // Performance's XIRR count it. The cash of one day is added together
 // first, and taken as 0 when it comes to a billionth or less of the day's
 // cash in and out, as cash that cancels does but for the rounding of its
-// dollars; the days need not be in order. It fails with ErrNoSignChange
-// for cash all of one sign, ErrNoRoot when no rate fits, and a
-// *MultipleRootsError when several do, which cash that changes sign more
-// than once can.
+// dollars; the days need not be in order. It fails with ErrNoSignChange,
+// as errors.Is tells it, for cash all of one sign or none, ErrNoRoot when
+// no rate fits, and a *MultipleRootsError when several do, which cash that
+// changes sign more than once can.
 //
 // It finds every rate it can: it looks for a change of sign of the cash's
 // value at rates close together over the whole range, and then narrows
@@ -81,7 +87,9 @@ func XIRR(cash []Flow) (float64, error) {
 }
 
 // xirr returns XIRR's rate as x = ln(1 + rate), and the first and the last
-// day whose cash does not add up to 0.
+// day whose cash does not add up to 0, which it returns with ErrNoRoot and
+// a *MultipleRootsError too. It fails with errNoCash when no such day is
+// left.
 func xirr(cash []Flow) (float64, nytime.Date, nytime.Date, error) {
 	byDay, gross := map[nytime.Date]float64{}, map[nytime.Date]float64{}
 	for _, c := range cash {
@@ -102,14 +110,14 @@ func xirr(cash []Flow) (float64, nytime.Date, nytime.Date, error) {
 	}
 	slices.Sort(days)
 	if len(days) == 0 {
-		return 0, "", "", ErrNoSignChange
+		return 0, "", "", errNoCash
 	}
 	amounts := make([]float64, len(days))
 	years := make([]float64, len(days))
 	changes := 0
 	for i, d := range days {
 		amounts[i] = byDay[d]
-		n, err := daysBetween(days[0], d)
+		n, err := Days(days[0], d)
 		if err != nil {
 			return 0, "", "", err
 		}
@@ -158,7 +166,7 @@ func xirr(cash []Flow) (float64, nytime.Date, nytime.Date, error) {
 	slices.Sort(roots)
 	switch len(roots) {
 	case 0:
-		return 0, "", "", ErrNoRoot
+		return 0, days[0], days[len(days)-1], ErrNoRoot
 	case 1:
 		return roots[0], days[0], days[len(days)-1], nil
 	}
@@ -166,7 +174,7 @@ func xirr(cash []Flow) (float64, nytime.Date, nytime.Date, error) {
 	for i, x := range roots {
 		rates[i] = math.Expm1(x)
 	}
-	return 0, "", "", &MultipleRootsError{Roots: rates}
+	return 0, days[0], days[len(days)-1], &MultipleRootsError{Roots: rates}
 }
 
 // npv returns the value at the first day of amounts received years after

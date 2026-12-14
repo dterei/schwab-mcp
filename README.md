@@ -37,6 +37,7 @@ Schwab & Co.
 | [`schwab-mcp`](docs/mcp.md) (milestone 3): a read-only MCP server over stdio for your accounts, balances, positions, transactions and orders, from Schwab and the store, and what your accounts were worth each day (`get_value_history`, milestone 4), from the store, account numbers masked; `schwabtx setup` saves its config | Works, not yet tried against a real account |
 | Market data in the MCP server (milestone 3): quotes, price history, option chains and expirations, instrument search and fundamentals, market hours, movers | Works, not yet tried against a real account |
 | [`schwabtx flows`](docs/store.md#cash-flows), [`prices`](docs/store.md#prices) and [`values`](docs/store.md#values) (milestone 4): the cash flows into and out of your accounts; Schwab's daily prices, kept in the store; and what each account and their total was worth at the end of each day, exact from a snapshot, rebuilt through the transactions, or missing with why and what fills it, with the gain over the days | Works, not yet tried against a real account |
+| [`schwabtx perf`](docs/store.md#performance) (milestone 4): each account's time-weighted and money-weighted return over a period, and their total's, each with its rate a year over a year or more, or why it has none and what fixes it | Works, not yet tried against a real account |
 
 The [roadmap](docs/ROADMAP.md) has the plan and the full feature list,
 [docs/store.md](docs/store.md) describes the store and its commands,
@@ -224,6 +225,9 @@ internal/valuation/
 internal/returns/
                 the return math: time-weighted returns bridged by Modified
                 Dietz, and money-weighted returns (XIRR)
+internal/perf/  the returns of a period, per account and in total: what is
+                refused, what has no number and why, and how a rate is
+                rounded, a pure function of the valuation's series
 internal/nyse/, internal/nytime/
                 the NYSE's sessions since 2000, and New York's time zone
 internal/mask/  account numbers and free text masked to the last 3 digits
@@ -247,12 +251,14 @@ What runs where:
   standard linters (go vet, staticcheck, errcheck, ineffassign, unused) plus
   ones for error wrapping, HTTP bodies and contexts, security (gosec) and
   modern Go idioms; a rule that keeps the fake Schwab out of the programs,
-  one that keeps the network out of the store, the calendar, the masking
-  and the valuation (`internal/history`, `internal/nyse`, `internal/nytime`,
-  `internal/mask`, `internal/valuation`), one that keeps the valuation from
-  reading the store itself, which `internal/history` reads for it, and one
-  that keeps `internal/history` from opening files by path. Code is
-  formatted with gofumpt and goimports. ShellCheck checks the shell scripts.
+  one that keeps the network out of the store, the calendar, the masking,
+  the valuation and the returns of a period (`internal/history`,
+  `internal/nyse`, `internal/nytime`, `internal/mask`, `internal/perf`,
+  `internal/valuation`), one that keeps the valuation and the returns of a
+  period from reading the store themselves, which `internal/history` reads
+  for the valuation, and one that keeps `internal/history` from opening
+  files by path. Code is formatted with gofumpt and goimports. ShellCheck
+  checks the shell scripts.
 - **Tests** run against the fake Schwab, `internal/schwab/schwabtest`, a
   server that each test starts for itself; only the live mode, below,
   reaches Schwab. They include each fuzz target's seeds, and the live mode's
