@@ -2302,9 +2302,9 @@ left to its default never falls on the other end, so that a period has no
 days only when `-from` and `-to` give one day, or when the series itself is
 one day: `-from` is the last day that has ended, or no snapshot's holdings
 reach a day before its last, as when no snapshot of the set's accounts is
-admitted, or none reaches a day before `-to`. The first line says the period, its days, and which rule
-chose its ends, such as `the first and the last day that the total has a
-value` or `as -from and -to ask`.
+admitted, or none reaches a day before `-to`. The first line says the
+period, its days, and which rule chose its ends, such as `the first and
+the last day that the total has a value` or `as -from and -to ask`.
 
 Before it opens the store, it refuses, in values' order and with why, an
 argument that is no flag, a day that is not one, written masked when it
@@ -2339,8 +2339,8 @@ when it applies, in this order:
   fills them, from the first large run's `from` to the last one's `to`, and
   `-account` as the line below gives it, but when the one rate loses more
   than all of the capital over a large run, the return stops at that run,
-  and the line names the large runs up to and with that one alone, and
-  those after it once its days have a value; of a money-weighted return
+  and the line names only the large runs up to and including that one,
+  and those after it once its days have a value; of a money-weighted return
   that several rates fit, the rates over its days, and a year when a rate a
   year would be given, when each of them is in range;
 - the days of a measure's figure, when they are not the period's: of a
@@ -2520,9 +2520,9 @@ result, not even the total's.
   `cumulative_pct` and `annual_pct`, true when it has a figure and `gaps`
   holds any; and `gaps`, each run of days without a value that it bridges
   by Modified Dietz, because a flow fell in the run or on the day of the
-  value after it, or, of `large_gap`, would bridge, up to and with a large
-  run over which the one rate loses more than all of the capital, when it
-  does, at which the return stops;
+  value after it, or, of `large_gap`, would bridge, up to and including a
+  large run over which the one rate loses more than all of the capital,
+  when it does, at which the return stops;
   - a gap: `from`, `to` and `large`. It is the run as (`from`, `to`]:
     `to` is the day of the value after the run, whose flows the gap holds,
     and `from` the day of the value before the run, or, when nothing was
