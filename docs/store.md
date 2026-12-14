@@ -2322,7 +2322,8 @@ rate a year, the money-weighted return and its rate a year, each a percent
 with two places, and the gain. A cell is a figure, `~` and a figure, or
 `-`: a time-weighted return that bridges days without a value is written
 `~` and its figure, and so is its rate a year when one is given, and a
-cell with no figure is `-`. Every `-` has a line that says why. Under the
+cell with no figure is `-`, as is a time-weighted return that would bridge
+a large run of them. Every `-` has a line that says why. Under the
 table come, of a period of 1 to 364 days, `no rate a year over N days`,
 and, of a period of no days, `no return:` and why, unless every row is
 refused, whose refusals say why. Then values' summary of each row over the
@@ -2331,19 +2332,23 @@ lines under each row's sentence, before its refusals and its notes, each
 when it applies, in this order:
 
 - `no time-weighted return:` or `no money-weighted return:` and why, of a
-  measure that has no number and is not refused; of a money-weighted return
-  that several rates fit, the rates over its days, and a year when a rate a
-  year would be given, when each of them is in range;
+  measure that has no number and is not refused; of a time-weighted return
+  that would bridge a large run of days without a value, the days of each
+  large run, up to three, and past three how many there are, which need a
+  value, with the `schwabtx values -from DATE -to DATE -gaps` that says what
+  fills them, from the first large run's `from` to the last one's `to`, and
+  `-account` as the line below gives it; of a money-weighted return that
+  several rates fit, the rates over its days, and a year when a rate a year
+  would be given, when each of them is in range;
 - the days of a measure's figure, when they are not the period's: of a
   time-weighted return, when the account held nothing before them or after
   them; of a money-weighted return, the first and the last day of its cash;
 - each run of days without a value that holds a flow, which the
-  time-weighted return bridges, `(large)` when the flow is 10% or more of
-  the capital, with the `schwabtx values -from DATE -to DATE -gaps` that says
-  what fills it, which names the account of a row by its ref, A and its
-  number in the store, and the accounts of the total by theirs when
-  `-account` chose them; past three runs, one line that counts them, and the
-  large among them;
+  time-weighted return's figure bridges, none of them large, with the
+  `schwabtx values -from DATE -to DATE -gaps` that says what fills it, which
+  names the account of a row by its ref, A and its number in the store, and
+  the accounts of the total by theirs when `-account` chose them; past
+  three runs, one line that counts them;
 - over a period of 365 days or more, why a measure that has a figure has no
   rate a year;
 - of a row that has a figure, what its first and last days rest on that may
@@ -2390,13 +2395,17 @@ GIPS.
   flow, Modified Dietz bridges the run with one rate, and the return and
   its rate a year are approximate, written `~`; a run that holds no flow
   costs nothing. A run is large when a flow in it is 10% or more of its
-  capital, and then the one rate may be far from the true time-weighted
-  return: the research's MD-C, 1,000.00 for 29 days, then 100,000.00 put in
-  and 0.495% earned on the last day, bridges to 11.54% against 0.495% with
-  every day valued, and over 400 days to 10.48% a year against 0.45%. Its
-  days are the period's, but from the day before the first flow of an
-  account that held nothing at the end of From, and to the day of the last
-  flow of one that held nothing after it.
+  capital, at which GIPS would ask for a value, and then the one rate may
+  be far from the true time-weighted return: the research's MD-C, 1,000.00
+  for 29 days, then 100,000.00 put in and 0.495% earned on the last day,
+  bridges to 11.54% against 0.495% with every day valued, and over 400 days
+  to 10.48% a year against 0.45%. So a time-weighted return that would
+  bridge a large run has no figure, `large_gap`, until its days have a
+  value, while the money-weighted return, which needs no value between the
+  first and the last, keeps its own. The time-weighted return's days are
+  the period's, but from the day before the first flow of an account that
+  held nothing at the end of From, and to the day of the last flow of one
+  that held nothing after it.
 - **Money-weighted.** The XIRR of your cash: the start value put in, each
   flow, and the end value taken out, over the first and the last day of
   that cash, its rate a year, and the return over those days that the rate
@@ -2424,6 +2433,7 @@ GIPS.
 | `no_capital` | time-weighted | the capital invested over some of its days is 0 or less |
 | `lost_all` | time-weighted | some of its days lost more than all of the capital |
 | `nothing_held` | time-weighted | nothing was held over the period |
+| `large_gap` | time-weighted | a run of days without a value holds a flow of 10% or more of its capital: its text names the days, which need a value, and the command that says what fills them |
 | `no_sign_change` | money-weighted | the cash is all of one sign, so that no rate fits it |
 | `no_cash` | money-weighted | the period starts from 0, and each day's flows, with the end value, net to 0 |
 | `no_root` | money-weighted | no rate fits the cash |
@@ -2493,19 +2503,20 @@ result, not even the total's.
   it is not, the same code in both when the return has no figure; `from`,
   `to`, `days` and `held_days`, the days it is over and how many of them it
   counts, null when it has no figure; `approximate`, which covers both
-  `cumulative_pct` and `annual_pct`, true when `gaps` holds any; and
-  `gaps`, each run of days without a value that it bridges by Modified
-  Dietz, because a flow fell in the run or on the day of the value after
-  it;
+  `cumulative_pct` and `annual_pct`, true when it has a figure and `gaps`
+  holds any; and `gaps`, each run of days without a value that it bridges
+  by Modified Dietz, because a flow fell in the run or on the day of the
+  value after it, or, of `large_gap`, would bridge;
   - a gap: `from`, `to` and `large`. It is the run as (`from`, `to`]:
     `to` is the day of the value after the run, whose flows the gap holds,
     and `from` the day of the value before the run, or, when nothing was
     held on that day, the day before the run's first flow, so that the days
     without a value that the gap bridges are those between `from` and `to`.
-    `large` is true when one of its flows was 10% or more of its capital.
-    Of a row with three runs or fewer, the table writes a line of each,
-    `the days between FROM and TO have no value`, and of a row with more,
-    one line that counts them,
+    `large` is true when one of its flows was 10% or more of its capital,
+    and then the time-weighted return has no figure, `large_gap`. Of a row
+    that has a figure, with three runs or fewer, the table writes a line of
+    each, `the days between FROM and TO have no value`, and of a row with
+    more, one line that counts them,
     `N runs of days without a value hold a flow`, from the first run's
     `from` to the last run's `to`;
 - `money_weighted`: `cumulative_pct`, the return over the days of its cash,
@@ -3281,7 +3292,7 @@ shares with the other tests that read them.
 | `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices`, `TestValues` and `TestValuesDemo`) | The store's commands' tests, those of `store_test.go`, `flows_test.go` and `export_test.go`, which run one after another, took 19.97 to 20.33 s, 5 runs: over the budget, as they were before the series, 16.89 to 17.35 s, 2 runs in turn with 3 of the 5; of the 2.6 to 3.4 s that they grew by, 1.1 to 1.5 s is `TestStoreCommandsMaskNumbers`' and 0.6 to 1.0 s `TestClassifyOverride`'s, whose five runs of `edit -start` and `-end` came in with the series. `TestPrices`, `TestValues` and `TestValuesDemo`, run one after another without the rest, took 9.2 to 10.5 s, 7 runs: over the 3 s more. Each alone: `TestPrices` 2.08 to 2.27 s, 6 runs; `TestValues` 4.16 to 4.78 s, 8 runs, of which `-v` gives only the part before its subtests, 1.3 to 1.9 s in the 18 runs whose `-v` output was kept; and `TestValuesDemo` 3.65 to 4.08 s, 6 runs: the two over the 3 s of one test as well. Building the stores is a part of it, in two of those runs, which timed each run of `schwabtx`: `TestValues`' two stores, through `import` and `prices`, 1.35 to 1.39 s, and the demo store, with a key decided worthless, 2.34 to 2.47 s; the rest is the runs of `values`, 28 in `TestValues` and 6 in `TestValuesDemo`, side by side, each a check of what one form of the command prints. One store for the two tests would save at most the 1.4 s of building `TestValues`' two, and leave the three at about 8 to 9 s, over the 3 s still, while it changed what each holds, the consistent store's rebuilt and exact days and the demo store's; and cutting runs would cut checks. So each builds its own and keeps its runs, and the two stay over. `TestStoreCommandsMaskNumbers` took 3.65 to 4.07 s in the package, 5 runs, and 3.81 to 4.54 s alone, 12 runs, against 2.55 to 2.56 s in it, 2 runs, and 2.82 to 3.19 s alone, 4 runs, before the series, taken in turn with some of those, past 3 s alone in 2 of the 4: over the 3 s of one test. The series added to it seven runs of `schwabtx` that open the store, the four of `values`, the two of `edit -worthless` and the refused `edit K:`…, 1.07 to 1.16 s together, and `-start` and `-end` to its `edit A1`. Each run of a store command takes 0.08 to 0.36 s under `-race`, most of it opening the store, as a run refused once it has opened the store shows at 0.08 to 0.14 s; and each run is a check that what one command prints holds no account number. The ten runs that then only read the store, run side by side, saved only about 0.5 s, 3.58 to 3.73 s alone, 3 runs, since each took about three times as long beside the others; so the test keeps its runs, one after another, and stays over. The package without `TestSnapshotScripts` took 40.51 to 44.61 s, 7 runs, against 31.31 to 31.61 s before the series, 2 runs in turn with 3 of the 7; `TestSnapshotScripts` fails on that machine, whose first `rm` on PATH is a wrapper that does not run in the scripts' environment. `schwabtx perf` added 8 runs of `perf` to `TestValues`, side by side with its 28 of `values`, and 2 to `TestStoreCommandsMaskNumbers`: `perf -from`, which makes eleven runs of it that only read the store, and `perf -to` with an account number, refused before it opens the store. Each is a check, of what one form of `perf` prints or that what it prints holds no account number, so each stays, and the two tests stay over. Measured on 2026-12-14, while the machine's load average was 0.6 to 1.4, in turn with the code before those runs, 3 runs of each unless the figure says: `TestValues` alone, with the first 6 of its runs of `perf`, 4.59 to 4.69 s, against 3.91 to 4.14 s, 0.5 to 0.7 s more, each less the binary's 1.06 s with no test to run, and its runs of `perf`, alone in it, 0.25 to 0.55 s each, side by side; `TestPrices`, `TestValues` and `TestValuesDemo`, one after another, 11.26 to 11.35 s, against 10.59 to 10.77 s; `TestStoreCommandsMaskNumbers` alone 4.36 to 4.49 s, against 4.15 to 4.16 s, 0.2 to 0.3 s more, and 4.19 s in the package, 1 run; the store's commands' tests 22.09 to 22.18 s, against 21.95 to 22.45 s, 2 runs of each, where the difference does not show; and the package without `TestSnapshotScripts` 45.55 to 45.59 s, against 44.53 to 44.68 s, 2 runs of each, about 1 s more. `TestPerfFlags`, which runs `perf` with no store and on an empty one, took 0.47 s alone and 0.18 s in the package, and `TestPerfWriters`, which writes reports built by hand, 0.01 s. The last 2 runs of `TestValues`, `perf -to 2026-10-26` of every account and of ...135 given by its full number, which hold the accounts that the command of a period of no days names, came in after the rest: later the same day, while the load average was 1.4 to 1.9, `TestValues` alone took 4.88 to 5.08 s with them, against 4.69 to 4.90 s without, 5 runs of each in turn, 0.15 to 0.34 s more, each less the binary's 1.06 s; and `TestPerfWriters`, with its ninth report, still 0.01 s. `perf -json` added 4 runs of `perf` to `TestValues`, the golden of ...135 and 3 whose JSON is checked against what `perf.Of` gives of the store, each of which opens the store again to work that out, and 1 to `TestStoreCommandsMaskNumbers`, which makes twelve runs of it that only read the store; each is a check, so each stays, and the two tests stay over. Measured on 2026-12-14, while the machine's load average was 0.9 to 2.0, in turn with the code before them, 3 runs of each unless the figure says: `TestValues` alone 5.70 to 5.86 s, against 4.83 to 4.98 s, 5 runs of each, 0.7 to 1.0 s more, each less the binary's 1.06 s, of which its 3 runs checked against `perf.Of` took 0.68 to 0.84 s each, side by side, in 1 run with `-v`; `TestPrices`, `TestValues` and `TestValuesDemo`, one after another, 12.29 to 12.84 s, against 11.59 to 11.71 s; `TestStoreCommandsMaskNumbers` alone 4.62 to 4.66 s, against 4.39 to 4.52 s, 0.1 to 0.3 s more; the store's commands' tests 22.11 to 22.57 s, against 21.99 to 22.34 s, 2 runs of each, where the difference does not show; the package without `TestSnapshotScripts` 47.70 to 48.19 s, against 46.10 to 46.79 s, 2 runs of each, about 1.5 s more; and, 2 runs of each, `TestPerfFlags`, with `perf -json` on an empty store, 0.64 to 0.65 s alone, against 0.45 to 0.47 s, and `TestPerfWriters`, which writes each report as JSON too, 0.10 s, against 0.01 s |
 | `internal/nytime`, `internal/nyse`, `internal/mask`, `internal/history/schwabfile` | 5 s together | 7.3 to 8.1 s together, 10 runs, over the budget in each: 9 of them run side by side, in 2.7 to 3.1 s of wall time, 7 of those 1.1 to 2.7 s each; and 1 run one package after another, 7.29 s. Before the series, 7.2 to 7.8 s, 7 runs in turn with 7 of the 10, over it as well, and the series changes none of the four |
 | `internal/valuation`, whose tests are pure | 5 s | 4.43 to 5.18 s, median 4.77 s, 18 runs: over the budget in 4; earlier the same day, while the machine's load average was 1.9 to 3.5, 4.71 and 4.81 s, and its test binary, run by itself, 4.55 to 5.09 s, 8 runs, over it in 2; and 8.16 s for 2 runs in one test binary, with `-count=2`. Of it, 1.05 s is the test binary's time with no test to run, and `TestSoundness`'s 4 seeds took 3.28 to 3.68 s in the 3 runs with `-v`, since its truths draw every kind of instrument that the engine prices, splits, sweeps and exercises, and its perturbations the errors that its inventory lists, while every other test of the package runs beside it, on the CPUs that its last seeds leave idle; `TestSoundness` alone took 3.21 to 3.37 s, 3 runs, and the package 0.91 to 1.09 s without `-race`, 7 runs |
-| `internal/perf`, whose tests are pure | 2 s | measured on 2026-12-14, while the machine's load average was 1.2 to 2.9: 1.31 to 1.40 s, 15 runs, 8 when the package came in and 7 with the cases that the review of it added, 1.33 to 1.40 s; of it, 1.05 s is the test binary's time with no test to run, 3 runs, and the rest its tests, of which `TestPct`, with its 10,000 rates drawn at random, took 0.21 to 0.22 s in the 4 runs with `-v`; and 0.05 to 0.06 s without `-race`, 6 runs |
+| `internal/perf`, whose tests are pure | 2 s | measured on 2026-12-14, while the machine's load average was 1.2 to 2.9: 1.30 to 1.40 s, 20 runs, 8 when the package came in, 7 with the cases that the review of it added, 1.33 to 1.40 s, and 5 with those of `large_gap`, 1.30 to 1.34 s; of it, 1.05 s is the test binary's time with no test to run, 3 runs, and the rest its tests, of which `TestPct`, with its 10,000 rates drawn at random, took 0.21 to 0.22 s in the 4 runs with `-v`; and 0.05 to 0.06 s without `-race`, 6 runs |
 | `internal/mcpserver` | none of its own; it counts in the whole run's | 89.2 to 97.2 s, 7 runs, against 98.7 to 100.2 s before the series, 3 runs in turn with 3 of the 7. The series made the scan of its tests' output for account numbers run its patterns only over the lines that hold a planted number's digits, and the package, its new tests and all, takes less CPU time than before, of `go test` and the test binary together: 322 to 339 s, 4 runs, against 355 to 361 s, 3 runs. `TestNoAccountNumberLeaks`' cases with the backstop off, which run beside the rest of the package, took 8.8 to 49.7 s in it, 5 runs, against 12.1 to 50.9 s before the series, 3 runs, as the tests beside them left them the CPUs or not. Its slowest tests, each alone: `TestSizeCap` 13.9 to 14.5 s, 2 runs, of whose subtests, side by side in the package, `get_value_history` over 26 accounts and nine months took 3.23 to 3.63 s and in detail over 25 accounts 2.55 to 2.95 s, 5 runs; `TestNoAccountNumberLeaks` 8.2 to 10.4 s, 3 runs; `TestInstrumentSearchRefuses` 8.0 to 8.1 s, 2 runs; `TestMarketHoursPageAsksOneMore` 7.9 to 8.3 s, 2 runs; `TestValueHistoryIsSchwabtxValues` 6.3 to 7.6 s, 4 runs, of which, in the 2 runs of 7.33 to 7.56 s that timed them, making its three stores took 3.35 to 3.37 s; `TestCursorsAcrossANewHash` 5.8 s, 2 runs; `TestLoginErrors` 5.2 s, 2 runs; and `TestValueHistoryManyAccounts` 3.0 to 3.3 s, 4 runs, and 3.88 to 4.42 s in the package, 5 runs: each past 3 s. The series added `TestValueHistoryIsSchwabtxValues`, `TestValueHistoryManyAccounts` and those two subtests of `TestSizeCap`; alone, each of the two tests also makes the stores that it reads, which in the package the first test to read each makes. The others are older, and in the 3 runs of the package before the series each of them, or a subtest of it, took more than 3 s as well |
 | the whole `go test -race ./...` | no more than 20 s longer than before | with `-shuffle=on`, as CI runs it, about 292 to 347 s, 4 runs: 305 to 347 s in 2 with `-skip TestSnapshotScripts`, and 340 s and about 292 to 295 s in 2 that ran it and saw it fail, the second inside `make check`; against 337 to 351 s before the series, 2 runs in turn with the first 2, with `-skip TestSnapshotScripts`: within the budget. `internal/schwab`, the longest, took 288 to 328 s of it, 4 runs, and 241.8 to 266.0 s with no other package beside it, 5 runs, as long as before the series, 246.5 to 257.8 s, 2 runs in turn with 2 of the 5: 254.1 to 266.0 s in 4 runs of it alone, with `-v`, and 241.8 s in a `go test -p 1` that ran the ten other packages, 1.0 to 7.1 s each, one after another. In the 4 runs with `-v` its `TestEveryMemberMutated` took 112.6 to 117.8 s and `TestDropAnyAlwaysPresentKey` 20.00 to 21.25 s. The series changes in it only `errors.go` and its test, and in `schwabtest`, the fake that its tests run against, only the price history; so its growth past the 93 to 113 s that this row once gave came before the series |
 

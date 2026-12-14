@@ -503,7 +503,8 @@ comes once `schwabtx sync` exists.
       and its input is the valuation series, which gives it each period's
       values and flows, or refuses the period. `schwabtx values` prints the
       gain over the series' days, and `schwabtx perf` prints the two returns
-      per account and in total over one period
+      per account and in total over one period, with no time-weighted return
+      across missing days that hold a flow of 10% or more of the capital
 - [ ] Benchmarks from price history, such as an S&P 500 ETF. Total return
       needs the benchmark's dividends, which the API does not keep: price bars
       carry none and a quote shows only the latest one. Unless daily bars

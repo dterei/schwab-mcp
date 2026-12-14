@@ -27,10 +27,13 @@
 // when its input is, and then the math is not run. It has no number, and
 // a code says why: no_days over a period of no days; too_large when its
 // gain does not fit in cents, or its figure is not finite or not under
-// 1e7 as a fraction; and the engine's causes, no_capital, lost_all and
+// 1e7 as a fraction; the engine's causes, no_capital, lost_all and
 // nothing_held of a time-weighted return, and no_sign_change, no_cash,
-// no_root and multiple_roots of a money-weighted one. Or it has a number.
-// The two are decided apart, so that one can have a number and the other
+// no_root and multiple_roots of a money-weighted one; and large_gap of a
+// time-weighted return that the engine gives a number, which would bridge
+// a Large run of days without a value, so that an engine's cause comes
+// first, and the figure's range is checked after. Or it has a number. The
+// two are decided apart, so that one can have a number and the other
 // none: a loss of more than all of the capital has no time-weighted return
 // and has a money-weighted one.
 //
@@ -51,10 +54,18 @@
 //
 // A time-weighted return that bridges runs of days without a value that
 // hold a flow, by Modified Dietz, is approximate, and so is its rate a
-// year: it is given, with its Gaps, a Large one among them when a flow in
-// it was 10% or more of its capital, at which the return may be far from
-// the true time-weighted return. Days without a value that hold no flow
-// leave it exact.
+// year: it is given, with its Gaps, when no flow in them was 10% or more
+// of their capital. When one was, its run is Large, at which GIPS would
+// ask for a value, and the return has no number (large_gap), its Gaps
+// kept: Modified Dietz takes one rate over the whole run, which a large
+// flow may leave far from the true time-weighted return, as 11.54%
+// against 0.495% when 1,000.00 is held for 29 days and 100,000.00 put in
+// on the 30th, a day that earns 0.495%. Its text names the days of each
+// Large run, up to three, or past three how many there are, says that a
+// value is needed on them, and names the schwabtx values -gaps that says
+// what fills them. Days without a value that hold no flow leave a return
+// exact, and the money-weighted return, which needs no value between the
+// period's ends, is given whatever the days between them hold.
 //
 // The total is one portfolio: the set's total value, and the flows that
 // are not internal to the set. It is never an average of the accounts'

@@ -125,12 +125,13 @@ const basisText = "returns after the fees and taxes the accounts paid, with divi
 // writePerf writes rep: the period's line, which says which rules chose
 // its ends, and the basis of the returns; a table of each account's row
 // and the total's, each rate a figure, ~ and a figure when it is
-// approximate, or - when it has none, and the gain; under it, why no rate
-// a year is given over a period of some days but under 365, and why a
-// period of no days has no return; and then values' summary of each row
-// over the period (writeSummaryRows), with perf's lines under each row's
-// sentence (perfLines), so that every - of the table has a line that says
-// why.
+// approximate, or - when it has none, as a time-weighted return that
+// would bridge a large run of days without a value has, and the gain;
+// under it, why no rate a year is given over a period of some days but
+// under 365, and why a period of no days has no return; and then values'
+// summary of each row over the period (writeSummaryRows), with perf's
+// lines under each row's sentence (perfLines), so that every - of the
+// table has a line that says why.
 func writePerf(b *strings.Builder, rep perf.Report) error {
 	p := rep.Period
 	fmt.Fprintf(b, "%s\n%s\n\n", p.Line(), basisText)
@@ -201,15 +202,18 @@ func accountRef(id int64) string { return fmt.Sprintf("A%d", id) }
 // summary, r a row of a report over p, each when it applies, in this
 // order: why a measure has no number, but when it is refused or the
 // period has no days, which what refused says and the line under the
-// table say; with the rates that fit the cash, when several do and each is
-// in range; the days of a measure's figure, when they are not the
-// period's; each run of days without a value that the time-weighted return
-// bridges, with the command that says what fills them, which names
-// -account with refs when there are any, or, past three runs, how many
-// there are; why a measure that has a figure has no rate a year, over a
-// period of 365 days or more, under which the line under the table does
-// not say it; and, of a row that has a figure, the notes of its first and
-// last day that say the day's value may yet change.
+// table say, so that a time-weighted return that would bridge a large run
+// of days without a value names its days and the command that says what
+// fills them; with the rates that fit the cash, when several do and each
+// is in range; the days of a measure's figure, when they are not the
+// period's; each run of days without a value that the time-weighted
+// return's figure bridges, none of them large, with the command that says
+// what fills them, which names -account with refs when there are any, or,
+// past three runs, how many there are; why a measure that has a figure
+// has no rate a year, over a period of 365 days or more, under which the
+// line under the table does not say it; and, of a row that has a figure,
+// the notes of its first and last day that say the day's value may yet
+// change.
 func perfLines(r perf.Result, p perf.Period, refs []string) []string {
 	var lines []string
 	tw, mw := r.TWR, r.MWR
@@ -239,7 +243,9 @@ func perfLines(r perf.Result, p perf.Period, refs []string) []string {
 	if mw.Cumulative != nil && (mw.From != p.From || mw.To != p.To) {
 		lines = append(lines, fmt.Sprintf("money-weighted from the end of %s to the end of %s, the first and the last day of its cash", mw.From, mw.To))
 	}
-	lines = append(lines, gapLines(tw.Gaps, refs)...)
+	if tw.Cumulative != nil {
+		lines = append(lines, gapLines(tw.Gaps, refs)...)
+	}
 	if p.Days >= 365 {
 		if w := tw.AnnualNone; tw.Cumulative != nil && w != nil {
 			lines = append(lines, "no time-weighted rate a year: "+w.Text)
@@ -256,39 +262,21 @@ func perfLines(r perf.Result, p perf.Period, refs []string) []string {
 }
 
 // gapLines returns the lines of the runs of days without a value that a
-// time-weighted return bridges: one of each, up to three, which names its
-// days and says when it is large; else one that counts them, and the large
-// among them. Each names the command that says what fills the days,
-// schwabtx values -gaps over them, with -account and refs when there are
-// any.
+// time-weighted return's figure bridges, none of which is large, since a
+// large one leaves the return without a figure (perf.LargeGap): one of
+// each, up to three, which names its days; else one that counts them.
+// Each names the command that says what fills the days, schwabtx values
+// -gaps over them, with -account and refs when there are any.
 func gapLines(gaps []returns.Gap, refs []string) []string {
-	const far = "the return may be far from the true time-weighted return"
 	if len(gaps) > 3 {
-		large := 0
-		for _, g := range gaps {
-			if g.Large {
-				large++
-			}
-		}
-		of := "none of them large"
-		if large > 0 {
-			of = fmt.Sprintf("%d of them large", large)
-		}
 		first, last := gaps[0].From, gaps[len(gaps)-1].To
-		line := fmt.Sprintf("time-weighted approximate: %d runs of days without a value hold a flow, %s, from %s to %s; ", len(gaps), of, first, last)
-		if large > 0 {
-			line += "with a large one, " + far + "; "
-		}
-		return []string{line + gapsCommand(refs, first, last) + " says what fills them"}
+		return []string{fmt.Sprintf("time-weighted approximate: %d runs of days without a value hold a flow, none of them large, from %s to %s; "+
+			"%s says what fills them", len(gaps), first, last, gapsCommand(refs, first, last))}
 	}
 	var lines []string
 	for _, g := range gaps {
-		flow := "a flow, which Modified Dietz bridges"
-		if g.Large {
-			flow = "a flow of 10% or more of the capital (large), which Modified Dietz bridges, and " + far
-		}
-		lines = append(lines, fmt.Sprintf("time-weighted approximate: the days between %s and %s have no value and hold %s; %s says what fills them",
-			g.From, g.To, flow, gapsCommand(refs, g.From, g.To)))
+		lines = append(lines, fmt.Sprintf("time-weighted approximate: the days between %s and %s have no value and hold a flow, which "+
+			"Modified Dietz bridges; %s says what fills them", g.From, g.To, gapsCommand(refs, g.From, g.To)))
 	}
 	return lines
 }
@@ -335,18 +323,21 @@ func andList(words []string) string {
 	return strings.Join(words, "")
 }
 
-// writePerfJSON writes rep, worked out of s, the series of in, as JSON: the
-// versions of the valuation's rules and of perf's, the period, which rules
-// chose its ends, and lastEnded, the last day that has ended; the accounts,
-// each with its masked number; and of each account, then of the total, the
-// row of values -json's summary (summaryOf), what its first and last day
-// rest on that may yet change it, and its time-weighted and money-weighted
-// returns. Each rate is a percent as perf.Pct writes it, null, never 0,
-// when there is none, with why beside it; the days that a measure runs over
-// are null when it has no figure, but those of a money-weighted return that
-// no rate fits, or that several do, which are the days of its cash. A
-// report of no account, of a store that holds none, has no row, not even
-// the total's. A command in a text names the store with -store, as
+// writePerfJSON writes rep, worked out of s, the series of in, as JSON:
+// the versions of the valuation's rules and of perf's, the period, which
+// rules chose its ends, and lastEnded, the last day that has ended; the
+// accounts, each with its masked number; and of each account, then of the
+// total, the row of values -json's summary (summaryOf), what its first
+// and last day rest on that may yet change it, and its time-weighted and
+// money-weighted returns. Each rate is a percent as perf.Pct writes it,
+// null, never 0, when there is none, with why beside it; the days that a
+// measure runs over are null when it has no figure, but those of a
+// money-weighted return that no rate fits, or that several do, which are
+// the days of its cash; and the runs of days without a value that a
+// time-weighted return bridges are given when it has a figure, and when
+// it has none for a large one among them, which is then not approximate.
+// A report of no account, of a store that holds none, has no row, not
+// even the total's. A command in a text names the store with -store, as
 // withStore writes it. Its field names are documented in docs/store.md
 // ("perf -json").
 func writePerfJSON(w io.Writer, path string, in *history.ValuationInput, s *valuation.Series, rep perf.Report, lastEnded nytime.Date) error {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dterei/schwab-mcp/internal/nytime"
+	"github.com/dterei/schwab-mcp/internal/returns"
 )
 
 // The texts that perf writes hold codes, dates, refs and percents only: no
@@ -67,12 +68,15 @@ const (
 // return, which the rules that chose its ends say: of a set of the
 // accounts of refs, which a command names only when p.Narrowed.
 func noDaysWhy(p Period, refs []string) Why {
+	if !p.Narrowed {
+		refs = nil
+	}
 	d := p.From
 	var text string
 	switch {
 	case p.FromIs == FirstReached:
 		text = fmt.Sprintf("no snapshot's holdings reach a day before %s, so the series is that day alone, and %s; %s says what keeps the "+
-			"day before without a value", d, oneDay, valuesGaps(p.Narrowed, refs, dayBefore(d), d))
+			"day before without a value", d, oneDay, valuesGaps(refs, dayBefore(d), d))
 	case p.ToIs == LastEnded:
 		text = fmt.Sprintf("-from %s is the last day that has ended, and %s", d, oneDay)
 	default:
@@ -141,12 +145,39 @@ func heldNothingText(idle, days int) string {
 	return fmt.Sprintf("it held nothing on %d of its %d days, which a rate a year would count", idle, days)
 }
 
+// largeGapText says why a time-weighted return has none when it would
+// bridge large, the Large runs of days without a value that it holds, in
+// their order: the days of each, up to three, or past three how many runs
+// there are, from the first's From to the last's To; that a value is
+// needed on them, since Modified Dietz may be far from the true
+// time-weighted return across a flow of 10% or more of the capital; and
+// the command that says what fills them, over the same days, which names
+// -account with refs when there are any.
+func largeGapText(large []returns.Gap, refs []string) string {
+	first, last := large[0].From, large[len(large)-1].To
+	var runs string
+	switch n := len(large); {
+	case n == 1:
+		runs = fmt.Sprintf("the days between %s and %s have no value and hold", first, last)
+	case n <= 3:
+		between := make([]string, n)
+		for i, g := range large {
+			between[i] = fmt.Sprintf("between %s and %s", g.From, g.To)
+		}
+		runs = fmt.Sprintf("the days %s and %s have no value and each hold", strings.Join(between[:n-1], ", "), between[n-1])
+	default:
+		runs = fmt.Sprintf("%d runs of days without a value, from %s to %s, each hold", n, first, last)
+	}
+	return fmt.Sprintf("%s a flow of 10%% or more of the capital, across which Modified Dietz may be far from the true time-weighted "+
+		"return, so a value is needed on them; %s says what fills them", runs, valuesGaps(refs, first, last))
+}
+
 // valuesGaps returns the command schwabtx values -from from -to to -gaps,
-// which names what keeps the days of the period without a value and what
-// fills them, with -account and the refs of the set when narrowed.
-func valuesGaps(narrowed bool, refs []string, from, to nytime.Date) string {
+// which names what keeps those days without a value and what fills them,
+// with -account and refs when there are any.
+func valuesGaps(refs []string, from, to nytime.Date) string {
 	cmd := []string{"schwabtx", "values"}
-	if narrowed && len(refs) > 0 {
+	if len(refs) > 0 {
 		cmd = append(cmd, "-account", strings.Join(refs, ","))
 	}
 	return strings.Join(append(cmd, "-from", string(from), "-to", string(to), "-gaps"), " ")
