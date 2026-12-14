@@ -1,0 +1,86 @@
+// Package perf works out the returns of a period of a valuation series: of
+// each account of the set and of their total, the time-weighted return and
+// the money-weighted return that internal/returns computes, each with its
+// rate a year, or why it has none. It composes what the series gives,
+// Series.Returns, with the math, and decides in one place what is refused,
+// what has no number, what is given a rate a year and how a rate is
+// rounded, so that schwabtx perf and the MCP server say the same.
+//
+// A period is (From, To]: its return runs from the value at the end of
+// From, which holds that day's flows, to the value at the end of To, as
+// Series.Returns takes it. PeriodOf picks its days. An end that the caller
+// gives is never moved. An end left to its default is the first or the
+// last day on which the set's total has a value, the first before a given
+// To or the last after a given From; and the series' own end, the first
+// day that a snapshot's holdings reach or the last day that has ended,
+// when there is no such day, or when neither end is given and the total
+// has a value on fewer than two days. The total has a value only on a day
+// on which every account of the set has one, so that the default gives
+// every row a value at both ends when the total has one; and a default end
+// never falls on the other end, so that a period has no days only when the
+// caller gives one day for both, or the series is one day.
+//
+// The math never sees an input that Series.Returns refuses: values and
+// flows that it refuses still make a number, one that looks right and is
+// not, as when a deposit that the store holds out counts as gain. Each of
+// a row's two measures has one of three outcomes. It is refused (refused)
+// when its input is, and then the math is not run. It has no number, and
+// a code says why: no_days over a period of no days; too_large when its
+// gain does not fit in cents, or its figure is not finite or not under
+// 1e7 as a fraction; and the engine's causes, no_capital, lost_all and
+// nothing_held of a time-weighted return, and no_sign_change, no_cash,
+// no_root and multiple_roots of a money-weighted one. Or it has a number.
+// The two are decided apart, so that one can have a number and the other
+// none: a loss of more than all of the capital has no time-weighted return
+// and has a money-weighted one.
+//
+// A rate a year is given only over 365 days or more of the measure's own
+// span, which GIPS asks of an annual rate, so that a short period's rate a
+// year, which is noise, is never shown (under_a_year). A time-weighted
+// return's span is (Inception or From, Through or To], from the first day
+// on which anything was held to the last; it has no rate a year either
+// when nothing was held on some days of its span (held_nothing), which the
+// rate would count. A money-weighted return's span is (Base, Last], the
+// first and the last day of its cash, counted with Base's own day when the
+// period starts from a value of 0, as the time-weighted return counts a
+// deposit into nothing from the start of its day, so that such a deposit
+// opens both spans on one day. A year is 365 days, as the XIRR counts it,
+// so that 10% over a leap year is 9.97% a year. A rate a year that is
+// given and is not under 1e7 has none (too_large), its measure's figure
+// kept.
+//
+// A time-weighted return that bridges runs of days without a value that
+// hold a flow, by Modified Dietz, is approximate, and so is its rate a
+// year: it is given, with its Gaps, a Large one among them when a flow in
+// it was 10% or more of its capital, at which the return may be far from
+// the true time-weighted return. Days without a value that hold no flow
+// leave it exact.
+//
+// The total is one portfolio: the set's total value, and the flows that
+// are not internal to the set. It is never an average of the accounts'
+// returns, and its gain is the sum of theirs only when every row has one
+// and no shares moved between two accounts of the set, each side of which
+// is valued at its own account's price of the day; Of checks no such sum.
+// A row's figures rest on its first and last days, whose notes say when a
+// day's value may yet change, close_provisional and unconfirmed, and the
+// total's on its accounts' days.
+//
+// A rate is a percent, rounded in one place, Pct: to 6 places, written
+// with no exponent, and given only when it is finite and under 1e7 as a
+// fraction. PctText writes it to 2 places from the integer that Pct rounds
+// to, so that a table never disagrees with the JSON beside it.
+//
+// The texts that perf composes, every Why's and the period's line, hold
+// codes, dates, refs and percents only: no label, no dollars and nothing
+// as the caller gave it. Every command they name is schwabtx values.
+//
+// The package is pure: it reads no store, no clock and no network. Of this
+// module it imports no package but internal/nytime, internal/returns and
+// internal/valuation.
+package perf
+
+// Version is the version of the rules by which the returns are worked out
+// from a series. It changes with any rule that changes a figure, a code or
+// the days a figure is over, so that a report kept from an earlier version
+// says by which rules it was made.
+const Version = 1
