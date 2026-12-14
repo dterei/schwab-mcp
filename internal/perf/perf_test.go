@@ -513,12 +513,15 @@ func noDaysCases() []noDaysCase {
 	}
 }
 
-// annualCases are inputs that give a rate a year, or none, by the span
-// of each measure: under 365 days, at 365 and over; from an inception or
-// to a through; with days on which nothing was held; and a deposit into
-// nothing, which the time-weighted return counts from the start of its
-// day and the money-weighted return from its day, whose rates a year are
-// each over their own spans, and which opens both spans on one day.
+// annualCases are inputs that give a rate a year, or none, by the span of
+// each measure: under 365 days, at 365 and over; from an inception or to a
+// through, the day on which a flow emptied the account, or on which its
+// value came to 0 with no flow, or, before that day, the day of the last
+// flow out, which has no value; with days on which nothing was held; and a
+// deposit into nothing, which the time-weighted return counts from the
+// start of its day and the money-weighted return from its day, whose rates
+// a year are each over their own spans, and which opens both spans on one
+// day.
 func annualCases() []rowCase {
 	zero := func(deposit, end nytime.Date) valuation.ReturnsInput {
 		values := []returns.Value{v("2025-01-01", 0)}
@@ -560,6 +563,21 @@ func annualCases() []rowCase {
 				[]returns.Flow{f("2026-03-03", -1100)}),
 			"10, a year under_a_year (over 2 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-03], 2 days, 2 held",
 			"10, a year under_a_year (over 2 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-03], 2 days",
+		},
+		{
+			"a through on the day the value came to 0, with no flow",
+			inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-02", 500), v("2026-03-03", 0), v("2026-03-04", 0), v("2026-03-10", 0)},
+				nil),
+			"-100, a year under_a_year (over 2 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-03], 2 days, 2 held",
+			"no_sign_change (the cash of the period, its start value put in, its flows and its end value taken out, is all of one sign, " +
+				"so no rate fits it)",
+		},
+		{
+			"a through on the day of the last flow out, which has no value",
+			inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-05", 0), v("2026-03-10", 0)}, []returns.Flow{f("2026-03-03", -50)}),
+			"-95, a year under_a_year (over 2 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-03], 2 days, 2 held; " +
+				"gap (2026-03-01, 2026-03-05]",
+			"-95, a year under_a_year (over 2 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-03], 2 days",
 		},
 		// Emptied on the 101st day of 400, and nothing held from then until
 		// a deposit on the 142nd: 40 days that a rate a year would count.
@@ -633,7 +651,8 @@ func rootCases() []rowCase {
 			"X-1",
 			inputOf([]returns.Value{v("2021-01-01", 100), v("2022-01-01", 0), v("2023-01-01", 0)},
 				[]returns.Flow{f("2022-01-01", -230), f("2023-01-01", 132)}),
-			largeGap("the days between 2021-01-01 and 2022-01-01 have no value and hold", "-account A1 -from 2021-01-01 -to 2022-01-01") +
+			largeGap("the days between 2021-01-01 and 2022-01-01 have no value, and they, or 2022-01-01, hold",
+				"-account A1 -from 2021-01-01 -to 2022-01-01") +
 				"; gap (2021-01-01, 2022-01-01] large",
 			roots,
 		},
@@ -641,7 +660,8 @@ func rootCases() []rowCase {
 			"X-1 from 0",
 			inputOf([]returns.Value{v("2020-12-31", 0), v("2021-01-01", 100), v("2022-01-01", 0), v("2023-01-01", 0)},
 				[]returns.Flow{f("2021-01-01", 100), f("2022-01-01", -230), f("2023-01-01", 132)}),
-			largeGap("the days between 2021-01-01 and 2022-01-01 have no value and hold", "-account A1 -from 2021-01-01 -to 2022-01-01") +
+			largeGap("the days between 2021-01-01 and 2022-01-01 have no value, and they, or 2022-01-01, hold",
+				"-account A1 -from 2021-01-01 -to 2022-01-01") +
 				"; gap (2021-01-01, 2022-01-01] large",
 			roots,
 		},
@@ -649,7 +669,8 @@ func rootCases() []rowCase {
 			"X-1 over 118 days",
 			inputOf([]returns.Value{v("2021-01-01", 100), v("2021-03-01", 0), v("2021-04-29", 0)},
 				[]returns.Flow{f("2021-03-01", -230), f("2021-04-29", 132)}),
-			largeGap("the days between 2021-01-01 and 2021-03-01 have no value and hold", "-account A1 -from 2021-01-01 -to 2021-03-01") +
+			largeGap("the days between 2021-01-01 and 2021-03-01 have no value, and they, or 2021-03-01, hold",
+				"-account A1 -from 2021-01-01 -to 2021-03-01") +
 				"; gap (2021-01-01, 2021-03-01] large",
 			"multiple_roots (2 rates fit the cash from the end of 2021-01-01 to the end of 2021-04-29, so the money-weighted return " +
 				"is not one number); (2021-01-01, 2021-04-29], 118 days; roots [21 44], a year []",
@@ -685,7 +706,8 @@ func TestMultipleRoots(t *testing.T) {
 
 // largeGap returns what twText writes of the none of A1's time-weighted
 // return, large_gap, whose runs say the days of its Large runs and that
-// they hold a flow, and whose command of values names args.
+// they, or the days of the values after them, hold a flow, and whose
+// command of values names args.
 func largeGap(runs, args string) string {
 	return "large_gap (" + runs + " a flow of 10% or more of the capital, across which Modified Dietz may be far from the true " +
 		"time-weighted return, so a value is needed on them; schwabtx values " + args + " -gaps says what fills them)"
@@ -711,7 +733,8 @@ func gapCases() []rowCase {
 		{
 			"a flow of 10.0%",
 			inputOf([]returns.Value{v("2026-03-01", 900), v("2026-03-04", 1010)}, []returns.Flow{f("2026-03-02", 100)}),
-			largeGap("the days between 2026-03-01 and 2026-03-04 have no value and hold", "-account A1 -from 2026-03-01 -to 2026-03-04") +
+			largeGap("the days between 2026-03-01 and 2026-03-04 have no value, and they, or 2026-03-04, hold",
+				"-account A1 -from 2026-03-01 -to 2026-03-04") +
 				"; gap (2026-03-01, 2026-03-04] large",
 			"1.034605, a year under_a_year (over 3 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-04], 3 days",
 		},
@@ -730,7 +753,8 @@ func gapCases() []rowCase {
 		{
 			"a year, large",
 			inputOf([]returns.Value{v("2025-01-01", 900), v("2025-01-04", 1010), v("2026-01-01", 1111)}, []returns.Flow{f("2025-01-02", 100)}),
-			largeGap("the days between 2025-01-01 and 2025-01-04 have no value and hold", "-account A1 -from 2025-01-01 -to 2025-01-04") +
+			largeGap("the days between 2025-01-01 and 2025-01-04 have no value, and they, or 2025-01-04, hold",
+				"-account A1 -from 2025-01-01 -to 2025-01-04") +
 				"; gap (2025-01-01, 2025-01-04] large",
 			"11.103204, a year 11.103204; (2025-01-01, 2026-01-01], 365 days",
 		},
@@ -738,7 +762,8 @@ func gapCases() []rowCase {
 			"a large run after one that is not",
 			inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-04", 1050), v("2026-03-08", 2200)},
 				[]returns.Flow{f("2026-03-02", 30), f("2026-03-06", 1100)}),
-			largeGap("the days between 2026-03-04 and 2026-03-08 have no value and hold", "-account A1 -from 2026-03-04 -to 2026-03-08") +
+			largeGap("the days between 2026-03-04 and 2026-03-08 have no value, and they, or 2026-03-08, hold",
+				"-account A1 -from 2026-03-04 -to 2026-03-08") +
 				"; gap (2026-03-01, 2026-03-04]; gap (2026-03-04, 2026-03-08] large",
 			"5.246641, a year under_a_year (over 7 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-08], 7 days",
 		},
@@ -746,7 +771,8 @@ func gapCases() []rowCase {
 			"two large runs",
 			inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-04", 1600), v("2026-03-07", 2700)},
 				[]returns.Flow{f("2026-03-02", 500), f("2026-03-05", 1000)}),
-			largeGap("the days between 2026-03-01 and 2026-03-04 and between 2026-03-04 and 2026-03-07 have no value and each hold",
+			largeGap("the days between 2026-03-01 and 2026-03-04 and between 2026-03-04 and 2026-03-07 have no value, "+
+				"and each run, or the day of the value after it, holds",
 				"-account A1 -from 2026-03-01 -to 2026-03-07") + "; gap (2026-03-01, 2026-03-04] large; gap (2026-03-04, 2026-03-07] large",
 			"11.533276, a year under_a_year (over 6 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-07], 6 days",
 		},
@@ -755,7 +781,7 @@ func gapCases() []rowCase {
 			inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-04", 1600), v("2026-03-07", 2700), v("2026-03-10", 4800)},
 				[]returns.Flow{f("2026-03-02", 500), f("2026-03-05", 1000), f("2026-03-08", 2000)}),
 			largeGap("the days between 2026-03-01 and 2026-03-04, between 2026-03-04 and 2026-03-07 and between 2026-03-07 and 2026-03-10 "+
-				"have no value and each hold", "-account A1 -from 2026-03-01 -to 2026-03-10") +
+				"have no value, and each run, or the day of the value after it, holds", "-account A1 -from 2026-03-01 -to 2026-03-10") +
 				"; gap (2026-03-01, 2026-03-04] large; gap (2026-03-04, 2026-03-07] large; gap (2026-03-07, 2026-03-10] large",
 			"12.464201, a year under_a_year (over 9 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-10], 9 days",
 		},
@@ -763,7 +789,8 @@ func gapCases() []rowCase {
 			"four large runs",
 			inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-04", 1600), v("2026-03-07", 2700), v("2026-03-10", 4800), v("2026-03-13", 9000)},
 				[]returns.Flow{f("2026-03-02", 500), f("2026-03-05", 1000), f("2026-03-08", 2000), f("2026-03-11", 4000)}),
-			largeGap("4 runs of days without a value, from 2026-03-01 to 2026-03-13, each hold", "-account A1 -from 2026-03-01 -to 2026-03-13") +
+			largeGap("4 runs of days, from 2026-03-01 to 2026-03-13, have no value, and each, or the day of the value after it, holds",
+				"-account A1 -from 2026-03-01 -to 2026-03-13") +
 				"; gap (2026-03-01, 2026-03-04] large; gap (2026-03-04, 2026-03-07] large; gap (2026-03-07, 2026-03-10] large; " +
 				"gap (2026-03-10, 2026-03-13] large",
 			"14.126287, a year under_a_year (over 12 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-13], 12 days",
@@ -772,7 +799,8 @@ func gapCases() []rowCase {
 			"a large run before one that is not",
 			inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-04", 1600), v("2026-03-08", 1650)},
 				[]returns.Flow{f("2026-03-02", 500), f("2026-03-06", 30)}),
-			largeGap("the days between 2026-03-01 and 2026-03-04 have no value and hold", "-account A1 -from 2026-03-01 -to 2026-03-04") +
+			largeGap("the days between 2026-03-01 and 2026-03-04 have no value, and they, or 2026-03-04, hold",
+				"-account A1 -from 2026-03-01 -to 2026-03-04") +
 				"; gap (2026-03-01, 2026-03-04] large; gap (2026-03-04, 2026-03-08]",
 			"8.365777, a year under_a_year (over 7 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-08], 7 days",
 		},
@@ -780,7 +808,8 @@ func gapCases() []rowCase {
 			"two large runs after one that is not",
 			inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-04", 1050), v("2026-03-07", 1600), v("2026-03-10", 2700)},
 				[]returns.Flow{f("2026-03-02", 30), f("2026-03-05", 500), f("2026-03-08", 1000)}),
-			largeGap("the days between 2026-03-04 and 2026-03-07 and between 2026-03-07 and 2026-03-10 have no value and each hold",
+			largeGap("the days between 2026-03-04 and 2026-03-07 and between 2026-03-07 and 2026-03-10 have no value, "+
+				"and each run, or the day of the value after it, holds",
 				"-account A1 -from 2026-03-04 -to 2026-03-10") +
 				"; gap (2026-03-01, 2026-03-04]; gap (2026-03-04, 2026-03-07] large; gap (2026-03-07, 2026-03-10] large",
 			"11.252389, a year under_a_year (over 9 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-10], 9 days",
@@ -793,7 +822,8 @@ func gapCases() []rowCase {
 			}, []returns.Flow{
 				f("2026-03-02", 30), f("2026-03-05", 500), f("2026-03-08", 1000), f("2026-03-11", 2000), f("2026-03-14", 4000), f("2026-03-17", 100),
 			}),
-			largeGap("4 runs of days without a value, from 2026-03-04 to 2026-03-16, each hold", "-account A1 -from 2026-03-04 -to 2026-03-16") +
+			largeGap("4 runs of days, from 2026-03-04 to 2026-03-16, have no value, and each, or the day of the value after it, holds",
+				"-account A1 -from 2026-03-04 -to 2026-03-16") +
 				"; gap (2026-03-01, 2026-03-04]; gap (2026-03-04, 2026-03-07] large; gap (2026-03-07, 2026-03-10] large; " +
 				"gap (2026-03-10, 2026-03-13] large; gap (2026-03-13, 2026-03-16] large; gap (2026-03-16, 2026-03-19]",
 			"14.505862, a year under_a_year (over 18 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-19], 18 days",
@@ -801,7 +831,8 @@ func gapCases() []rowCase {
 		{
 			"MD-C",
 			inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-31", 101499.95)}, []returns.Flow{f("2026-03-31", 100000)}),
-			largeGap("the days between 2026-03-01 and 2026-03-31 have no value and hold", "-account A1 -from 2026-03-01 -to 2026-03-31") +
+			largeGap("the days between 2026-03-01 and 2026-03-31 have no value, and they, or 2026-03-31, hold",
+				"-account A1 -from 2026-03-01 -to 2026-03-31") +
 				"; gap (2026-03-01, 2026-03-31] large",
 			"49.995, a year under_a_year (over 30 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-31], 30 days",
 		},
@@ -843,20 +874,22 @@ func TestGaps(t *testing.T) {
 // held for 29 days, then 100,000.00 put in on the 30th, a day that earns
 // 0.495%, the engine bridges the run to 11.537308% against a true 0.495%,
 // and the money-weighted return is 49.995%. The text names the run's days,
-// says that a value is needed on them, and names the command of values
-// that says what fills them: of an account's row with its ref, and of the
-// total's with the set's refs only when the set was narrowed. A loss of
-// more than all over a Large run, which no chain of valued days makes
-// while no value is below 0, is that of the one rate that bridges the
-// run: the engine gives lost_all, with the run last in its gaps, and perf
-// large_gap, its gaps kept, as of 1,000.00 to which 100,000.00 is put in on
-// the 29th day and which is worth 90,000.00 on the 30th, a gain of
-// -11,000.00 that Modified Dietz makes a loss of 143.48%. The engine stops
-// at that loss, so that a Large run after it, of 50,000.00 more put in, is
-// in neither perf's text nor its gaps until the first run's days have a
-// value, and then is named, while the money-weighted return, of the same
-// ends and flows, is the same either way. A loss of more than all on a
-// valued day after a Large run, which a value below 0 makes, keeps
+// says that they, or 2026-03-31, the day of the value after them, hold a
+// flow of 10% or more of the capital, since the deposit falls on that day
+// and on none of the run's, says that a value is needed on them, and names
+// the command of values that says what fills them: of an account's row with
+// its ref, and of the total's with the set's refs only when the set was
+// narrowed. A loss of more than all over a Large run, which no chain of
+// valued days makes while no value is below 0, is that of the one rate that
+// bridges the run: the engine gives lost_all, with the run last in its
+// gaps, and perf large_gap, its gaps kept, as of 1,000.00 to which
+// 100,000.00 is put in on the 29th day and which is worth 90,000.00 on the
+// 30th, a gain of -11,000.00 that Modified Dietz makes a loss of 143.48%.
+// The engine stops at that loss, so that a Large run after it, of 50,000.00
+// more put in, is in neither perf's text nor its gaps until the first run's
+// days have a value, and then is named, while the money-weighted return, of
+// the same ends and flows, is the same either way. A loss of more than all
+// on a valued day after a Large run, which a value below 0 makes, keeps
 // lost_all, as the engine's other causes keep theirs. And large_gap comes
 // before the check of a figure's range, of a run whose Large deposit makes
 // the bridged figure past 1e7.
@@ -869,9 +902,9 @@ func TestLargeGap(t *testing.T) {
 	}, nil)
 	mdc := inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-31", 101499.95)}, []returns.Flow{f("2026-03-31", 100000)})
 	rep := report(t, mdc, nil)
-	text := "the days between 2026-03-01 and 2026-03-31 have no value and hold a flow of 10%% or more of the capital, across which " +
-		"Modified Dietz may be far from the true time-weighted return, so a value is needed on them; schwabtx values %s-from 2026-03-01 " +
-		"-to 2026-03-31 -gaps says what fills them"
+	text := "the days between 2026-03-01 and 2026-03-31 have no value, and they, or 2026-03-31, hold a flow of 10%% or more of the " +
+		"capital, across which Modified Dietz may be far from the true time-weighted return, so a value is needed on them; schwabtx " +
+		"values %s-from 2026-03-01 -to 2026-03-31 -gaps says what fills them"
 	for _, c := range []struct {
 		r    Result
 		args string
@@ -916,7 +949,8 @@ func TestLargeGap(t *testing.T) {
 		{
 			"a loss of more than all over a Large run before another Large run",
 			inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-31", 90000), v("2026-04-10", 150000)}, twoRuns),
-			largeGap("the days between 2026-03-01 and 2026-03-31 have no value and hold", "-account A1 -from 2026-03-01 -to 2026-03-31") +
+			largeGap("the days between 2026-03-01 and 2026-03-31 have no value, and they, or 2026-03-31, hold",
+				"-account A1 -from 2026-03-01 -to 2026-03-31") +
 				"; gap (2026-03-01, 2026-03-31] large",
 			twoRunsMW,
 		},
@@ -924,14 +958,16 @@ func TestLargeGap(t *testing.T) {
 			"a loss of more than all over a Large run, to the last flow out",
 			inputOf([]returns.Value{v("2026-03-01", 100), v("2026-03-20", 0)},
 				[]returns.Flow{f("2026-03-02", -50), f("2026-03-06", 200), f("2026-03-07", -10)}),
-			largeGap("the days between 2026-03-01 and 2026-03-20 have no value and hold", "-account A1 -from 2026-03-01 -to 2026-03-20") +
+			largeGap("the days between 2026-03-01 and 2026-03-20 have no value, and they, or 2026-03-20, hold",
+				"-account A1 -from 2026-03-01 -to 2026-03-20") +
 				"; gap (2026-03-01, 2026-03-20] large",
 			"-99.999998, a year under_a_year (over 6 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-07], 6 days",
 		},
 		{
 			"a large deposit that Modified Dietz makes a loss of more than all",
 			inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-31", 90000)}, []returns.Flow{f("2026-03-30", 100000)}),
-			largeGap("the days between 2026-03-01 and 2026-03-31 have no value and hold", "-account A1 -from 2026-03-01 -to 2026-03-31") +
+			largeGap("the days between 2026-03-01 and 2026-03-31 have no value, and they, or 2026-03-31, hold",
+				"-account A1 -from 2026-03-01 -to 2026-03-31") +
 				"; gap (2026-03-01, 2026-03-31] large",
 			"-95.819559, a year under_a_year (over 30 days: a rate a year needs 365 days or more); (2026-03-01, 2026-03-31], 30 days",
 		},
@@ -975,7 +1011,8 @@ func TestLargeGap(t *testing.T) {
 	filled = append(filled, v("2026-03-30", 101000), v("2026-03-31", 90000), v("2026-04-10", 150000))
 	engine = nil
 	rep = report(t, inputOf(filled, twoRuns), nil)
-	want := largeGap("the days between 2026-03-31 and 2026-04-10 have no value and hold", "-account A1 -from 2026-03-31 -to 2026-04-10") +
+	want := largeGap("the days between 2026-03-31 and 2026-04-10 have no value, and they, or 2026-04-10, hold",
+		"-account A1 -from 2026-03-31 -to 2026-04-10") +
 		"; gap (2026-03-31, 2026-04-10] large"
 	if got := twText(rep.Accounts[0].TWR); got != want || len(engine) == 0 || engine[0].Cause != "" {
 		t.Errorf("the first of two Large runs valued: time-weighted return:\n got %s\nwant %s\nfrom the engine's %+v", got, want, engine)

@@ -36,11 +36,11 @@ const (
 	// whose days nothing was held.
 	HeldNothing = "held_nothing"
 	// LargeGap is a time-weighted return that would bridge a Large run of
-	// days without a value, one that holds a flow of 10% or more of its
-	// capital, across which Modified Dietz may be far from the true
-	// time-weighted return, and may even lose more than all of the
-	// capital, which no chain of valued days does while no value is below
-	// 0.
+	// days without a value, one whose days, or the day of the value after
+	// it, hold a flow of 10% or more of its capital, across which Modified
+	// Dietz may be far from the true time-weighted return, and may even
+	// lose more than all of the capital, which no chain of valued days does
+	// while no value is below 0.
 	LargeGap = "large_gap"
 )
 
@@ -59,12 +59,13 @@ type TimeWeighted struct {
 	// them; "" and 0 when the return has no number.
 	From, To   nytime.Date
 	Days, Held int
-	// Gaps are the runs of days without a value that a flow fell in, which
-	// Modified Dietz bridges. When the return has a number, none of them is
-	// Large, and when there are any, the return and its rate a year are
-	// both approximate. When one is Large, the return has none, large_gap,
-	// and Gaps still hold every run that the engine reached, which stops at
-	// a run that lost more than all of the capital; when it has none for
+	// Gaps are the runs of days without a value that Modified Dietz
+	// bridges, because a flow fell on their days or on the day of the value
+	// after them. When the return has a number, none of them is Large, and
+	// when there are any, the return and its rate a year are both
+	// approximate. When one is Large, the return has none, large_gap, and
+	// Gaps still hold every run that the engine reached, which stops at a
+	// run that lost more than all of the capital; when it has none for
 	// another reason, Gaps are empty.
 	Gaps []returns.Gap
 }
@@ -280,10 +281,10 @@ func classify(in valuation.ReturnsInput, p Period, noDays Why, refs []string) (T
 // rate a year only over 365 days or more of that span, every one of them
 // counted.
 func timeWeightedOf(tw returns.TWR, p Period, refs []string) (TimeWeighted, error) {
-	// Modified Dietz takes one rate over a run of days without a value,
-	// which a large flow in it may leave far from the true time-weighted
-	// return: the figure is withheld, and the run's days named, which need
-	// a value.
+	// Modified Dietz takes one rate over a run of days without a value and
+	// the day of the value after it, which a large flow on them may leave
+	// far from the true time-weighted return: the figure is withheld, and
+	// the run's days named, which need a value.
 	var large []returns.Gap
 	for _, g := range tw.Gaps {
 		if g.Large {

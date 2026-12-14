@@ -37,9 +37,10 @@ type Flow struct {
 	Amount float64
 }
 
-// largeFlow is how large a flow inside a run of unvalued days is, against
-// the run's average capital, for the run to be flagged: GIPS asks for a
-// value at every large flow, and leaves "large" to the firm.
+// largeFlow is how large a flow on a run of unvalued days, or on the day
+// of the value after it, must be against the run's average capital for the
+// run to be flagged: GIPS asks for a value at every large flow, and leaves
+// "large" to the firm.
 const largeFlow = 0.10
 
 // A TWR is a time-weighted return over a period.
@@ -58,11 +59,11 @@ type TWR struct {
 	Inception nytime.Date
 	Through   nytime.Date
 	Held      int
-	// Gaps are the runs of days without a value that a flow fell in,
-	// bridged by Modified Dietz, which makes the return approximate. When
-	// there is no return, they are the runs before the sub-period that has
-	// none, and, when it lost more than all and is in such a run, that run,
-	// last.
+	// Gaps are the runs of days without a value that Modified Dietz
+	// bridges, because a flow fell on their days or on the day of the value
+	// after them, which makes the return approximate. When there is no
+	// return, they are the runs before the sub-period that has none, and,
+	// when it lost more than all and is in such a run, that run, last.
 	Gaps []Gap
 	// Undefined says why there is no return, "" when there is one, and
 	// UndefinedOn the day it ends on.
@@ -87,8 +88,9 @@ type TWR struct {
 // The days without a value that it bridges are those between From and To.
 type Gap struct {
 	From, To nytime.Date
-	// Large says that a flow in it was 10% or more of its average capital,
-	// at which GIPS would ask for a value.
+	// Large says that one of its flows, on the run's days or on To, was
+	// 10% or more of its average capital, at which GIPS would ask for a
+	// value.
 	Large bool
 }
 
@@ -104,9 +106,10 @@ func (r TWR) Approximate() bool { return len(r.Gaps) > 0 }
 // first value's day to the last's: the product of each valued day's
 // return, (V_t + O_t) / (V_{t-1} + I_t), where I_t and O_t are the day's
 // flows in and out, as Portfolio Performance computes it (TTWROR). Between
-// two values more than a day apart, a run whose days hold a flow is one
-// Modified Dietz sub-period (ModifiedDietz), which for one day is the same
-// formula, and is listed in Gaps; a run without flows needs nothing more.
+// two values more than a day apart, a run whose days, or the day of the
+// value after it, hold a flow is one Modified Dietz sub-period
+// (ModifiedDietz), which for one day is the same formula, and is listed in
+// Gaps; a run with no flow on its days or on that day needs nothing more.
 // Before the portfolio holds anything, days count for nothing: a run that
 // starts from nothing is counted from the day before its first flow, with
 // nothing. A run that ends with nothing, and whose last flow is out, is

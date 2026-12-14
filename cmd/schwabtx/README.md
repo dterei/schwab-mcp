@@ -656,15 +656,15 @@ first day that a snapshot's holdings reach to the last day that has ended.
 An end that you give is never moved, and one that has not ended is
 refused. The table writes each rate as a percent, after `~` when the
 time-weighted return bridges days without a value, or `-` when there is
-none, as there is no time-weighted return across days without a value that
-hold a flow of 10% or more of the capital; under it, each `-` has a line
-that says why, and values' summary of each row gives the gain, the
-refusals with the commands that fix them, the days that the return
-bridges with the command that fills them, and a close
-that may yet change a figure. `-json` prints the same as JSON: each rate a
-percent to six places, or null with why there is none, the days that each
-return runs over, and each row's summary as `values -json` writes it. It
-reads the store only, offline, as `schwabtx values` does.
+none, as there is no time-weighted return across days without a value when
+they, or the day of the value after them, hold a flow of 10% or more of the
+capital; under it, each `-` has a line that says why, and values' summary
+of each row gives the gain, the refusals with the commands that fix them,
+the days that the return bridges with the command that fills them, and a
+close that may yet change a figure. `-json` prints the same as JSON: each
+rate a percent to six places, or null with why there is none, the days that
+each return runs over, and each row's summary as `values -json` writes it.
+It reads the store only, offline, as `schwabtx values` does.
 [docs/store.md](../../docs/store.md#performance) has the rules.
 
 ```

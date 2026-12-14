@@ -54,24 +54,27 @@
 // given and is not under 1e7 has none (too_large), its measure's figure
 // kept.
 //
-// A time-weighted return that bridges runs of days without a value that
-// hold a flow, by Modified Dietz, is approximate, and so is its rate a
-// year: it is given, with its Gaps, when no flow in them was 10% or more
-// of their capital. When one was, its run is Large, at which GIPS would
-// ask for a value, and the return has no number (large_gap), its Gaps
-// kept: Modified Dietz takes one rate over the whole run, which a large
-// flow may leave far from the true time-weighted return, as 11.54%
-// against 0.495% when 1,000.00 is held for 29 days and 100,000.00 put in
-// on the 30th, a day that earns 0.495%. Its text names the days of each
-// Large run that the engine reaches, up to three, or past three how many
-// there are, says that a value is needed on them, and names the schwabtx
-// values -gaps that says what fills them. Of such a return, the engine
-// reaches every run of the period but when the one rate loses more than
-// all of the capital over a Large run: it stops at that run, so that the
-// runs after it are in neither the text nor Gaps until that run's days
-// have a value. Days without a value that hold no flow leave a return
-// exact, and the money-weighted return, which needs no value between the
-// period's ends, is given whatever the days between them hold.
+// A time-weighted return that bridges, by Modified Dietz, runs of days
+// without a value whose days, or the day of the value after them, hold a
+// flow is approximate, and so is its rate a year: it is given, with its
+// Gaps, when no such flow was 10% or more of its run's capital. When one
+// was, its run is Large, at which GIPS would ask for a value, and the
+// return has no number (large_gap), its Gaps kept: Modified Dietz takes one
+// rate over the whole run and the day of the value after it, which a large
+// flow may leave far from the true time-weighted return, as 11.54% against
+// 0.495% when 1,000.00 is held for 29 days without a value and 100,000.00
+// put in on the 30th, which has one and earns 0.495%: the flow falls on no
+// day of the run, and the run is Large all the same. Its text names the
+// days of each Large run that the engine reaches, up to three, or past
+// three how many there are, says that a value is needed on them, and names
+// the schwabtx values -gaps that says what fills them. Of such a return,
+// the engine reaches every run of the period but when the one rate loses
+// more than all of the capital over a Large run: it stops at that run, so
+// that the runs after it are in neither the text nor Gaps until that run's
+// days have a value. A run of days without a value that holds no flow, on
+// its days or on the day of the value after it, leaves a return exact, and
+// the money-weighted return, which needs no value between the period's
+// ends, is given whatever the days between them hold.
 //
 // The total is one portfolio: the set's total value, and the flows that
 // are not internal to the set. It is never an average of the accounts'

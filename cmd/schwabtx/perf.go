@@ -264,19 +264,22 @@ func perfLines(r perf.Result, p perf.Period, refs []string) []string {
 // gapLines returns the lines of the runs of days without a value that a
 // time-weighted return's figure bridges, none of which is large, since a
 // large one leaves the return without a figure (perf.LargeGap): one of
-// each, up to three, which names its days; else one that counts them.
-// Each names the command that says what fills the days, schwabtx values
-// -gaps over them, with -account and refs when there are any.
+// each, up to three, which names its days, (From, To], and says that they,
+// or To, the day of the value after them, hold a flow; else one that
+// counts them. Each names the command that says what fills the days,
+// schwabtx values -gaps over them, with -account and refs when there are
+// any.
 func gapLines(gaps []returns.Gap, refs []string) []string {
 	if len(gaps) > 3 {
 		first, last := gaps[0].From, gaps[len(gaps)-1].To
-		return []string{fmt.Sprintf("time-weighted approximate: %d runs of days without a value hold a flow, none of them large, from %s to %s; "+
-			"%s says what fills them", len(gaps), first, last, gapsCommand(refs, first, last))}
+		return []string{fmt.Sprintf("time-weighted approximate: %d runs of days, from %s to %s, have no value, and each, or the day of the "+
+			"value after it, holds a flow, none of them large, so Modified Dietz bridges them; %s says what fills them",
+			len(gaps), first, last, gapsCommand(refs, first, last))}
 	}
 	var lines []string
 	for _, g := range gaps {
-		lines = append(lines, fmt.Sprintf("time-weighted approximate: the days between %s and %s have no value and hold a flow, which "+
-			"Modified Dietz bridges; %s says what fills them", g.From, g.To, gapsCommand(refs, g.From, g.To)))
+		lines = append(lines, fmt.Sprintf("time-weighted approximate: the days between %s and %s have no value, and they, or %s, hold a flow, "+
+			"so Modified Dietz bridges them; %s says what fills them", g.From, g.To, g.To, gapsCommand(refs, g.From, g.To)))
 	}
 	return lines
 }

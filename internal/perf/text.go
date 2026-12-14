@@ -148,9 +148,10 @@ func heldNothingText(idle, days int) string {
 // largeGapText says why a time-weighted return has none when it would
 // bridge large, the Large runs of days without a value that it holds, in
 // their order: the days of each, up to three, or past three how many runs
-// there are, from the first's From to the last's To; that a value is
-// needed on them, since Modified Dietz may be far from the true
-// time-weighted return across a flow of 10% or more of the capital; and
+// there are, from the first's From to the last's To; that each run, or the
+// day of the value after it, its To, holds a flow of 10% or more of the
+// capital, across which Modified Dietz may be far from the true
+// time-weighted return, so that a value is needed on the run's days; and
 // the command that says what fills them, over the same days, which names
 // -account with refs when there are any.
 func largeGapText(large []returns.Gap, refs []string) string {
@@ -158,15 +159,16 @@ func largeGapText(large []returns.Gap, refs []string) string {
 	var runs string
 	switch n := len(large); {
 	case n == 1:
-		runs = fmt.Sprintf("the days between %s and %s have no value and hold", first, last)
+		runs = fmt.Sprintf("the days between %s and %s have no value, and they, or %s, hold", first, last, last)
 	case n <= 3:
 		between := make([]string, n)
 		for i, g := range large {
 			between[i] = fmt.Sprintf("between %s and %s", g.From, g.To)
 		}
-		runs = fmt.Sprintf("the days %s and %s have no value and each hold", strings.Join(between[:n-1], ", "), between[n-1])
+		runs = fmt.Sprintf("the days %s and %s have no value, and each run, or the day of the value after it, holds",
+			strings.Join(between[:n-1], ", "), between[n-1])
 	default:
-		runs = fmt.Sprintf("%d runs of days without a value, from %s to %s, each hold", n, first, last)
+		runs = fmt.Sprintf("%d runs of days, from %s to %s, have no value, and each, or the day of the value after it, holds", n, first, last)
 	}
 	return fmt.Sprintf("%s a flow of 10%% or more of the capital, across which Modified Dietz may be far from the true time-weighted "+
 		"return, so a value is needed on them; %s says what fills them", runs, valuesGaps(refs, first, last))
