@@ -7,8 +7,9 @@ import (
 )
 
 // maxRate is the bound of a rate that perf gives, as a fraction: under it,
-// x*1e8 rounds to an integer below 1e15, which a float64 holds exactly,
-// and whose millionths are written in 15 digits or fewer, with no exponent.
+// x*1e8 rounds to an integer of at most 1e15 either way, which a float64
+// holds exactly, and whose millionths are written in 15 digits or fewer,
+// with no exponent. The largest figures under it round to 1e15 itself.
 const maxRate = 1e7
 
 // inRange reports whether perf gives x as a rate: x is finite and under

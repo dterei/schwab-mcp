@@ -224,6 +224,9 @@ internal/valuation/
 internal/returns/
                 the return math: time-weighted returns bridged by Modified
                 Dietz, and money-weighted returns (XIRR)
+internal/perf/  the returns of a period, per account and in total: what is
+                refused, what has no number and why, and how a rate is
+                rounded, a pure function of the valuation's series
 internal/nyse/, internal/nytime/
                 the NYSE's sessions since 2000, and New York's time zone
 internal/mask/  account numbers and free text masked to the last 3 digits
@@ -247,12 +250,14 @@ What runs where:
   standard linters (go vet, staticcheck, errcheck, ineffassign, unused) plus
   ones for error wrapping, HTTP bodies and contexts, security (gosec) and
   modern Go idioms; a rule that keeps the fake Schwab out of the programs,
-  one that keeps the network out of the store, the calendar, the masking
-  and the valuation (`internal/history`, `internal/nyse`, `internal/nytime`,
-  `internal/mask`, `internal/valuation`), one that keeps the valuation from
-  reading the store itself, which `internal/history` reads for it, and one
-  that keeps `internal/history` from opening files by path. Code is
-  formatted with gofumpt and goimports. ShellCheck checks the shell scripts.
+  one that keeps the network out of the store, the calendar, the masking,
+  the valuation and the returns of a period (`internal/history`,
+  `internal/nyse`, `internal/nytime`, `internal/mask`, `internal/perf`,
+  `internal/valuation`), one that keeps the valuation and the returns of a
+  period from reading the store themselves, which `internal/history` reads
+  for the valuation, and one that keeps `internal/history` from opening
+  files by path. Code is formatted with gofumpt and goimports. ShellCheck
+  checks the shell scripts.
 - **Tests** run against the fake Schwab, `internal/schwab/schwabtest`, a
   server that each test starts for itself; only the live mode, below,
   reaches Schwab. They include each fuzz target's seeds, and the live mode's

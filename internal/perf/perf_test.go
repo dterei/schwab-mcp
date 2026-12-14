@@ -728,11 +728,12 @@ func TestGaps(t *testing.T) {
 // from what the series gives of account 0, each over the period; checks
 // its context before each row; returns an error, and no report, on an
 // input that nothing refuses but whose values do not run from the
-// period's first day to its last, or that the math fails on, and on a
-// period outside the series; gives the total an answer while its accounts
-// are refused, as an internal flow of shares that the series cannot value
-// leaves them; and takes the total's notes from its accounts' first and
-// last days, each once.
+// period's first day to its last, whatever its gain, or over a period of
+// one day are not that day's one value, or that the math fails on, and on
+// a period outside the series; gives the total an answer while its
+// accounts are refused, as an internal flow of shares that the series
+// cannot value leaves them; and takes each row's notes from its first and
+// last days, the total's from its accounts', each code and text once.
 func TestOfRows(t *testing.T) {
 	t.Parallel()
 	p := asked("2026-03-01", "2026-03-10")
@@ -764,24 +765,39 @@ func TestOfRows(t *testing.T) {
 		t.Errorf("canceled before: %v, asked %v", err, src.asked)
 	}
 
+	// Each case is of p, or of day, a period of one day, over which the
+	// rows of the other accounts, and the total's, are fine.
+	day := asked("2026-03-10", "2026-03-10")
+	fine := map[Period]valuation.ReturnsInput{p: good, day: inputOf([]returns.Value{v("2026-03-10", 1100)}, nil)}
 	late := inputOf([]returns.Value{v("2026-03-02", 1000), v("2026-03-10", 1100)}, nil)
 	early := inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-09", 1100)}, nil)
+	lateTooLarge := late
+	lateTooLarge.GainCents = nil
 	one := inputOf([]returns.Value{v("2026-03-01", 1000)}, nil)
 	unordered := inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-06", 1050), v("2026-03-05", 1040), v("2026-03-10", 1100)}, nil)
+	none := inputOf([]returns.Value{v("2026-03-10", 1100)}, nil)
+	none.Values = nil
+	before := inputOf([]returns.Value{v("2026-03-09", 1100)}, nil)
+	twice := inputOf([]returns.Value{v("2026-03-10", 1100), v("2026-03-10", 1100)}, nil)
 	for _, tc := range []struct {
 		name string
 		in   valuation.ReturnsInput
 		id   int64
+		p    Period
 		want string
 	}{
-		{"the first value after From", late, 2, `perf: A2 from 2026-03-01 to 2026-03-10: nothing refuses the return, but it has 2 values, from "2026-03-02" to "2026-03-10"`},
-		{"the last value before To", early, 0, `perf: the total from 2026-03-01 to 2026-03-10: nothing refuses the return, but it has 2 values, from "2026-03-01" to "2026-03-09"`},
-		{"one value", one, 1, `perf: A1 from 2026-03-01 to 2026-03-10: nothing refuses the return, but it has 1 value, from "2026-03-01" to "2026-03-01"`},
-		{"values out of order", unordered, 3, "perf: A3 from 2026-03-01 to 2026-03-10: the values are not by day: 2026-03-05 comes after 2026-03-06"},
+		{"the first value after From", late, 2, p, `perf: A2 from 2026-03-01 to 2026-03-10: nothing refuses the return, but it has 2 values, from "2026-03-02" to "2026-03-10"`},
+		{"the last value before To", early, 0, p, `perf: the total from 2026-03-01 to 2026-03-10: nothing refuses the return, but it has 2 values, from "2026-03-01" to "2026-03-09"`},
+		{"the first value after From, of a gain that does not fit in cents", lateTooLarge, 1, p, `perf: A1 from 2026-03-01 to 2026-03-10: nothing refuses the return, but it has 2 values, from "2026-03-02" to "2026-03-10"`},
+		{"one value", one, 1, p, `perf: A1 from 2026-03-01 to 2026-03-10: nothing refuses the return, but it has 1 value, from "2026-03-01" to "2026-03-01"`},
+		{"values out of order", unordered, 3, p, "perf: A3 from 2026-03-01 to 2026-03-10: the values are not by day: 2026-03-05 comes after 2026-03-06"},
+		{"one day, no value", none, 2, day, `perf: A2 from 2026-03-10 to 2026-03-10: nothing refuses the return, but it has 0 values, from "" to ""`},
+		{"one day, a value on the day before", before, 0, day, `perf: the total from 2026-03-10 to 2026-03-10: nothing refuses the return, but it has 1 value, from "2026-03-09" to "2026-03-09"`},
+		{"one day, two values on it", twice, 1, day, `perf: A1 from 2026-03-10 to 2026-03-10: nothing refuses the return, but it has 2 values, from "2026-03-10" to "2026-03-10"`},
 	} {
-		inputs := &inputs{of: map[int64]valuation.ReturnsInput{1: good, 2: good, 3: good, 0: good}}
+		inputs := &inputs{of: map[int64]valuation.ReturnsInput{1: fine[tc.p], 2: fine[tc.p], 3: fine[tc.p], 0: fine[tc.p]}}
 		inputs.of[tc.id] = tc.in
-		if rep, err := of(context.Background(), inputs, set, p); err == nil || err.Error() != tc.want || rep.Accounts != nil {
+		if rep, err := of(context.Background(), inputs, set, tc.p); err == nil || err.Error() != tc.want || rep.Accounts != nil {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
@@ -798,14 +814,16 @@ func TestOfRows(t *testing.T) {
 	}
 
 	// A1 and A2 both rest on one close read before Schwab settled it at the
-	// start, and each on a note of its own at the end.
+	// start; and at the end A1 on an unconfirmed snapshot and VTI's close,
+	// and A2 on AAPL's close and VTI's: a code of two texts is kept for
+	// each, within a row and across the accounts, and one note once.
 	provisional := valuation.Reason{Code: "close_provisional", IDs: []string{"VTI"}, Refs: []string{"P1"}, Text: "VTI's close may yet change"}
 	sided := valuation.Reason{Code: "one_sided", Text: "reached from one side"}
 	unconfirmed := valuation.Reason{Code: "unconfirmed", Refs: []string{"S5"}, Text: "S5 was fetched before the end of 2026-03-10"}
 	later := valuation.Reason{Code: "close_provisional", IDs: []string{"AAPL"}, Refs: []string{"P2"}, Text: "AAPL's close may yet change"}
 	a1, a2 := good, good
-	a1.Start.Notes, a1.End.Notes = []valuation.Reason{sided, provisional}, []valuation.Reason{unconfirmed}
-	a2.Start.Notes, a2.End.Notes = []valuation.Reason{provisional}, []valuation.Reason{later, sided}
+	a1.Start.Notes, a1.End.Notes = []valuation.Reason{sided, provisional}, []valuation.Reason{unconfirmed, provisional}
+	a2.Start.Notes, a2.End.Notes = []valuation.Reason{provisional}, []valuation.Reason{later, sided, provisional}
 	rep, err = of(context.Background(), &inputs{of: map[int64]valuation.ReturnsInput{1: a1, 2: a2, 0: good}}, two, p)
 	if err != nil {
 		t.Fatal(err)
@@ -815,11 +833,11 @@ func TestOfRows(t *testing.T) {
 		got, wants []valuation.Reason
 	}{
 		{"A1's start", rep.Accounts[0].StartNotes, []valuation.Reason{provisional}},
-		{"A1's end", rep.Accounts[0].EndNotes, []valuation.Reason{unconfirmed}},
+		{"A1's end", rep.Accounts[0].EndNotes, []valuation.Reason{unconfirmed, provisional}},
 		{"A2's start", rep.Accounts[1].StartNotes, []valuation.Reason{provisional}},
-		{"A2's end", rep.Accounts[1].EndNotes, []valuation.Reason{later}},
+		{"A2's end", rep.Accounts[1].EndNotes, []valuation.Reason{later, provisional}},
 		{"the total's start", rep.Total.StartNotes, []valuation.Reason{provisional}},
-		{"the total's end", rep.Total.EndNotes, []valuation.Reason{unconfirmed, later}},
+		{"the total's end", rep.Total.EndNotes, []valuation.Reason{unconfirmed, provisional, later}},
 	} {
 		if !reflect.DeepEqual(tc.got, tc.wants) {
 			t.Errorf("%s: %+v, want %+v", tc.name, tc.got, tc.wants)

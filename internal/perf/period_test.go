@@ -37,7 +37,9 @@ type periodCase struct {
 
 // periodCases are the asks of §4.1 of the design, each of whose ends is
 // given or left to its default, over totals that have a value on some
-// days of the series, on one, or on none, and over series of one day.
+// days of the series, on one, or on none, and over series of one day. Of
+// a lone -from, and of a lone -to, a case has the total valued on a day
+// nearer to it than the day taken.
 func periodCases() []periodCase {
 	full := totalOf("2026-03-01", "2026-03-12", "2026-03-03", "2026-03-04", "2026-03-05", "2026-03-06", "2026-03-07", "2026-03-08",
 		"2026-03-09", "2026-03-10")
@@ -77,6 +79,13 @@ func periodCases() []periodCase {
 			Ask{To: "2026-03-08"},
 			FirstValued, Asked,
 			"from the end of 2026-03-03 to the end of 2026-03-08, 5 days: from the first day before -to that the total has a value, " +
+				"to -to as asked",
+		},
+		{
+			"-to, the total valued on several days before it", full,
+			Ask{To: "2026-03-12"},
+			FirstValued, Asked,
+			"from the end of 2026-03-03 to the end of 2026-03-12, 9 days: from the first day before -to that the total has a value, " +
 				"to -to as asked",
 		},
 		{
@@ -145,11 +154,12 @@ func periodCases() []periodCase {
 }
 
 // PeriodOf keeps an end that the ask gives; takes an end left to its
-// default from the days on which the total has a value, strictly before
-// or after a given end, and else from the series' own ends, as it does
-// when neither end is given and the total has a value on fewer than two
-// days; and its line says which rules chose each end, naming the day on
-// which alone the total has a value.
+// default from the days on which the total has a value, the first of them
+// strictly before a given -to and the last strictly after a given -from,
+// and else from the series' own ends, as it does when neither end is
+// given and the total has a value on fewer than two days; and its line
+// says which rules chose each end, naming the day on which alone the
+// total has a value.
 func TestPeriodOf(t *testing.T) {
 	t.Parallel()
 	for _, tc := range periodCases() {

@@ -26,9 +26,9 @@ const (
 	Refused = "refused"
 	// NoDays is a period of no days, whose From is its To.
 	NoDays = "no_days"
-	// TooLarge is a figure that is not finite or not under 1e7, as a
-	// fraction: of a measure, its cumulative figure or its gain; of a rate
-	// a year, that rate.
+	// TooLarge is a measure whose gain does not fit in cents, or whose
+	// figure is not finite or not under 1e7 as a fraction; and a rate a
+	// year that is not finite or not under 1e7.
 	TooLarge = "too_large"
 	// UnderAYear is a rate a year over a span of under 365 days.
 	UnderAYear = "under_a_year"
@@ -137,9 +137,10 @@ type account struct {
 // order, and the total's, from what s.Returns gives of each. It checks ctx
 // before each row, and returns ctx's error once it ends. It returns an
 // error, and no report, when p is not within s, or when an input that
-// nothing refuses does not run from p.From to p.To or the math fails on
-// it: each would be a bug. It checks no sum of the rows' gains against the
-// total's, which need not hold.
+// nothing refuses does not run from p.From to p.To, with one value when
+// they are one day, or the math fails on it: each would be a bug. It
+// checks no sum of the rows' gains against the total's, which need not
+// hold.
 func Of(ctx context.Context, s *valuation.Series, p Period) (Report, error) {
 	_, fromErr := returns.Days(s.From, p.From)
 	_, toErr := returns.Days(p.To, s.To)
@@ -203,16 +204,29 @@ func row(ctx context.Context, src source, id int64, label string, p Period, noDa
 }
 
 // classify decides each measure of in over p: refused, when in is
-// refused, and then the math is never run; none, with noDays, over a
+// refused, and then the math is never run; an error, when nothing refuses
+// in but its values do not run from p.From to p.To, with one value when
+// they are one day, whatever else it holds; none, with noDays, over a
 // period of no days; none, too_large, when the gain does not fit in
 // cents; and else what the math gives, a number or none with the engine's
 // cause, each figure checked against the bound of a rate, with its rate a
 // year when its span allows one.
 func classify(in valuation.ReturnsInput, p Period, noDays Why) (TimeWeighted, MoneyWeighted, error) {
-	switch {
-	case len(in.Refused) > 0:
+	if len(in.Refused) > 0 {
 		w := Why{Refused, refusedText}
 		return TimeWeighted{None: &w, AnnualNone: &w}, MoneyWeighted{None: &w, AnnualNone: &w}, nil
+	}
+	// Over a period of more than one day, a first value on p.From and a
+	// last on p.To are two values.
+	n := len(in.Values)
+	if n == 0 || in.Values[0].Day != p.From || in.Values[n-1].Day != p.To || p.From == p.To && n != 1 {
+		first, last := nytime.Date(""), nytime.Date("")
+		if n > 0 {
+			first, last = in.Values[0].Day, in.Values[n-1].Day
+		}
+		return TimeWeighted{}, MoneyWeighted{}, fmt.Errorf("nothing refuses the return, but it has %s, from %q to %q", plural(n, "value"), first, last)
+	}
+	switch {
 	case p.From == p.To:
 		return TimeWeighted{None: &noDays, AnnualNone: &noDays}, MoneyWeighted{None: &noDays, AnnualNone: &noDays}, nil
 	case in.GainCents == nil:
@@ -220,14 +234,6 @@ func classify(in valuation.ReturnsInput, p Period, noDays Why) (TimeWeighted, Mo
 		// fit in cents.
 		w := Why{TooLarge, tooLargeText}
 		return TimeWeighted{None: &w, AnnualNone: &w}, MoneyWeighted{None: &w, AnnualNone: &w}, nil
-	}
-	n := len(in.Values)
-	if n < 2 || in.Values[0].Day != p.From || in.Values[n-1].Day != p.To {
-		first, last := nytime.Date(""), nytime.Date("")
-		if n > 0 {
-			first, last = in.Values[0].Day, in.Values[n-1].Day
-		}
-		return TimeWeighted{}, MoneyWeighted{}, fmt.Errorf("nothing refuses the return, but it has %s, from %q to %q", plural(n, "value"), first, last)
 	}
 	tw, err := timeWeighted(in.Values, in.Flows)
 	if err != nil {

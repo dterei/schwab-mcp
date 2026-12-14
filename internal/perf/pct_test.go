@@ -11,9 +11,11 @@ import (
 
 // Pct writes a fraction as a percent rounded to 6 places, with no
 // exponent and no -0, and gives none of a figure that is not finite or not
-// under 1e7; PctText writes Pct's figure rounded half away from zero to 2
-// places, so that a half-way figure of the JSON rounds up in the text
-// whatever its float64, and a figure that rounds to 0 has no sign.
+// under 1e7, while the largest figure under it, whose x*1e8 rounds to 1e15
+// itself, is written exactly; PctText writes Pct's figure rounded half
+// away from zero to 2 places, so that a half-way figure of the JSON rounds
+// up in the text whatever its float64, and a figure that rounds to 0 has
+// no sign.
 func TestPct(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -26,6 +28,8 @@ func TestPct(t *testing.T) {
 		{1e-7, "0.00001", "0.00%"},
 		{9.99e6, "999000000", "999000000.00%"},
 		{-9.99e6, "-999000000", "-999000000.00%"},
+		{math.Nextafter(1e7, 0), "1000000000", "1000000000.00%"},
+		{math.Nextafter(-1e7, 0), "-1000000000", "-1000000000.00%"},
 		{-0.00004, "-0.004", "0.00%"},
 		{-0.0024285189, "-0.242852", "-0.24%"},
 		{0.01305, "1.305", "1.31%"},
