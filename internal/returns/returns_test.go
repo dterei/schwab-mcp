@@ -199,17 +199,18 @@ func TestTimeWeightedGaps(t *testing.T) {
 
 // A sub-period whose average capital is not positive has no return, and
 // neither has the period (MD-D with 100 left at its end, which is then no
-// close: Modified Dietz would give -127%).
+// close: Modified Dietz would give -127%); its run is not in Gaps.
 func TestTimeWeightedNegativeCapital(t *testing.T) {
 	r, _ := TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 100}}, []Flow{{"2024-06-02", -2000}})
-	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" {
+	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" || len(r.Gaps) != 0 {
 		t.Errorf("%+v", r)
 	}
 }
 
 // A day or sub-period that loses more than all there was, 1 + r below 0,
 // leaves the period without a return from its end: chained, a later gain
-// would lower the return. A loss of all there was, -100%, is a return.
+// would lower the return. A sub-period's run is the last of Gaps, and
+// ends on UndefinedOn. A loss of all there was, -100%, is a return.
 func TestTimeWeightedLossOfMoreThanAll(t *testing.T) {
 	// 1,000 to -100 is -110%; the next day's 10% does not count.
 	r, _ := TimeWeighted([]Value{{"2024-01-01", 1000}, {"2024-01-02", -100}, {"2024-01-03", 1100}}, []Flow{{"2024-01-03", 1100}})
@@ -219,7 +220,8 @@ func TestTimeWeightedLossOfMoreThanAll(t *testing.T) {
 	// A large deposit and a loss within a month: Modified Dietz gives
 	// -7000/6333.33, -110.5%, and the next day's 50% does not count.
 	r, _ = TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 4000}, {"2024-07-01", 6000}}, []Flow{{"2024-06-15", 10000}})
-	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" || len(r.Gaps) != 1 {
+	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" || len(r.Gaps) != 1 ||
+		r.Gaps[0] != (Gap{From: "2024-05-31", To: "2024-06-30", Large: true}) {
 		t.Errorf("a sub-period: %+v", r)
 	}
 	r, _ = TimeWeighted([]Value{{"2024-01-01", 1000}, {"2024-01-02", 0}}, nil)

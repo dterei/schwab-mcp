@@ -38,7 +38,9 @@ const (
 	// LargeGap is a time-weighted return that would bridge a Large run of
 	// days without a value, one that holds a flow of 10% or more of its
 	// capital, across which Modified Dietz may be far from the true
-	// time-weighted return.
+	// time-weighted return, and may even lose more than all of the
+	// capital, which no chain of valued days does while no value is below
+	// 0.
 	LargeGap = "large_gap"
 )
 
@@ -61,8 +63,9 @@ type TimeWeighted struct {
 	// Modified Dietz bridges. When the return has a number, none of them is
 	// Large, and when there are any, the return and its rate a year are
 	// both approximate. When one is Large, the return has none, large_gap,
-	// and Gaps still hold every run; when it has none for another reason,
-	// Gaps are empty.
+	// and Gaps still hold every run that the engine reached, which stops at
+	// a run that lost more than all of the capital; when it has none for
+	// another reason, Gaps are empty.
 	Gaps []returns.Gap
 }
 
@@ -225,10 +228,10 @@ func row(ctx context.Context, src source, id int64, label string, p Period, noDa
 // period of no days; none, too_large, when the gain does not fit in
 // cents; and else what the math gives, a number or none with the engine's
 // cause, the time-weighted return none, large_gap, when it would bridge a
-// Large run of days without a value, whose text names the command that
-// says what fills it with -account and refs when there are any, and each
-// figure checked against the bound of a rate, with its rate a year when
-// its span allows one.
+// Large run of days without a value, or loses more than all over one, whose
+// text names the command that says what fills it with -account and refs
+// when there are any, and each figure checked against the bound of a
+// rate, with its rate a year when its span allows one.
 func classify(in valuation.ReturnsInput, p Period, noDays Why, refs []string) (TimeWeighted, MoneyWeighted, error) {
 	if len(in.Refused) > 0 {
 		w := Why{Refused, refusedText}
@@ -271,11 +274,32 @@ func classify(in valuation.ReturnsInput, p Period, noDays Why, refs []string) (T
 
 // timeWeightedOf returns the time-weighted return that tw, the engine's
 // over p, gives: none with its cause; none, large_gap, with every gap, when
-// a gap is Large, whose text names refs in its command; or its figure, if
-// in range, over (Inception or From, Through or To], with its rate a year
-// only over 365 days or more of that span, every one of them counted.
+// a gap is Large, whose text names refs in its command, and so when the
+// engine's cause is a loss of more than all over a Large run; or its
+// figure, if in range, over (Inception or From, Through or To], with its
+// rate a year only over 365 days or more of that span, every one of them
+// counted.
 func timeWeightedOf(tw returns.TWR, p Period, refs []string) (TimeWeighted, error) {
-	if tw.Cause != "" {
+	// Modified Dietz takes one rate over a run of days without a value,
+	// which a large flow in it may leave far from the true time-weighted
+	// return: the figure is withheld, and the run's days named, which need
+	// a value.
+	var large []returns.Gap
+	for _, g := range tw.Gaps {
+		if g.Large {
+			large = append(large, g)
+		}
+	}
+	// The engine stops at a sub-period that lost more than all of the
+	// capital, and lists its run last, the gap that ends on UndefinedOn,
+	// when it is a run of days without a value. When that run is Large, the
+	// loss is that of the one rate that bridges it, as no chain of valued
+	// days loses more than all while no value is below 0, and the return is
+	// large_gap. A loss on other days keeps lost_all, as the engine's other
+	// causes keep theirs.
+	n := len(tw.Gaps)
+	lostOverLarge := tw.Cause == returns.LostAll && n > 0 && tw.Gaps[n-1].Large && tw.Gaps[n-1].To == tw.UndefinedOn
+	if tw.Cause != "" && !lostOverLarge {
 		var w Why
 		switch tw.Cause {
 		case returns.NoCapital:
@@ -288,16 +312,6 @@ func timeWeightedOf(tw returns.TWR, p Period, refs []string) (TimeWeighted, erro
 			return TimeWeighted{}, fmt.Errorf("the time-weighted return has no number, for a cause perf does not know: %q", tw.Cause)
 		}
 		return TimeWeighted{None: &w, AnnualNone: &w}, nil
-	}
-	// Modified Dietz takes one rate over a run of days without a value,
-	// which a large flow in it may leave far from the true time-weighted
-	// return: the figure is withheld, and the run's days named, which need
-	// a value.
-	var large []returns.Gap
-	for _, g := range tw.Gaps {
-		if g.Large {
-			large = append(large, g)
-		}
 	}
 	if len(large) > 0 {
 		w := Why{LargeGap, largeGapText(large, refs)}

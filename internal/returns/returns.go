@@ -59,7 +59,10 @@ type TWR struct {
 	Through   nytime.Date
 	Held      int
 	// Gaps are the runs of days without a value that a flow fell in,
-	// bridged by Modified Dietz, which makes the return approximate.
+	// bridged by Modified Dietz, which makes the return approximate. When
+	// there is no return, they are the runs before the sub-period that has
+	// none, and, when it lost more than all and is in such a run, that run,
+	// last.
 	Gaps []Gap
 	// Undefined says why there is no return, "" when there is one, and
 	// UndefinedOn the day it ends on.

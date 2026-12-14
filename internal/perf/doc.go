@@ -30,12 +30,14 @@
 // 1e7 as a fraction; the engine's causes, no_capital, lost_all and
 // nothing_held of a time-weighted return, and no_sign_change, no_cash,
 // no_root and multiple_roots of a money-weighted one; and large_gap of a
-// time-weighted return that the engine gives a number, which would bridge
-// a Large run of days without a value, so that an engine's cause comes
-// first, and the figure's range is checked after. Or it has a number. The
-// two are decided apart, so that one can have a number and the other
-// none: a loss of more than all of the capital has no time-weighted return
-// and has a money-weighted one.
+// time-weighted return that would bridge a Large run of days without a
+// value, whether the engine gives it a number or finds that it lost more
+// than all of the capital over that run, which no chain of valued days
+// does while no value is below 0, so that the engine's causes come first
+// but for that loss, and the figure's range is checked after. Or it has a
+// number. The two are decided apart, so that one can have a number and
+// the other none: a loss of more than all of the capital has no
+// time-weighted return and has a money-weighted one.
 //
 // A rate a year is given only over 365 days or more of the measure's own
 // span, which GIPS asks of an annual rate, so that a short period's rate a
