@@ -2349,10 +2349,9 @@ when it applies, in this order:
 - each run of days without a value whose days, or the day of the value
   after it, hold a flow, which the time-weighted return's figure bridges,
   none of them large, with the `schwabtx values -from DATE -to DATE -gaps`
-  that says what fills it, which
-  names the account of a row by its ref, A and its number in the store, and
-  the accounts of the total by theirs when `-account` chose them; past
-  three runs, one line that counts them;
+  that says what fills it, which names the account of a row by its ref, A
+  and its number in the store, and the accounts of the total by theirs
+  when `-account` chose them; past three runs, one line that counts them;
 - over a period of 365 days or more, why a measure that has a figure has no
   rate a year;
 - of a row that has a figure, what its first and last days rest on that may
