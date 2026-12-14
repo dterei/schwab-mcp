@@ -1349,9 +1349,15 @@ total: from 100.00 exact to 0.00 exact, in 141.00, out 239.00, gain -2.00
 // a value that the gap bridges are those between from and to. Of a series
 // whose days from 2026-03-02 to 2026-03-09 have no value, ...001 puts
 // 1,000.00 in on 2026-03-05; so does ...002, which held nothing on
-// 2026-03-01; ...003 puts 50.00 in on 2026-03-10, too little to be large;
-// and the total holds all three flows. docs/store.md's list of perf
-// -json's fields says what from and to are.
+// 2026-03-01; ...003 puts 50.00 in on 2026-03-10, and ...004 50.00 on
+// 2026-03-05, each too little to be large; and the total holds all four
+// flows. docs/store.md's list of perf -json's fields gives a gap its own
+// entry, nested under time_weighted's, which names from, to and large as
+// its fields and says what each is; the JSON of a gap that the section
+// shows is what -json writes of ...004; and what the list says that the
+// table writes of a row's gaps is what gapLines writes: a line of each of
+// up to three runs, and past three, one line that counts them, from the
+// first run's from to the last run's to.
 func TestPerfJSONGaps(t *testing.T) {
 	t.Parallel()
 	// days returns the days of an account, or of the total, worth start
@@ -1376,21 +1382,25 @@ func TestPerfJSONGaps(t *testing.T) {
 	}
 	flows := []history.CashFlow{
 		deposit(1, "C1", "2026-03-05", 100_000), deposit(2, "C2", "2026-03-05", 100_000), deposit(3, "C3", "2026-03-10", 5_000),
+		deposit(4, "C4", "2026-03-05", 5_000),
 	}
 	s := &valuation.Series{
 		Version: valuation.Version, From: "2026-03-01", To: "2026-03-10",
 		Accounts: []valuation.AccountSeries{
 			{AccountID: 1, Label: "Schwab ...001", Days: days(100_000, 201_000), Flows: flows[:1]},
 			{AccountID: 2, Label: "Schwab ...002", Days: days(0, 101_000), Flows: flows[1:2]},
-			{AccountID: 3, Label: "Schwab ...003", Days: days(100_000, 110_000), Flows: flows[2:]},
+			{AccountID: 3, Label: "Schwab ...003", Days: days(100_000, 110_000), Flows: flows[2:3]},
+			{AccountID: 4, Label: "Schwab ...004", Days: days(100_000, 106_000), Flows: flows[3:]},
 		},
-		Total: days(200_000, 412_000), TotalFlows: flows,
+		Total: days(300_000, 518_000), TotalFlows: flows,
 	}
 	rep, err := perf.Of(context.Background(), s, perf.PeriodOf(s, perf.Ask{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &history.ValuationInput{Accounts: []history.ValAccount{{ID: 1, Masked: "...001"}, {ID: 2, Masked: "...002"}, {ID: 3, Masked: "...003"}}}
+	in := &history.ValuationInput{Accounts: []history.ValAccount{
+		{ID: 1, Masked: "...001"}, {ID: 2, Masked: "...002"}, {ID: 3, Masked: "...003"}, {ID: 4, Masked: "...004"},
+	}}
 	var b bytes.Buffer
 	if err := writePerfJSON(&b, filepath.Join(t.TempDir(), "history.db"), in, s, rep, "2026-03-10"); err != nil {
 		t.Fatal(err)
@@ -1426,28 +1436,69 @@ func TestPerfJSONGaps(t *testing.T) {
 		"Schwab ...001, approximate true: (2026-03-01, 2026-03-10] large",
 		"Schwab ...002, approximate true: (2026-03-04, 2026-03-10] large",
 		"Schwab ...003, approximate true: (2026-03-01, 2026-03-10]",
+		"Schwab ...004, approximate true: (2026-03-01, 2026-03-10]",
 		"total, approximate true: (2026-03-01, 2026-03-10] large",
 	}; !slices.Equal(got, want) {
 		t.Errorf("perf -json's gaps:\n%s\nwant\n%s\nin:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), b.String())
 	}
-	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "store.md"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "store.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// fields is the list of the time-weighted return's fields under perf
-	// -json, its words joined by single spaces.
-	_, fields, _ := strings.Cut(strings.Join(strings.Fields(string(doc)), " "), "### `perf -json`")
-	_, fields, _ = strings.Cut(fields, "- `time_weighted`:")
-	fields, _, _ = strings.Cut(fields, "- `money_weighted`:")
+	_, doc, _ := strings.Cut(strings.ReplaceAll(string(raw), "\r\n", "\n"), "### `perf -json`")
+	doc, _, _ = strings.Cut(doc, "\n## ")
+	// A gap has its own entry, nested under time_weighted's, so that its
+	// fields read as a gap's and not as time_weighted's.
+	_, entry, _ := strings.Cut(doc, "\n- `time_weighted`:")
+	entry, _, _ = strings.Cut(entry, "\n- `money_weighted`:")
+	if !strings.Contains(entry, "\n  - a gap: `from`, `to` and `large`.") {
+		t.Errorf("docs/store.md's list of perf -json's fields has no entry of a gap under time_weighted's that names from, to and large; it says:\n%s", entry)
+	}
+	// fields is time_weighted's entry, the gap's with it, its words joined
+	// by single spaces.
+	fields := strings.Join(strings.Fields(entry), " ")
 	for _, says := range []string{
-		"because a flow fell in the run or on the day of the value after it, as (`from`, `to`]: " +
-			"`to` is the day of the value after the run, whose flows the gap holds,",
+		"It is the run as (`from`, `to`]: `to` is the day of the value after the run, whose flows the gap holds,",
 		"and `from` the day of the value before the run, or, when nothing was held on that day, the day before the run's first flow,",
-		"so that the days without a value that the gap bridges are those between `from` and `to`",
+		"so that the days without a value that the gap bridges are those between `from` and `to`.",
+		"`large` is true when one of its flows was 10% or more of its capital.",
+		"Of a row with three runs or fewer, the table writes a line of each, `the days between FROM and TO have no value`, " +
+			"and of a row with more, one line that counts them, `N runs of days without a value hold a flow`, " +
+			"from the first run's `from` to the last run's `to`;",
 	} {
 		if !strings.Contains(fields, says) {
 			t.Errorf("docs/store.md's list of the time-weighted return's fields under perf -json does not say %q; it says:\n%s", says, fields)
 		}
+	}
+	// The JSON of a gap that the doc shows is what -json writes of ...004,
+	// nested as -json nests a result's time_weighted.
+	_, example, _ := strings.Cut(doc, "```json\n\"approximate\": true,\n")
+	example, _, _ = strings.Cut(example, "```")
+	shown := "\"approximate\": true,\n" + example
+	var nested []string
+	for line := range strings.Lines(shown) {
+		nested = append(nested, "        "+line)
+	}
+	_, of004, _ := strings.Cut(b.String(), `"results": [`)
+	_, of004, _ = strings.Cut(of004, `"label": "Schwab ...004"`)
+	of004, _, _ = strings.Cut(of004, `"money_weighted"`)
+	if example == "" || !strings.Contains(of004, strings.Join(nested, "")) {
+		t.Errorf("docs/store.md's JSON of a gap:\n%s\nis not what perf -json writes of ...004:\n%s", shown, of004)
+	}
+	// What the doc says the table writes of a row's gaps: a line of each of
+	// up to three, with the days between from and to; past three, one line
+	// that counts them, from the first's from to the last's to.
+	gaps := []returns.Gap{rep.Accounts[1].TWR.Gaps[0], rep.Accounts[0].TWR.Gaps[0], rep.Accounts[2].TWR.Gaps[0], rep.Accounts[3].TWR.Gaps[0]}
+	for n := 1; n <= 3; n++ {
+		lines := gapLines(gaps[:n], nil)
+		for i, g := range gaps[:n] {
+			if day := fmt.Sprintf("the days between %s and %s have no value", g.From, g.To); i >= len(lines) || !strings.Contains(lines[i], day) {
+				t.Errorf("of %d gaps, the table writes %q; want a line of each, line %d saying %q", n, lines, i+1, day)
+			}
+		}
+	}
+	if lines, count := gapLines(gaps, nil), "4 runs of days without a value hold a flow, 2 of them large, from 2026-03-04 to 2026-03-10;"; len(lines) != 1 || !strings.Contains(lines[0], count) || strings.Contains(lines[0], "the days between") {
+		t.Errorf("of 4 gaps, the table writes %q; want one line that says %q", lines, count)
 	}
 }
 

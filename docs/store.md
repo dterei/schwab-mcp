@@ -2496,13 +2496,18 @@ result, not even the total's.
   `cumulative_pct` and `annual_pct`, true when `gaps` holds any; and
   `gaps`, each run of days without a value that it bridges by Modified
   Dietz, because a flow fell in the run or on the day of the value after
-  it, as (`from`, `to`]: `to` is the day of the value after the run, whose
-  flows the gap holds, and `from` the day of the value before the run, or,
-  when nothing was held on that day, the day before the run's first flow,
-  so that the days without a value that the gap bridges are those between
-  `from` and `to`, which the table's line of it writes
-  `the days between FROM and TO have no value`; and `large`, true when one
-  of its flows was 10% or more of its capital;
+  it;
+  - a gap: `from`, `to` and `large`. It is the run as (`from`, `to`]:
+    `to` is the day of the value after the run, whose flows the gap holds,
+    and `from` the day of the value before the run, or, when nothing was
+    held on that day, the day before the run's first flow, so that the days
+    without a value that the gap bridges are those between `from` and `to`.
+    `large` is true when one of its flows was 10% or more of its capital.
+    Of a row with three runs or fewer, the table writes a line of each,
+    `the days between FROM and TO have no value`, and of a row with more,
+    one line that counts them,
+    `N runs of days without a value hold a flow`, from the first run's
+    `from` to the last run's `to`;
 - `money_weighted`: `cumulative_pct`, the return over the days of its cash,
   and `annual_pct`, its rate a year, the XIRR; `none` and `annual_none`, as
   the time-weighted return's; `from`, `to` and `days`, the first and the
@@ -2547,6 +2552,22 @@ The codes are those of [The rules of a return](#the-rules-of-a-return). Of
   "roots_cumulative_pct": [],
   "roots_annual_pct": []
 }
+```
+
+Of an account worth 1,000.00 at the end of 2026-03-01 and 1,060.00 at the
+end of 2026-03-10, with no value between, that put 50.00 in on 2026-03-05,
+too little to be large (from `TestPerfJSONGaps`), the time-weighted return
+bridges the days from 2026-03-02 to 2026-03-09:
+
+```json
+"approximate": true,
+"gaps": [
+  {
+    "from": "2026-03-01",
+    "to": "2026-03-10",
+    "large": false
+  }
+]
 ```
 
 ## Backup and restore
