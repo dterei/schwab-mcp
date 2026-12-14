@@ -255,26 +255,53 @@ func writeValues(b *strings.Builder, s *valuation.Series, every, again string) e
 	return nil
 }
 
-// writeSummary writes, of each account of s and of the total, what
-// Series.Returns gives over the series' days: the value and mark of its
-// first and last day, what flowed in and out between them, - unless every
-// flow of those days is known, those of unknown value counted, and the
-// gain, the last day's value less the first's, less what flowed in net of
-// what flowed out; or, when a return over them would be refused, no gain,
-// and each refusal with its fix, and, of a refusal of more than three rows
-// (flows_unclassified), whose text counts them and names the first and the
-// last only, with its refs; then its notes. Any other refusal is written
-// without its refs, however many, since its text names what each of them
-// is, as the total's of an end day names by its label each account that
-// has no value on it. A refusal of the total that is an account's, as when
-// the account's flows of a day are not known, is named by that account.
+// writeSummary writes the summary of s over the series' days
+// (writeSummaryRows): a row of each account of s and then the total's,
+// each what Series.Returns gives of it over those days, with no other line
+// under its sentence.
 func writeSummary(b *strings.Builder, s *valuation.Series) {
-	fmt.Fprintf(b, "from %s to %s, the gain is the last day's value less the first's, less what flowed in net of what flowed out:\n", s.From, s.To)
+	var rows []summaryRow
+	for _, as := range s.Accounts {
+		rows = append(rows, summaryRow{label: plainCell(as.Label), in: s.Returns(as.AccountID, s.From, s.To)})
+	}
+	rows = append(rows, summaryRow{label: "total", in: s.Returns(0, s.From, s.To), total: true})
+	writeSummaryRows(b, s.From, s.To, rows)
+}
+
+// A summaryRow is one row of a summary, an account's or the total's: its
+// label, already made plain as plainCell makes it; what Series.Returns
+// gives of it over the summary's days; whether it is the total's; and the
+// lines that the caller writes under its sentence, before its refusals.
+type summaryRow struct {
+	label string
+	in    valuation.ReturnsInput
+	total bool
+	lines []string
+}
+
+// writeSummaryRows writes the summary of rows over from to to, the days
+// that their inputs run over: of each row, the value and mark of its first
+// and last day, what flowed in and out between them, - unless every flow
+// of those days is known, those of unknown value counted, and the gain,
+// the last day's value less the first's, less what flowed in net of what
+// flowed out, or, when a return over them would be refused, no gain; then
+// each of the row's lines, after two spaces, made plain as plainCell makes
+// it; then each refusal with its fix, and, of a refusal of more than three
+// rows (flows_unclassified), whose text counts them and names the first
+// and the last only, with its refs; then its notes. Any other refusal is
+// written without its refs, however many, since its text names what each
+// of them is, as the total's of an end day names by its label each account
+// that has no value on it. A refusal of the total that an account's row
+// above it printed, as when the account's flows of a day are not known, is
+// named by that account.
+func writeSummaryRows(b *strings.Builder, from, to nytime.Date, rows []summaryRow) {
+	fmt.Fprintf(b, "from %s to %s, the gain is the last day's value less the first's, less what flowed in net of what flowed out:\n", from, to)
 	// printed is, of each refusal printed, by its code, text and fix, the
-	// label of the account whose summary printed it.
+	// label of the row that printed it.
 	type refusal struct{ code, text, fix string }
 	printed := map[refusal]string{}
-	write := func(label string, r valuation.ReturnsInput, total bool) {
+	for _, row := range rows {
+		label, r := row.label, row.in
 		in, out := flowsOf(r)
 		fmt.Fprintf(b, "%s: from %s %s to %s %s, in %s, out %s", label, cents(r.Start.Cents), r.Start.Mark, cents(r.End.Cents), r.End.Mark,
 			cents(in), cents(out))
@@ -286,12 +313,15 @@ func writeSummary(b *strings.Builder, s *valuation.Series) {
 		} else {
 			b.WriteString(", no gain\n")
 		}
+		for _, line := range row.lines {
+			fmt.Fprintf(b, "  %s\n", plainCell(line))
+		}
 		if len(r.Refused) > 0 {
 			b.WriteString("  refused:\n")
 		}
 		for _, x := range r.Refused {
 			key := refusal{x.Code, x.Text, x.Fix}
-			if of, ok := printed[key]; ok && total {
+			if of, ok := printed[key]; ok && row.total {
 				fmt.Fprintf(b, "    %s: as %s's above\n", x.Code, of)
 				continue
 			}
@@ -310,10 +340,6 @@ func writeSummary(b *strings.Builder, s *valuation.Series) {
 		}
 		writeReasons(b, "notes", r.Notes)
 	}
-	for _, as := range s.Accounts {
-		write(plainCell(as.Label), s.Returns(as.AccountID, s.From, s.To), false)
-	}
-	write("total", s.Returns(0, s.From, s.To), true)
 }
 
 // markRuns writes the runs of days of one mark in days, in order: the mark,
@@ -649,12 +675,6 @@ func deltaText(x valuation.Stretch) string {
 // store that values read. Its field names are documented in docs/store.md
 // ("Values").
 func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *valuation.Series) error {
-	type reasonJSON struct {
-		Code        string   `json:"code"`
-		Instruments []string `json:"instruments"`
-		Refs        []string `json:"refs"`
-		Text        string   `json:"text"`
-	}
 	type priceJSON struct {
 		Source  string      `json:"source"`
 		Session string      `json:"session"`
@@ -752,30 +772,6 @@ func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *va
 		Quantities map[string]json.Number `json:"quantities"`
 		Candidates []candidateJSON        `json:"candidates"`
 	}
-	type endJSON struct {
-		Day   string       `json:"day"`
-		Mark  string       `json:"mark"`
-		Value *json.Number `json:"value"`
-	}
-	type refusalJSON struct {
-		Code        string   `json:"code"`
-		Instruments []string `json:"instruments"`
-		Refs        []string `json:"refs"`
-		Text        string   `json:"text"`
-		Fix         string   `json:"fix"`
-	}
-	type summaryJSON struct {
-		AccountID int64         `json:"account_id"`
-		Label     string        `json:"label"`
-		Start     endJSON       `json:"start"`
-		End       endJSON       `json:"end"`
-		Inflow    *json.Number  `json:"inflow"`
-		Outflow   *json.Number  `json:"outflow"`
-		Unknown   int           `json:"unknown"`
-		Gain      *json.Number  `json:"gain"`
-		Refused   []refusalJSON `json:"refused"`
-		Notes     []reasonJSON  `json:"notes"`
-	}
 	type issueJSON struct {
 		AccountID   int64       `json:"account_id"`
 		Code        string      `json:"code"`
@@ -786,26 +782,6 @@ func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *va
 		Recovers    int         `json:"recovers"`
 		Text        string      `json:"text"`
 		Fix         string      `json:"fix"`
-	}
-	dollars := func(c *int64) *json.Number {
-		if c == nil {
-			return nil
-		}
-		n := json.Number(money(*c))
-		return &n
-	}
-	strs := func(s []string) []string {
-		if s == nil {
-			return []string{}
-		}
-		return s
-	}
-	reasons := func(rs []valuation.Reason) []reasonJSON {
-		out := []reasonJSON{}
-		for _, r := range rs {
-			out = append(out, reasonJSON{Code: r.Code, Instruments: strs(r.IDs), Refs: strs(r.Refs), Text: withStore(path, r.Text)})
-		}
-		return out
 	}
 	price := func(p *valuation.Price) *priceJSON {
 		if p == nil {
@@ -818,7 +794,7 @@ func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *va
 		for _, d := range ds {
 			j := dayJSON{
 				Day: string(d.Day), Mark: string(d.Mark), Value: dollars(d.Cents), Known: dollars(d.KnownCents), Cash: dollars(d.CashCents),
-				Anchor: d.Anchor, Path: d.Path, Covered: d.Covered, Reasons: reasons(d.Reasons), Notes: reasons(d.Notes),
+				Anchor: d.Anchor, Path: d.Path, Covered: d.Covered, Reasons: reasons(path, d.Reasons), Notes: reasons(path, d.Notes),
 			}
 			for _, h := range d.Holdings {
 				j.Holdings = append(j.Holdings, holdingJSON{
@@ -849,22 +825,6 @@ func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *va
 	for _, a := range in.Accounts {
 		masked[a.ID] = a.Masked
 	}
-	summary := func(label string, r valuation.ReturnsInput) summaryJSON {
-		in, out := flowsOf(r)
-		j := summaryJSON{
-			AccountID: r.AccountID, Label: label,
-			Start:  endJSON{Day: string(r.Start.Day), Mark: string(r.Start.Mark), Value: dollars(r.Start.Cents)},
-			End:    endJSON{Day: string(r.End.Day), Mark: string(r.End.Mark), Value: dollars(r.End.Cents)},
-			Inflow: dollars(in), Outflow: dollars(out), Unknown: r.Unknown, Gain: dollars(r.GainCents),
-			Refused: []refusalJSON{}, Notes: reasons(r.Notes),
-		}
-		for _, x := range r.Refused {
-			j.Refused = append(j.Refused, refusalJSON{
-				Code: x.Code, Instruments: strs(x.IDs), Refs: strs(x.Refs), Text: withStore(path, x.Text), Fix: withStore(path, x.Fix),
-			})
-		}
-		return j
-	}
 	out := struct {
 		Rules     int           `json:"rules"`
 		From      string        `json:"from"`
@@ -879,9 +839,9 @@ func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *va
 		Summary: []summaryJSON{}, Stretches: []stretchJSON{}, Issues: []issueJSON{},
 	}
 	for _, as := range s.Accounts {
-		out.Summary = append(out.Summary, summary(as.Label, s.Returns(as.AccountID, s.From, s.To)))
+		out.Summary = append(out.Summary, summaryOf(path, as.Label, s.Returns(as.AccountID, s.From, s.To)))
 	}
-	out.Summary = append(out.Summary, summary("total", s.Returns(0, s.From, s.To)))
+	out.Summary = append(out.Summary, summaryOf(path, "total", s.Returns(0, s.From, s.To)))
 	for _, as := range s.Accounts {
 		a := accountJSON{
 			ID: as.AccountID, Account: masked[as.AccountID], Label: as.Label, Type: as.Type, Anchors: []anchorJSON{}, Splits: []splitJSON{},
@@ -890,8 +850,8 @@ func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *va
 		for _, x := range as.Anchors {
 			j := anchorJSON{
 				Kind: x.Kind, Snapshot: x.Snapshot, FetchedAt: x.FetchedAt.UTC().Format(time.RFC3339), MarketDate: string(x.MarketDate),
-				InSession: x.InSession, Admitted: x.Admitted, Refused: reasons(x.Refused), CashFrom: x.CashFrom,
-				PrevSessionAgrees: x.PrevSessionAgrees, Notes: reasons(x.Notes),
+				InSession: x.InSession, Admitted: x.Admitted, Refused: reasons(path, x.Refused), CashFrom: x.CashFrom,
+				PrevSessionAgrees: x.PrevSessionAgrees, Notes: reasons(path, x.Notes),
 			}
 			if x.Admitted {
 				j.Cash = dollars(&x.CashCents)
@@ -935,4 +895,102 @@ func writeValuesJSON(w io.Writer, path string, in *history.ValuationInput, s *va
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	return enc.Encode(out)
+}
+
+// A reasonJSON is a reason or a note, or why a snapshot was refused, as
+// values -json writes it: its code, the instruments and the refs it names,
+// and its text.
+type reasonJSON struct {
+	Code        string   `json:"code"`
+	Instruments []string `json:"instruments"`
+	Refs        []string `json:"refs"`
+	Text        string   `json:"text"`
+}
+
+// An endJSON is the first or the last day of a row of values -json's
+// summary: the day, its mark and its value, null when it has none.
+type endJSON struct {
+	Day   string       `json:"day"`
+	Mark  string       `json:"mark"`
+	Value *json.Number `json:"value"`
+}
+
+// A refusalJSON is why a return over a row of values -json's summary would
+// be refused: its code, the instruments and the refs it names, its text and
+// its fix.
+type refusalJSON struct {
+	Code        string   `json:"code"`
+	Instruments []string `json:"instruments"`
+	Refs        []string `json:"refs"`
+	Text        string   `json:"text"`
+	Fix         string   `json:"fix"`
+}
+
+// A summaryJSON is a row of values -json's summary, an account's or the
+// total's, as the text's (writeSummaryRows): its first and its last day,
+// what flowed in and out between them, null unless every flow of those
+// days is known, how many flows are of unknown value, the gain, null when
+// a return over the days would be refused, each refusal, and the notes.
+type summaryJSON struct {
+	AccountID int64         `json:"account_id"`
+	Label     string        `json:"label"`
+	Start     endJSON       `json:"start"`
+	End       endJSON       `json:"end"`
+	Inflow    *json.Number  `json:"inflow"`
+	Outflow   *json.Number  `json:"outflow"`
+	Unknown   int           `json:"unknown"`
+	Gain      *json.Number  `json:"gain"`
+	Refused   []refusalJSON `json:"refused"`
+	Notes     []reasonJSON  `json:"notes"`
+}
+
+// dollars writes cents as money does, as a JSON number, or nil, which JSON
+// writes as null, for none.
+func dollars(c *int64) *json.Number {
+	if c == nil {
+		return nil
+	}
+	n := json.Number(money(*c))
+	return &n
+}
+
+// strs returns s, or an empty list when s is nil, so that JSON writes it as
+// [], never null.
+func strs(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// reasons returns rs as values -json writes them, an empty list when there
+// are none, each command in a text naming the store at path with -store, as
+// withStore writes it.
+func reasons(path string, rs []valuation.Reason) []reasonJSON {
+	out := []reasonJSON{}
+	for _, r := range rs {
+		out = append(out, reasonJSON{Code: r.Code, Instruments: strs(r.IDs), Refs: strs(r.Refs), Text: withStore(path, r.Text)})
+	}
+	return out
+}
+
+// summaryOf returns the row of values -json's summary of r, labelled label:
+// its money as dollars, what flowed in and out as flowsOf gives it, and
+// each command in a refusal's text or fix, or in a note's text, naming the
+// store at path with -store, as withStore writes it.
+func summaryOf(path, label string, r valuation.ReturnsInput) summaryJSON {
+	in, out := flowsOf(r)
+	j := summaryJSON{
+		AccountID: r.AccountID, Label: label,
+		Start:  endJSON{Day: string(r.Start.Day), Mark: string(r.Start.Mark), Value: dollars(r.Start.Cents)},
+		End:    endJSON{Day: string(r.End.Day), Mark: string(r.End.Mark), Value: dollars(r.End.Cents)},
+		Inflow: dollars(in), Outflow: dollars(out), Unknown: r.Unknown, Gain: dollars(r.GainCents),
+		Refused: []refusalJSON{}, Notes: reasons(path, r.Notes),
+	}
+	for _, x := range r.Refused {
+		j.Refused = append(j.Refused, refusalJSON{
+			Code: x.Code, Instruments: strs(x.IDs), Refs: strs(x.Refs), Text: withStore(path, x.Text), Fix: withStore(path, x.Fix),
+		})
+	}
+	return j
 }
