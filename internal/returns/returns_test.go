@@ -721,10 +721,11 @@ func TestAnnualized(t *testing.T) {
 // The days that each return runs over. A time-weighted return is over
 // (Inception or From, Through or To], Inception set when the portfolio
 // held nothing until a day after From, Through set when it held nothing
-// after a day before To, and counts Held days of it, fewer when it held
-// nothing on some; one that has no number sets none of the three, and
-// names the days of its sub-period that has none. Days on which nothing
-// was held do not make it approximate; only its Gaps do. A money-weighted
+// after a day before To, and counts Held of those days: all of them, or
+// fewer, without saying which, when it held nothing on some. One that has
+// no number sets none of the three, and names the days of its sub-period
+// that has none. Days on which nothing was held do not make a
+// time-weighted return approximate; only its Gaps do. A money-weighted
 // return is over (Base, Last], the first and the last day of its cash,
 // which in a period that starts with nothing is a day after the
 // time-weighted return's Inception, as the time-weighted return counts a
@@ -797,6 +798,9 @@ func TestSpans(t *testing.T) {
 			twr{through: "2024-01-03", span: 2, held: 2, approximate: true},
 			mwr{base: "2024-01-01", last: "2024-01-03"},
 		},
+		// Held counts 4 of the 6 days, and nothing says which 2 it leaves
+		// out: the 4th and the 5th, on which nothing was held between the
+		// withdrawal and the deposit.
 		{
 			"emptied and refilled",
 			[]Value{
@@ -894,6 +898,9 @@ func TestSpans(t *testing.T) {
 			}
 			if got.span, err = Days(start, end); err != nil {
 				t.Fatalf("%s: %v", tc.name, err)
+			}
+			if r.Held > got.span {
+				t.Errorf("%s: Held %d is more than the %d days it is over", tc.name, r.Held, got.span)
 			}
 		}
 		if got != tc.twr {
