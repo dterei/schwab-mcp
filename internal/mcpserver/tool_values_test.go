@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1052,6 +1053,43 @@ func TestValueHistoryAccounts(t *testing.T) {
 		!strings.Contains(r.text, `"Joint" matches 2 accounts, ...135 (store_ref A1) and ...398 (store_ref A2); pass the store_ref`) {
 		t.Errorf("a nickname of two accounts: %s", r.text)
 	}
+}
+
+// A store tool picks accounts as storeAccountsOf does: an account named
+// three ways is picked once; the account directory's warnings are raised;
+// and with no store, an account asked is no_store, not account_not_found.
+// The two subtests run side by side, so that alone the test makes the full
+// store while the server without a store starts.
+func TestStoreToolsPickAccounts(t *testing.T) {
+	t.Parallel()
+	tools := []string{"get_value_history"}
+	t.Run("store", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, withValuesStore(fullValues), withFake(func(f *schwabtest.Server) {
+			f.Override(schwabtest.UserPreferenceRoute, func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, `{"message":"down"}`, http.StatusServiceUnavailable)
+			})
+		}))
+		for _, tool := range tools {
+			r := e.call(tool, map[string]any{"accounts": []string{"135", "A1", individual}, "from": "2026-11-01", "to": "2026-11-10"})
+			accounts := listOf(r.value, "accounts")
+			if r.isError || len(accounts) != 1 || accounts[0].(map[string]any)["store_ref"] != "A1" || strings.Contains(r.text, "...135 (A1)") {
+				t.Errorf("%s: one account named three ways: %.300s", tool, r.text)
+			}
+			if !slices.Contains(r.warnings(), "nicknames_missing") {
+				t.Errorf("%s: without the preferences, the warnings are %v", tool, r.warnings())
+			}
+		}
+	})
+	t.Run("no store", func(t *testing.T) {
+		t.Parallel()
+		none := newEnv(t, withoutStore())
+		for _, tool := range tools {
+			if r := none.call(tool, `{"accounts":["135"]}`); r.code() != "no_store" {
+				t.Errorf("%s: no store, an account asked: %s", tool, r.text)
+			}
+		}
+	})
 }
 
 // Of the many store, of 26 accounts, an account that Schwab lists and the

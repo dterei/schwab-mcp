@@ -466,10 +466,10 @@ func (k valueKey) fits(q valueQuery, in getValueHistoryIn) bool {
 // A valueQuery is get_value_history's arguments, checked, with the
 // defaults applied.
 type valueQuery struct {
-	// accounts are the store's accounts, by id, and picked those asked,
-	// all of them when none was.
-	accounts, picked []dirAccount
-	from, to         nytime.Date
+	// picked are the accounts asked, by store id, all of the store's when
+	// none was.
+	picked   []dirAccount
+	from, to nytime.Date
 	// every is as asked, "" when left out until getValueHistory knows the
 	// days, the cursor's on a later page.
 	every string
@@ -512,38 +512,11 @@ func (c *call) valueQueryOf(ctx context.Context, in getValueHistoryIn) (valueQue
 	case daysFrom(q.from, q.to)+1 > maxValueDays:
 		return q, c.failf(codeBadArgument, "from: one call values at most %d days; ask for fewer.", maxValueDays)
 	}
-	v, err := c.accounts.learn(ctx, c)
+	picked, err := c.storeAccountsOf(ctx, in.Accounts)
 	if err != nil {
 		return q, err
 	}
-	c.warnDirectory(v)
-	err = v.storeErr
-	if err == nil {
-		err = c.store.read(ctx, func(*history.Reader) error { return nil })
-	}
-	if err != nil {
-		return q, c.storeError(err)
-	}
-	for _, a := range v.accounts {
-		if a.storeID != 0 {
-			q.accounts = append(q.accounts, a)
-		}
-	}
-	byID := func(x, y dirAccount) int { return cmp.Compare(x.storeID, y.storeID) }
-	slices.SortFunc(q.accounts, byID)
-	if len(in.Accounts) == 0 {
-		q.picked = q.accounts
-	}
-	for _, arg := range in.Accounts {
-		got, err := c.valueAccountOf(q.accounts, arg)
-		if err != nil {
-			return q, err
-		}
-		if !slices.ContainsFunc(q.picked, func(a dirAccount) bool { return a.storeID == got.storeID }) {
-			q.picked = append(q.picked, got)
-		}
-	}
-	slices.SortFunc(q.picked, byID)
+	q.picked = picked
 	if q.full && len(q.picked) > maxFullAccounts {
 		return q, c.failf(codeBadArgument, "detail full shows at most %d accounts, and these are %d; name at most %d in accounts.",
 			maxFullAccounts, len(q.picked), maxFullAccounts)
@@ -554,6 +527,46 @@ func (c *call) valueQueryOf(ctx context.Context, in getValueHistoryIn) (valueQue
 		}
 	}
 	return q, nil
+}
+
+// storeAccountsOf returns the accounts of the store that args name, by
+// store id, all of them when args is empty, which the account directory
+// names as list_accounts does.
+func (c *call) storeAccountsOf(ctx context.Context, args []string) (picked []dirAccount, err error) {
+	v, err := c.accounts.learn(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	c.warnDirectory(v)
+	err = v.storeErr
+	if err == nil {
+		err = c.store.read(ctx, func(*history.Reader) error { return nil })
+	}
+	if err != nil {
+		return nil, c.storeError(err)
+	}
+	var accounts []dirAccount
+	for _, a := range v.accounts {
+		if a.storeID != 0 {
+			accounts = append(accounts, a)
+		}
+	}
+	byID := func(x, y dirAccount) int { return cmp.Compare(x.storeID, y.storeID) }
+	slices.SortFunc(accounts, byID)
+	if len(args) == 0 {
+		picked = accounts
+	}
+	for _, arg := range args {
+		got, err := c.valueAccountOf(accounts, arg)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(picked, func(a dirAccount) bool { return a.storeID == got.storeID }) {
+			picked = append(picked, got)
+		}
+	}
+	slices.SortFunc(picked, byID)
+	return picked, nil
 }
 
 // valueAccountOf returns the account of the store, of accounts, that arg
@@ -730,7 +743,7 @@ func (c *call) valuePage(ctx context.Context, q valueQuery, days []nytime.Date, 
 		shown = shown[:min(len(shown), c.s.o.PageBytes/fullRowBytes+1)]
 	}
 	c.valueStep("read")
-	in, err := c.valueInput(ctx, q)
+	in, err := c.valueInput(ctx, q.picked)
 	if err != nil {
 		return err
 	}
@@ -793,11 +806,11 @@ func (c *call) valueStep(step string) {
 	}
 }
 
-// valueInput reads from the store what the series of q's accounts is
-// worked out of, in one read.
-func (c *call) valueInput(ctx context.Context, q valueQuery) (*history.ValuationInput, error) {
-	refs := make([]string, len(q.picked))
-	for i, a := range q.picked {
+// valueInput reads from the store what the series of picked is worked out
+// of, in one read.
+func (c *call) valueInput(ctx context.Context, picked []dirAccount) (*history.ValuationInput, error) {
+	refs := make([]string, len(picked))
+	for i, a := range picked {
 		refs[i] = a.storeRef
 	}
 	var in *history.ValuationInput
@@ -1006,9 +1019,14 @@ func (c *call) valueReturnOf(r valuation.ReturnsInput) valueReturn {
 		}
 	}
 	for i, x := range r.Notes {
-		v.Notes[i] = valueNote{Code: Ident(x.Code), Instruments: identList(x.IDs), Refs: c.mask.refList(x.Refs), Text: c.mask.stored(x.Text)}
+		v.Notes[i] = c.valueNoteOf(x)
 	}
 	return v
+}
+
+// valueNoteOf returns x as a note, its text masked as the store's.
+func (c *call) valueNoteOf(x valuation.Reason) valueNote {
+	return valueNote{Code: Ident(x.Code), Instruments: identList(x.IDs), Refs: c.mask.refList(x.Refs), Text: c.mask.stored(x.Text)}
 }
 
 // warnValues adds the warnings of s, whose accounts names names and of
