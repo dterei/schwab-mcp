@@ -496,13 +496,16 @@ comes once `schwabtx sync` exists.
       history on the same split basis as the quantities. Where the rebuild
       disagrees with a later snapshot, or prices are missing (mutual funds,
       options, bonds), the gap is reported rather than guessed
-- [ ] Time-weighted return (daily chain-linked, Modified Dietz where daily
+- [x] Time-weighted return (daily chain-linked, Modified Dietz where daily
       values are missing) and money-weighted return (XIRR), per account and
-      in total, over any period. The math is done (`internal/returns`), with
+      in total, over any period. The math is `internal/returns`, with
       Portfolio Performance's, Excel's and LibreOffice's examples as tests,
-      and so is its input: the valuation series gives it each period's
-      values and flows, or refuses the period, and `schwabtx values` prints
-      the gain over the series' days; the returns wait for `schwabtx perf`
+      and its input is the valuation series, which gives it each period's
+      values and flows, or refuses the period. `schwabtx values` prints the
+      gain over the series' days, and `schwabtx perf` prints the two returns
+      per account and in total over one period, with no time-weighted return
+      across missing days when they, or the day of the value after them,
+      hold a flow of 10% or more of the capital
 - [ ] Benchmarks from price history, such as an S&P 500 ETF. Total return
       needs the benchmark's dividends, which the API does not keep: price bars
       carry none and a quote shows only the latest one. Unless daily bars

@@ -10,7 +10,7 @@
 // Performance counts them, so that the figures agree with its: a flow in
 // for the whole of its day, a flow out from its end, the two not netted.
 // Where a figure has no meaning, as a return on nothing, the result says
-// why, and gives no number.
+// why, in words and as a code, and gives no number.
 package returns
 
 import (
@@ -37,9 +37,10 @@ type Flow struct {
 	Amount float64
 }
 
-// largeFlow is how large a flow inside a run of unvalued days is, against
-// the run's average capital, for the run to be flagged: GIPS asks for a
-// value at every large flow, and leaves "large" to the firm.
+// largeFlow is how large a flow on a run of unvalued days, or on the day
+// of the value after it, must be against the run's average capital for the
+// run to be flagged: GIPS asks for a value at every large flow, and leaves
+// "large" to the firm.
 const largeFlow = 0.10
 
 // A TWR is a time-weighted return over a period.
@@ -50,38 +51,65 @@ type TWR struct {
 	// Undefined is set.
 	Return float64
 	// Inception is the first day from which the portfolio held anything,
-	// when after From: the return is over (Inception, To].
+	// when after From, and Through the last day it held anything, when
+	// that is before To: the return is over (Inception or From, Through or
+	// To]. Held is how many days of that span the return counts: fewer
+	// when the portfolio held nothing on some of them. All three are unset
+	// when Undefined is set.
 	Inception nytime.Date
-	// Gaps are the runs of days without a value that a flow fell in,
-	// bridged by Modified Dietz, which makes the return approximate.
+	Through   nytime.Date
+	Held      int
+	// Gaps are the runs of days without a value that Modified Dietz
+	// bridges, because a flow fell on their days or on the day of the value
+	// after them, which makes the return approximate. When there is no
+	// return, they are the runs before the sub-period that has none, and,
+	// when it lost more than all and is in such a run, that run, last.
 	Gaps []Gap
 	// Undefined says why there is no return, "" when there is one, and
 	// UndefinedOn the day it ends on.
 	Undefined   string
 	UndefinedOn nytime.Date
+	// Cause is Undefined's code: NoCapital, LostAll or NothingHeld, ""
+	// when there is a return. UndefinedFrom and UndefinedTo are the first
+	// and the last day of the sub-period that has no return, as Undefined
+	// names them, and the period's From and To when nothing was held.
+	// UndefinedOn is the day of the value that ends the run of days the
+	// sub-period is in, which is later than UndefinedTo when the run ends
+	// with nothing after a last flow out.
+	Cause                      string
+	UndefinedFrom, UndefinedTo nytime.Date
 }
 
-// A Gap is a run of days without a value, (From, To], that a flow fell in.
+// A Gap is a run of days without a value that TimeWeighted bridges by
+// Modified Dietz, because a flow fell in the run or on the day of the value
+// after it, as (From, To]: To is the day of the value after the run, whose
+// flows the Gap holds, and From the day of the value before the run, or,
+// when nothing was held on that day, the day before the run's first flow.
+// The days without a value that it bridges are those between From and To.
 type Gap struct {
 	From, To nytime.Date
-	// Large says that a flow in it was 10% or more of its average capital,
-	// at which GIPS would ask for a value.
+	// Large says that one of its flows, on the run's days or on To, was
+	// 10% or more of its average capital, at which GIPS would ask for a
+	// value.
 	Large bool
 }
 
 // Approximate reports whether the return bridges a gap.
 //
-// A period that starts from nothing has its Inception; one that holds
-// nothing from some day on counts nothing from then.
+// Days on which the portfolio held nothing do not make the return
+// approximate: it counts nothing on them. When it has a number, Inception
+// and Through say which days it is over, and Held how many of those days
+// it counts.
 func (r TWR) Approximate() bool { return len(r.Gaps) > 0 }
 
 // TimeWeighted returns the time-weighted return over the period from the
 // first value's day to the last's: the product of each valued day's
 // return, (V_t + O_t) / (V_{t-1} + I_t), where I_t and O_t are the day's
 // flows in and out, as Portfolio Performance computes it (TTWROR). Between
-// two values more than a day apart, a run whose days hold a flow is one
-// Modified Dietz sub-period (ModifiedDietz), which for one day is the same
-// formula, and is listed in Gaps; a run without flows needs nothing more.
+// two values more than a day apart, a run whose days, or the day of the
+// value after it, hold a flow is one Modified Dietz sub-period
+// (ModifiedDietz), which for one day is the same formula, and is listed in
+// Gaps; a run with no flow on its days or on that day needs nothing more.
 // Before the portfolio holds anything, days count for nothing: a run that
 // starts from nothing is counted from the day before its first flow, with
 // nothing. A run that ends with nothing, and whose last flow is out, is
@@ -104,6 +132,8 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 	}
 	growth := 1.0
 	started := false
+	inception := nytime.Date("")        // the day the first sub-period starts from nothing, when after From
+	held, through := 0, nytime.Date("") // the days counted, and the last of them
 	for i := 1; i < len(values); i++ {
 		a, b := values[i-1], values[i]
 		in := flowsIn(byDay, a.Day, b.Day)
@@ -125,18 +155,20 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 		}
 		if !started {
 			started = true
-			if from.Amount == 0 {
-				out.Inception = from.Day
+			if from.Amount == 0 && from.Day > out.From {
+				inception = from.Day
 			}
 		}
 		r, capital, err := dietz(from, to, in)
 		if err != nil {
 			// A sub-period without a return leaves the period without one;
-			// the result says why. The input was good.
+			// the result says why. The input was good, and from is before
+			// to, so the capital is the only cause dietz can give.
 			out.Undefined, out.UndefinedOn = err.Error(), b.Day
+			out.Cause, out.UndefinedFrom, out.UndefinedTo = NoCapital, from.Day, to.Day
 			return out, nil //nolint:nilerr // the error is the result's Undefined
 		}
-		span, _ := daysBetween(from.Day, b.Day)
+		span, _ := Days(from.Day, b.Day)
 		if span > 1 && len(in) > 0 {
 			g := Gap{From: from.Day, To: b.Day}
 			for _, f := range in {
@@ -152,19 +184,24 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 			out.Undefined = fmt.Sprintf("from %s to %s the portfolio lost %.2f%% of its capital, more than all of it, so the return has no meaning",
 				from.Day, to.Day, -r*100)
 			out.UndefinedOn = b.Day
+			out.Cause, out.UndefinedFrom, out.UndefinedTo = LostAll, from.Day, to.Day
 			return out, nil
 		}
 		growth *= 1 + r
+		n, _ := Days(from.Day, to.Day)
+		held, through = held+n, to.Day
 	}
 	if !started {
 		out.Undefined = fmt.Sprintf("nothing was held from %s to %s, so there is no return", out.From, out.To)
 		out.UndefinedOn = out.To
+		out.Cause, out.UndefinedFrom, out.UndefinedTo = NothingHeld, out.From, out.To
 		return out, nil
 	}
-	if out.Inception == out.From {
-		out.Inception = ""
+	out.Inception = inception
+	if through < out.To {
+		out.Through = through
 	}
-	out.Return = growth - 1
+	out.Return, out.Held = growth-1, held
 	return out, nil
 }
 
@@ -189,7 +226,7 @@ func ModifiedDietz(start, end Value, flows []Flow) (float64, error) {
 // dietz returns the Modified Dietz return from a to b of the flows in, and
 // its average capital.
 func dietz(a, b Value, in []Flow) (float64, float64, error) {
-	span, err := daysBetween(a.Day, b.Day)
+	span, err := Days(a.Day, b.Day)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -198,7 +235,7 @@ func dietz(a, b Value, in []Flow) (float64, float64, error) {
 	}
 	gain, capital := b.Amount-a.Amount, a.Amount
 	for _, f := range in {
-		d, _ := daysBetween(a.Day, f.Day)
+		d, _ := Days(a.Day, f.Day)
 		w := float64(span-d) / float64(span) // a flow out: from the end of its day
 		if f.Amount > 0 {
 			w = float64(span-d+1) / float64(span) // a flow in: from its start
@@ -224,11 +261,42 @@ type MWR struct {
 	// 0: To, or an earlier day, as when the period ends with nothing. Both
 	// are meaningless when Undefined is set.
 	Annual, Period float64
+	// Last is that last day: Period is over (Base, Last]. Base and Last
+	// are set when there is a return, and when no rate fits the cash or
+	// several do; they are "" when the cash is all of one sign or there is
+	// none.
+	Last nytime.Date
 	// Undefined says why there is no return, "" when there is one; Roots
 	// are the rates that all fit, when several do.
 	Undefined string
 	Roots     []float64
+	// Cause is Undefined's code: NoSignChange, NoCash, NoRoot or
+	// MultipleRoots, "" when there is a return.
+	Cause string
 }
+
+// The causes of a return that has no number (TWR.Cause and MWR.Cause).
+const (
+	// NoCapital is a sub-period whose base or average capital is 0 or
+	// less while the portfolio holds something.
+	NoCapital = "no_capital"
+	// LostAll is a sub-period that lost more than all of its capital.
+	LostAll = "lost_all"
+	// NothingHeld is a period over which nothing was held and nothing
+	// moved.
+	NothingHeld = "nothing_held"
+	// NoSignChange is cash that is all paid or all received.
+	NoSignChange = "no_sign_change"
+	// NoCash is a period that starts with nothing, and each of whose days'
+	// flows, with the end value on its last day, add up to 0: no day's
+	// cash is left once each day's is added together.
+	NoCash = "no_cash"
+	// NoRoot is cash that changes sign but that no rate XIRR searches
+	// fits.
+	NoRoot = "no_root"
+	// MultipleRoots is cash that several rates fit.
+	MultipleRoots = "multiple_roots"
+)
 
 // MoneyWeighted returns the money-weighted return over (start.Day,
 // end.Day]: the XIRR of the investor's cash, -start at its day, each flow
@@ -259,18 +327,26 @@ func MoneyWeighted(start, end Value, flows []Flow) (MWR, error) {
 	var multiple *MultipleRootsError
 	switch {
 	case errors.As(err, &multiple):
-		out.Undefined, out.Roots = err.Error(), multiple.Roots
+		out.Undefined, out.Cause, out.Roots = err.Error(), MultipleRoots, multiple.Roots
+		out.Base, out.Last = first, last
 		return out, nil
-	case errors.Is(err, ErrNoSignChange), errors.Is(err, ErrNoRoot):
-		out.Undefined = err.Error()
+	case errors.Is(err, ErrNoRoot):
+		out.Undefined, out.Cause = err.Error(), NoRoot
+		out.Base, out.Last = first, last
+		return out, nil
+	case errors.Is(err, errNoCash): // before ErrNoSignChange, which it is too
+		out.Undefined, out.Cause = err.Error(), NoCash
+		return out, nil
+	case errors.Is(err, ErrNoSignChange):
+		out.Undefined, out.Cause = err.Error(), NoSignChange
 		return out, nil
 	case err != nil:
 		return out, err
 	}
 	// The period's return comes from x, not from the annual rate, which
 	// for a large loss over a few days rounds to -100%.
-	days, _ := daysBetween(first, last)
-	out.Annual, out.Base = math.Expm1(x), first
+	days, _ := Days(first, last)
+	out.Annual, out.Base, out.Last = math.Expm1(x), first, last
 	out.Period = math.Expm1(x * float64(days) / 365)
 	return out, nil
 }
@@ -371,17 +447,22 @@ func dayBefore(d nytime.Date) nytime.Date {
 	return nytime.Date(t.AddDate(0, 0, -1).Format(time.DateOnly))
 }
 
-// daysBetween returns the calendar days from a to b.
-func daysBetween(a, b nytime.Date) (int, error) {
-	ta, err := parseDay(a)
+// Days returns the calendar days of (from, to], as the returns count a
+// period's days: 0 when to is from, and less the days of (to, from] when
+// to is before from. It fails when either is not a day.
+func Days(from, to nytime.Date) (int, error) {
+	ta, err := parseDay(from)
 	if err != nil {
 		return 0, err
 	}
-	tb, err := parseDay(b)
+	tb, err := parseDay(to)
 	if err != nil {
 		return 0, err
 	}
-	return int(tb.Sub(ta) / (24 * time.Hour)), nil
+	// Each day is read as its midnight in UTC, so the seconds between two
+	// are whole days. tb.Sub(ta) would stop at the 292 years or so that a
+	// time.Duration holds.
+	return int((tb.Unix() - ta.Unix()) / 86400), nil
 }
 
 // dollars writes an amount of dollars with two places.

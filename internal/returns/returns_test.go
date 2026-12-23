@@ -199,17 +199,18 @@ func TestTimeWeightedGaps(t *testing.T) {
 
 // A sub-period whose average capital is not positive has no return, and
 // neither has the period (MD-D with 100 left at its end, which is then no
-// close: Modified Dietz would give -127%).
+// close: Modified Dietz would give -127%); its run is not in Gaps.
 func TestTimeWeightedNegativeCapital(t *testing.T) {
 	r, _ := TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 100}}, []Flow{{"2024-06-02", -2000}})
-	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" {
+	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" || len(r.Gaps) != 0 {
 		t.Errorf("%+v", r)
 	}
 }
 
 // A day or sub-period that loses more than all there was, 1 + r below 0,
 // leaves the period without a return from its end: chained, a later gain
-// would lower the return. A loss of all there was, -100%, is a return.
+// would lower the return. A sub-period's run is the last of Gaps, and
+// ends on UndefinedOn. A loss of all there was, -100%, is a return.
 func TestTimeWeightedLossOfMoreThanAll(t *testing.T) {
 	// 1,000 to -100 is -110%; the next day's 10% does not count.
 	r, _ := TimeWeighted([]Value{{"2024-01-01", 1000}, {"2024-01-02", -100}, {"2024-01-03", 1100}}, []Flow{{"2024-01-03", 1100}})
@@ -219,12 +220,115 @@ func TestTimeWeightedLossOfMoreThanAll(t *testing.T) {
 	// A large deposit and a loss within a month: Modified Dietz gives
 	// -7000/6333.33, -110.5%, and the next day's 50% does not count.
 	r, _ = TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 4000}, {"2024-07-01", 6000}}, []Flow{{"2024-06-15", 10000}})
-	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" || len(r.Gaps) != 1 {
+	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" || len(r.Gaps) != 1 ||
+		r.Gaps[0] != (Gap{From: "2024-05-31", To: "2024-06-30", Large: true}) {
 		t.Errorf("a sub-period: %+v", r)
 	}
 	r, _ = TimeWeighted([]Value{{"2024-01-01", 1000}, {"2024-01-02", 0}}, nil)
 	if r.Undefined != "" || r.Return != -1 {
 		t.Errorf("a loss of all: %+v", r)
+	}
+}
+
+// A time-weighted return that has no number gives its Cause, and as
+// UndefinedFrom and UndefinedTo the first and the last day of the
+// sub-period that has none, the days its Undefined names; it sets none of
+// Inception, Through and Held, not even when it starts from nothing.
+// Undefined's words are pinned as they stood before Cause was added. The
+// cases are those of TestTimeWeightedNothingHeld, TestTimeWeightedNoBase,
+// TestTimeWeightedNegativeCapital and TestTimeWeightedLossOfMoreThanAll; a
+// day that loses more than all after one that counts; two sub-periods that
+// start on the eve of a deposit into nothing; and two runs that end with
+// nothing after a last flow out, where UndefinedTo is that flow's day and
+// UndefinedOn the run's end.
+func TestTimeWeightedCauses(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		values       []Value
+		flows        []Flow
+		cause        string
+		from, to, on nytime.Date
+		undefined    string
+	}{
+		{
+			"nothing held",
+			[]Value{{"2024-01-01", 0}, {"2024-01-15", 0}, {"2024-01-31", 0}},
+			nil,
+			NothingHeld, "2024-01-01", "2024-01-31", "2024-01-31",
+			"nothing was held from 2024-01-01 to 2024-01-31, so there is no return",
+		},
+		{
+			"no base",
+			[]Value{{"2012-01-01", 0}, {"2012-01-02", 100}},
+			nil,
+			NoCapital, "2012-01-01", "2012-01-02", "2012-01-02",
+			"the capital invested from 2012-01-01 to 2012-01-02 is 0.00, so the return has no meaning",
+		},
+		{
+			"capital below 0",
+			[]Value{{"2024-05-31", 1000}, {"2024-06-30", 100}},
+			[]Flow{{"2024-06-02", -2000}},
+			NoCapital, "2024-05-31", "2024-06-30", "2024-06-30",
+			"the capital invested from 2024-05-31 to 2024-06-30 is -866.67, so the return has no meaning",
+		},
+		{
+			"a day that loses more than all",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-02", -100}, {"2024-01-03", 1100}},
+			[]Flow{{"2024-01-03", 1100}},
+			LostAll, "2024-01-01", "2024-01-02", "2024-01-02",
+			"from 2024-01-01 to 2024-01-02 the portfolio lost 110.00% of its capital, more than all of it, so the return has no meaning",
+		},
+		{
+			"a sub-period that loses more than all",
+			[]Value{{"2024-05-31", 1000}, {"2024-06-30", 4000}, {"2024-07-01", 6000}},
+			[]Flow{{"2024-06-15", 10000}},
+			LostAll, "2024-05-31", "2024-06-30", "2024-06-30",
+			"from 2024-05-31 to 2024-06-30 the portfolio lost 110.53% of its capital, more than all of it, so the return has no meaning",
+		},
+		{
+			"a day that loses more than all after a day's gain",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-02", 1100}, {"2024-01-03", -100}},
+			nil,
+			LostAll, "2024-01-02", "2024-01-03", "2024-01-03",
+			"from 2024-01-02 to 2024-01-03 the portfolio lost 109.09% of its capital, more than all of it, so the return has no meaning",
+		},
+		// 100.00 in for all 11 days from the eve of its day, and 300.00 out
+		// for 6 of them.
+		{
+			"capital below 0 after a deposit into nothing",
+			[]Value{{"2024-01-01", 0}, {"2024-01-31", 10}},
+			[]Flow{{"2024-01-21", 100}, {"2024-01-25", -300}},
+			NoCapital, "2024-01-20", "2024-01-31", "2024-01-31",
+			"the capital invested from 2024-01-20 to 2024-01-31 is -63.64, so the return has no meaning",
+		},
+		{
+			"a loss of more than all after a deposit into nothing",
+			[]Value{{"2024-01-01", 0}, {"2024-01-31", -50}},
+			[]Flow{{"2024-01-21", 100}},
+			LostAll, "2024-01-20", "2024-01-31", "2024-01-31",
+			"from 2024-01-20 to 2024-01-31 the portfolio lost 150.00% of its capital, more than all of it, so the return has no meaning",
+		},
+		// 100.00 less 250.00 out for half of the 4 days to the last flow out.
+		{
+			"capital below 0 before a last flow out",
+			[]Value{{"2026-03-01", 100}, {"2026-03-10", 0}},
+			[]Flow{{"2026-03-03", -250}, {"2026-03-05", -1}},
+			NoCapital, "2026-03-01", "2026-03-05", "2026-03-10",
+			"the capital invested from 2026-03-01 to 2026-03-05 is -25.00, so the return has no meaning",
+		},
+		{
+			"a loss of more than all before a last flow out",
+			[]Value{{"2026-03-01", 100}, {"2026-03-20", 0}},
+			[]Flow{{"2026-03-02", -50}, {"2026-03-06", 200}, {"2026-03-07", -10}},
+			LostAll, "2026-03-01", "2026-03-07", "2026-03-20",
+			"from 2026-03-01 to 2026-03-07 the portfolio lost 192.00% of its capital, more than all of it, so the return has no meaning",
+		},
+	} {
+		r, err := TimeWeighted(tc.values, tc.flows)
+		if err != nil || r.Cause != tc.cause || r.UndefinedFrom != tc.from || r.UndefinedTo != tc.to ||
+			r.UndefinedOn != tc.on || r.Undefined != tc.undefined || r.Inception != "" || r.Through != "" || r.Held != 0 {
+			t.Errorf("%s: %+v, %v", tc.name, r, err)
+		}
 	}
 }
 
@@ -443,6 +547,12 @@ func TestMoneyWeighted(t *testing.T) {
 	if m.Undefined == "" {
 		t.Errorf("all paid in: %+v", m)
 	}
+	// Doubled over the 119,069 days from 1700 to 2026: 2^(365/119069) - 1
+	// a year, over more days than a time.Duration holds.
+	m, err = MoneyWeighted(Value{"1700-01-01", 1000}, Value{"2026-01-01", 2000}, nil)
+	if err != nil || m.Undefined != "" || !near(m.Annual, 0.002127066643597684822, 1e-12) || !near(m.Period, 1, 1e-9) {
+		t.Errorf("over more than 292 years: %+v, %v", m, err)
+	}
 }
 
 // Over fewer days than a year, XIRR searches by the return over the days,
@@ -496,6 +606,96 @@ func TestMoneyWeightedDaysOfCash(t *testing.T) {
 	}
 }
 
+// A money-weighted return that has no number gives its Cause, and its
+// Undefined is the text of XIRR's error. Base and Last, the first
+// and the last day of the cash, are set when no rate fits it or several
+// do, and are "" when it is all of one sign or there is none. A period
+// that starts with nothing and each of whose days' cash adds up to 0 has
+// no cash, NoCash, though XIRR gives such cash ErrNoSignChange, by
+// errors.Is and by its text, and cash all of one sign is not it.
+func TestMoneyWeightedCauses(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		start, end Value
+		flows      []Flow
+		cause      string
+		base, last nytime.Date
+		undefined  string
+		roots      int
+	}{
+		// TestMoneyWeighted's.
+		{
+			"all paid in",
+			Value{"2021-01-01", 0},
+			Value{"2023-01-01", 0},
+			[]Flow{{"2022-01-01", 230}},
+			NoSignChange, "", "", ErrNoSignChange.Error(), 0,
+		},
+		// The start value paid is the only cash.
+		{
+			"a loss of all",
+			Value{"2024-01-01", 1000},
+			Value{"2024-01-02", 0},
+			nil,
+			NoSignChange, "", "", ErrNoSignChange.Error(), 0,
+		},
+		{
+			"nothing at either end, and no flow",
+			Value{"2025-01-01", 0},
+			Value{"2025-01-03", 0},
+			nil,
+			NoCash, "", "", ErrNoSignChange.Error(), 0,
+		},
+		{
+			"a deposit on the last day of all its value",
+			Value{"2025-01-01", 0},
+			Value{"2025-01-03", 1000},
+			[]Flow{{"2025-01-03", 1000}},
+			NoCash, "", "", ErrNoSignChange.Error(), 0,
+		},
+		// TestXIRRCloseRoots' account's.
+		{
+			"three rates",
+			Value{"2021-01-01", 1000},
+			Value{"2024-01-01", 1818.30},
+			[]Flow{{"2022-01-01", -3702}, {"2023-01-01", 4515.20}},
+			MultipleRoots, "2021-01-01", "2024-01-01", "several rates of return fit the cash: 10%, 10.2%, 50%", 3,
+		},
+		// X-1's cash, from a start of nothing the day before: 100.00 in, 230.00
+		// out a year on, and 132.00 in a year after that, all of it lost.
+		{
+			"X-1",
+			Value{"2020-12-31", 0},
+			Value{"2023-01-01", 0},
+			[]Flow{{"2021-01-01", 100}, {"2022-01-01", -230}, {"2023-01-01", 132}},
+			MultipleRoots, "2021-01-01", "2023-01-01", "several rates of return fit the cash: 10%, 20%", 2,
+		},
+		// The cash of TestXIRRCloseRoots that only comes near 0, from 100.00
+		// held, in a period that ends half a year after its last flow.
+		{
+			"no rate",
+			Value{"2021-01-01", 100},
+			Value{"2023-06-30", 0},
+			[]Flow{{"2022-01-01", -230}, {"2023-01-01", 133}},
+			NoRoot, "2021-01-01", "2023-01-01", ErrNoRoot.Error(), 0,
+		},
+	} {
+		m, err := MoneyWeighted(tc.start, tc.end, tc.flows)
+		if err != nil || m.Cause != tc.cause || m.Base != tc.base || m.Last != tc.last || m.Undefined != tc.undefined ||
+			len(m.Roots) != tc.roots {
+			t.Errorf("%s: %+v, %v", tc.name, m, err)
+		}
+	}
+	for _, cash := range [][]Flow{nil, {{"2025-01-03", -1000}, {"2025-01-03", 1000}}} {
+		if _, err := XIRR(cash); !errors.Is(err, ErrNoSignChange) || err.Error() != ErrNoSignChange.Error() || !errors.Is(err, errNoCash) {
+			t.Errorf("no cash, %v: %v", cash, err)
+		}
+	}
+	if _, err := XIRR([]Flow{{"2021-01-01", -100}, {"2022-01-01", -50}}); errors.Is(err, errNoCash) {
+		t.Errorf("all paid: %v", err)
+	}
+}
+
 // Annualized does not annualize under 365 days, as GIPS asks; PerAnnum
 // does, as PP's p.a. does.
 func TestAnnualized(t *testing.T) {
@@ -517,6 +717,237 @@ func TestAnnualized(t *testing.T) {
 	}
 	if !math.IsNaN(PerAnnum(0.1, 0)) {
 		t.Error("p.a. over no days")
+	}
+}
+
+// The days that each return runs over. A time-weighted return is over
+// (Inception or From, Through or To], Inception set when the portfolio
+// held nothing until a day after From, Through set when it held nothing
+// after a day before To, and counts Held of those days: all of them, or
+// fewer, without saying which, when it held nothing on some. One that has
+// no number sets none of the three, and names the days of its sub-period
+// that has none. Days on which nothing was held do not make a
+// time-weighted return approximate; only its Gaps do. A money-weighted
+// return is over (Base, Last], the first and the last day of its cash,
+// which in a period that starts with nothing is a day after the
+// time-weighted return's Inception, as the time-weighted return counts a
+// deposit into nothing from the start of its day.
+func TestSpans(t *testing.T) {
+	type twr struct {
+		inception, through nytime.Date
+		span, held         int
+		approximate        bool
+		cause              string
+		from, to           nytime.Date
+	}
+	type mwr struct {
+		base, last nytime.Date
+		cause      string
+	}
+	for _, tc := range []struct {
+		name   string
+		values []Value
+		flows  []Flow
+		twr    twr
+		mwr    mwr
+	}{
+		{
+			"no flows",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-02", 1010}, {"2024-12-31", 1100}},
+			nil,
+			twr{span: 365, held: 365},
+			mwr{base: "2024-01-01", last: "2024-12-31"},
+		},
+		{
+			"a single day",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-02", 1030}},
+			nil,
+			twr{span: 1, held: 1},
+			mwr{base: "2024-01-01", last: "2024-01-02"},
+		},
+		{
+			"from nothing",
+			[]Value{{"2024-01-01", 0}, {"2024-01-02", 0}, {"2024-01-03", 1000}, {"2024-01-04", 1100}},
+			[]Flow{{"2024-01-03", 1000}},
+			twr{inception: "2024-01-02", span: 2, held: 2},
+			mwr{base: "2024-01-03", last: "2024-01-04"},
+		},
+		{
+			"from nothing, the deposit the day after From",
+			[]Value{{"2024-01-01", 0}, {"2024-01-02", 1000}, {"2024-01-03", 1100}},
+			[]Flow{{"2024-01-02", 1000}},
+			twr{span: 2, held: 2},
+			mwr{base: "2024-01-02", last: "2024-01-03"},
+		},
+		{
+			"from nothing, the deposit between two values",
+			[]Value{{"2025-01-01", 0}, {"2025-01-10", 1100}},
+			[]Flow{{"2025-01-06", 1000}},
+			twr{inception: "2025-01-05", span: 5, held: 5, approximate: true},
+			mwr{base: "2025-01-06", last: "2025-01-10"},
+		},
+		{
+			"emptied before its end",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-02", 1100}, {"2024-01-03", 0}, {"2024-01-04", 0}},
+			[]Flow{{"2024-01-03", -1100}},
+			twr{through: "2024-01-03", span: 2, held: 2},
+			mwr{base: "2024-01-01", last: "2024-01-03"},
+		},
+		{
+			"emptied between two values",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-05", 0}, {"2024-01-09", 0}},
+			[]Flow{{"2024-01-03", -1050}},
+			twr{through: "2024-01-03", span: 2, held: 2, approximate: true},
+			mwr{base: "2024-01-01", last: "2024-01-03"},
+		},
+		// Held counts 4 of the 6 days, and nothing says which 2 it leaves
+		// out: the 4th and the 5th, on which nothing was held between the
+		// withdrawal and the deposit.
+		{
+			"emptied and refilled",
+			[]Value{
+				{"2024-01-01", 1000},
+				{"2024-01-02", 1100},
+				{"2024-01-03", 0},
+				{"2024-01-04", 0},
+				{"2024-01-05", 0},
+				{"2024-01-06", 500},
+				{"2024-01-07", 550},
+			},
+			[]Flow{{"2024-01-03", -1100}, {"2024-01-06", 500}},
+			twr{span: 6, held: 4},
+			mwr{base: "2024-01-01", last: "2024-01-07"},
+		},
+		// X-1's cash: 100.00 held, 230.00 out a year on, which empties it,
+		// and 132.00 in a year after that, all of it lost on its day.
+		{
+			"emptied, and refilled on the last day",
+			[]Value{{"2021-01-01", 100}, {"2022-01-01", 0}, {"2023-01-01", 0}},
+			[]Flow{{"2022-01-01", -230}, {"2023-01-01", 132}},
+			twr{span: 730, held: 366, approximate: true},
+			mwr{base: "2021-01-01", last: "2023-01-01", cause: MultipleRoots},
+		},
+		{
+			"a loss of all",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-02", 0}},
+			nil,
+			twr{span: 1, held: 1},
+			mwr{cause: NoSignChange},
+		},
+		{
+			"a loss of all before its end",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-02", 0}, {"2024-01-03", 0}},
+			nil,
+			twr{through: "2024-01-02", span: 1, held: 1},
+			mwr{cause: NoSignChange},
+		},
+		{
+			"a loss of more than all",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-02", -50}, {"2024-01-03", 100}},
+			nil,
+			twr{cause: LostAll, from: "2024-01-01", to: "2024-01-02"},
+			mwr{base: "2024-01-01", last: "2024-01-03"},
+		},
+		// The rate that fits the cash more than doubles 1,000.00 in the 2
+		// days to the withdrawal of 2,000.00, which over the 30 days of the
+		// cash is past the most that XIRR searches.
+		{
+			"capital below 0",
+			[]Value{{"2024-05-31", 1000}, {"2024-06-30", 100}},
+			[]Flow{{"2024-06-02", -2000}},
+			twr{cause: NoCapital, from: "2024-05-31", to: "2024-06-30"},
+			mwr{base: "2024-05-31", last: "2024-06-30", cause: NoRoot},
+		},
+		{
+			"nothing held",
+			[]Value{{"2024-01-01", 0}, {"2024-01-31", 0}},
+			nil,
+			twr{cause: NothingHeld, from: "2024-01-01", to: "2024-01-31"},
+			mwr{cause: NoCash},
+		},
+		// The days are counted as any others when there are more of them
+		// than a time.Duration holds.
+		{
+			"over more than 292 years",
+			[]Value{{"1700-01-01", 1000}, {"2026-01-01", 2000}},
+			nil,
+			twr{span: 119069, held: 119069},
+			mwr{base: "1700-01-01", last: "2026-01-01"},
+		},
+		{
+			"a deposit into nothing on the last day",
+			[]Value{{"2025-01-01", 0}, {"2025-01-02", 0}, {"2025-01-03", 1000}},
+			[]Flow{{"2025-01-03", 1000}},
+			twr{inception: "2025-01-02", span: 1, held: 1},
+			mwr{cause: NoCash},
+		},
+	} {
+		r, err := TimeWeighted(tc.values, tc.flows)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		got := twr{
+			inception: r.Inception, through: r.Through, held: r.Held, approximate: r.Approximate(),
+			cause: r.Cause, from: r.UndefinedFrom, to: r.UndefinedTo,
+		}
+		if r.Cause == "" {
+			start, end := r.From, r.To
+			if r.Inception != "" {
+				start = r.Inception
+			}
+			if r.Through != "" {
+				end = r.Through
+			}
+			if got.span, err = Days(start, end); err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			if r.Held > got.span {
+				t.Errorf("%s: Held %d is more than the %d days it is over", tc.name, r.Held, got.span)
+			}
+		}
+		if got != tc.twr {
+			t.Errorf("%s: time-weighted %+v, want %+v", tc.name, got, tc.twr)
+		}
+		m, err := MoneyWeighted(tc.values[0], tc.values[len(tc.values)-1], tc.flows)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := (mwr{base: m.Base, last: m.Last, cause: m.Cause}); got != tc.mwr {
+			t.Errorf("%s: money-weighted %+v, want %+v", tc.name, got, tc.mwr)
+		}
+	}
+}
+
+// Days counts the calendar days of (from, to]: over a leap day, and over
+// the days on which New York's clocks change, as over any other; less
+// than 0 when to is before from; and over more than the 292 years that a
+// time.Duration holds, as over fewer. It fails on what is not a day.
+func TestDays(t *testing.T) {
+	for _, tc := range []struct {
+		from, to nytime.Date
+		want     int
+	}{
+		{"2024-01-01", "2024-01-01", 0},
+		{"2024-01-01", "2024-01-02", 1},
+		{"2023-01-01", "2023-12-31", 364},
+		{"2024-01-01", "2024-12-31", 365},
+		{"2024-02-28", "2024-03-01", 2},
+		{"2025-02-28", "2025-03-01", 1},
+		{"2026-03-07", "2026-03-09", 2},
+		{"2026-10-31", "2026-11-02", 2},
+		{"2024-01-02", "2024-01-01", -1},
+		{"1700-01-01", "2026-01-01", 119069},
+		{"0001-01-01", "9999-12-31", 3652058},
+		{"9999-12-31", "0001-01-01", -3652058},
+	} {
+		if got, err := Days(tc.from, tc.to); err != nil || got != tc.want {
+			t.Errorf("%s to %s: %d, %v; want %d", tc.from, tc.to, got, err, tc.want)
+		}
+	}
+	for _, d := range [][2]nytime.Date{{"2024-1-1", "2024-01-02"}, {"2024-01-01", ""}} {
+		if _, err := Days(d[0], d[1]); err == nil {
+			t.Errorf("%s to %s was taken", d[0], d[1])
+		}
 	}
 }
 
