@@ -704,13 +704,13 @@ func getValueHistory(ctx context.Context, c *call, in getValueHistoryIn) (getVal
 	return out, nil
 }
 
-// valueWork runs work, a get_value_history call's, on a goroutine of its
-// own, and returns its failure, or, once the call's budget ends first,
-// timed_out, whatever step the work is at, so that the call answers by its
-// deadline. The work checks ctx between its steps, and stops at the next;
-// until it stops, it keeps the call's hold, its slot and its place among
-// the running calls that Close waits for, so that no more works run at
-// once than the slots allow.
+// valueWork runs work, a call's of get_value_history or get_performance,
+// on a goroutine of its own, and returns its failure, or, once the call's
+// budget ends first, timed_out, whatever step the work is at, so that the
+// call answers by its deadline. The work checks ctx between its steps, and
+// stops at the next; until it stops, it keeps the call's hold, its slot
+// and its place among the running calls that Close waits for, so that no
+// more works run at once than the slots allow.
 func (c *call) valueWork(ctx context.Context, work func(ctx context.Context) error) error {
 	stopped := c.hold.keep()
 	done := safeGo(ctx, "valuing the days", func(ctx context.Context) error {
@@ -798,8 +798,9 @@ func (c *call) valuePage(ctx context.Context, q valueQuery, days []nytime.Date, 
 }
 
 // valueStep tells the tests' hook, when the server has one, that the step
-// of valuePage named step begins: read, series, returns, rows, or page,
-// which measures the page and makes its cursor.
+// of the work named step begins: of valuePage, read, series, returns,
+// rows, or page, which measures the page and makes its cursor; of
+// performance, read, series, returns or rows.
 func (c *call) valueStep(step string) {
 	if f := c.s.o.onValueStep; f != nil {
 		f(step)
@@ -849,9 +850,10 @@ func (c *call) valueSeries(ctx context.Context, in *history.ValuationInput, q va
 	return s, nil
 }
 
-// valueTimedOut returns err, a failure of the work of get_value_history,
-// or, when the call's budget has ended, the failure timed_out, which says
-// that the local history, and not Schwab, took the time.
+// valueTimedOut returns err, a failure of the work of get_value_history or
+// get_performance, or, when the call's budget has ended, the failure
+// timed_out, which says that the local history, and not Schwab, took the
+// time.
 func (c *call) valueTimedOut(ctx context.Context, err error) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return c.failf(codeTimedOut, "Working out these days' values from the local history took longer than a call's %s; "+

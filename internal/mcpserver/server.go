@@ -63,9 +63,10 @@ type Options struct {
 	// that shows the layers above it hold on their own.
 	onBackstop  func(tool string, n int)
 	backstopOff bool
-	// onValueStep is told of each step of get_value_history's work as it
-	// begins, on the work's goroutine (valueStep), so that a test can stall
-	// the work in a step, or end the call's context there.
+	// onValueStep is told of each step of the valuation work of
+	// get_value_history and get_performance as it begins, on the work's
+	// goroutine (valueStep), so that a test can stall the work in a step,
+	// or end the call's context there.
 	onValueStep func(step string)
 }
 
@@ -156,6 +157,7 @@ func New(o Options) (*Server, error) {
 	s.registerOrders()
 	s.registerMarket()
 	s.registerValues()
+	s.registerPerformance()
 	return s, nil
 }
 

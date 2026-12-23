@@ -1,0 +1,130 @@
+{
+  "source": "store",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [],
+  "cut": [],
+  "rules": 1,
+  "return_rules": 1,
+  "from": "2026-10-26",
+  "to": "2026-10-26",
+  "days": 0,
+  "from_is": "first_reached",
+  "to_is": "asked",
+  "last_ended": "2026-11-13",
+  "accounts": [
+    {
+      "account": "...135",
+      "account_hash": "742C51B544655B85F41224019A82CD7AB3C6BABDB67BF80531E82B306CB5F691",
+      "nickname": "Individual",
+      "store_ref": "A1",
+      "start": {
+        "day": "2026-10-26",
+        "value": 4912.33,
+        "mark": "rebuilt"
+      },
+      "end": {
+        "day": "2026-10-26",
+        "value": 4912.33,
+        "mark": "rebuilt"
+      },
+      "inflow": 0.00,
+      "outflow": 0.00,
+      "unknown_flows": 0,
+      "gain": 0.00,
+      "refused": [],
+      "notes": [],
+      "start_notes": [],
+      "end_notes": [],
+      "time_weighted": {
+        "cumulative_pct": null,
+        "annual_pct": null,
+        "none": {
+          "code": "no_days",
+          "text": "no snapshot's holdings reach a day before 2026-10-26, so the series is that day alone, and a return runs from the end of one day to the end of a later one; schwabtx values -account A1 -from 2026-10-25 -to 2026-10-26 -gaps says what keeps the day before without a value"
+        },
+        "annual_none": {
+          "code": "no_days",
+          "text": "no snapshot's holdings reach a day before 2026-10-26, so the series is that day alone, and a return runs from the end of one day to the end of a later one; schwabtx values -account A1 -from 2026-10-25 -to 2026-10-26 -gaps says what keeps the day before without a value"
+        },
+        "from": null,
+        "to": null,
+        "days": null,
+        "held_days": null,
+        "approximate": false,
+        "gaps": []
+      },
+      "money_weighted": {
+        "cumulative_pct": null,
+        "annual_pct": null,
+        "none": {
+          "code": "no_days",
+          "text": "no snapshot's holdings reach a day before 2026-10-26, so the series is that day alone, and a return runs from the end of one day to the end of a later one; schwabtx values -account A1 -from 2026-10-25 -to 2026-10-26 -gaps says what keeps the day before without a value"
+        },
+        "annual_none": {
+          "code": "no_days",
+          "text": "no snapshot's holdings reach a day before 2026-10-26, so the series is that day alone, and a return runs from the end of one day to the end of a later one; schwabtx values -account A1 -from 2026-10-25 -to 2026-10-26 -gaps says what keeps the day before without a value"
+        },
+        "from": null,
+        "to": null,
+        "days": null,
+        "roots_cumulative_pct": [],
+        "roots_annual_pct": []
+      }
+    }
+  ],
+  "total": {
+    "start": {
+      "day": "2026-10-26",
+      "value": 4912.33,
+      "mark": "rebuilt"
+    },
+    "end": {
+      "day": "2026-10-26",
+      "value": 4912.33,
+      "mark": "rebuilt"
+    },
+    "inflow": 0.00,
+    "outflow": 0.00,
+    "unknown_flows": 0,
+    "gain": 0.00,
+    "refused": [],
+    "notes": [],
+    "start_notes": [],
+    "end_notes": [],
+    "time_weighted": {
+      "cumulative_pct": null,
+      "annual_pct": null,
+      "none": {
+        "code": "no_days",
+        "text": "no snapshot's holdings reach a day before 2026-10-26, so the series is that day alone, and a return runs from the end of one day to the end of a later one; schwabtx values -account A1 -from 2026-10-25 -to 2026-10-26 -gaps says what keeps the day before without a value"
+      },
+      "annual_none": {
+        "code": "no_days",
+        "text": "no snapshot's holdings reach a day before 2026-10-26, so the series is that day alone, and a return runs from the end of one day to the end of a later one; schwabtx values -account A1 -from 2026-10-25 -to 2026-10-26 -gaps says what keeps the day before without a value"
+      },
+      "from": null,
+      "to": null,
+      "days": null,
+      "held_days": null,
+      "approximate": false,
+      "gaps": []
+    },
+    "money_weighted": {
+      "cumulative_pct": null,
+      "annual_pct": null,
+      "none": {
+        "code": "no_days",
+        "text": "no snapshot's holdings reach a day before 2026-10-26, so the series is that day alone, and a return runs from the end of one day to the end of a later one; schwabtx values -account A1 -from 2026-10-25 -to 2026-10-26 -gaps says what keeps the day before without a value"
+      },
+      "annual_none": {
+        "code": "no_days",
+        "text": "no snapshot's holdings reach a day before 2026-10-26, so the series is that day alone, and a return runs from the end of one day to the end of a later one; schwabtx values -account A1 -from 2026-10-25 -to 2026-10-26 -gaps says what keeps the day before without a value"
+      },
+      "from": null,
+      "to": null,
+      "days": null,
+      "roots_cumulative_pct": [],
+      "roots_annual_pct": []
+    }
+  }
+}

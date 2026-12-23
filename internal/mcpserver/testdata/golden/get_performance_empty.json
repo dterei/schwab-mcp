@@ -1,0 +1,21 @@
+{
+  "source": "store",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "values_missing",
+      "message": "The local history holds no account yet, so there is nothing to value; `schwabtx import` adds the accounts of a snapshot or an export."
+    }
+  ],
+  "cut": [],
+  "rules": 1,
+  "return_rules": 1,
+  "from": "2026-11-13",
+  "to": "2026-11-13",
+  "days": 0,
+  "from_is": "first_reached",
+  "to_is": "last_ended",
+  "last_ended": "2026-11-13",
+  "accounts": [],
+  "total": null
+}
