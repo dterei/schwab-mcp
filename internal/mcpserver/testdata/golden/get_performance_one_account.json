@@ -1,0 +1,136 @@
+{
+  "source": "store",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [],
+  "cut": [],
+  "rules": 1,
+  "return_rules": 1,
+  "from": "2026-10-26",
+  "to": "2026-11-10",
+  "days": 15,
+  "from_is": "first_valued",
+  "to_is": "last_valued",
+  "last_ended": "2026-11-13",
+  "accounts": [
+    {
+      "account": "...135",
+      "account_hash": "742C51B544655B85F41224019A82CD7AB3C6BABDB67BF80531E82B306CB5F691",
+      "nickname": "Individual",
+      "store_ref": "A1",
+      "start": {
+        "day": "2026-10-26",
+        "value": 4912.33,
+        "mark": "rebuilt"
+      },
+      "end": {
+        "day": "2026-11-10",
+        "value": 7003.69,
+        "mark": "exact"
+      },
+      "inflow": 2000.00,
+      "outflow": 0.00,
+      "unknown_flows": 0,
+      "gain": 91.36,
+      "refused": [],
+      "notes": [
+        {
+          "code": "history_not_established",
+          "instruments": [],
+          "refs": [
+            "A1"
+          ],
+          "text": "Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole"
+        }
+      ],
+      "start_notes": [],
+      "end_notes": [],
+      "time_weighted": {
+        "cumulative_pct": 1.305218,
+        "annual_pct": null,
+        "none": null,
+        "annual_none": {
+          "code": "under_a_year",
+          "text": "over 15 days: a rate a year needs 365 days or more"
+        },
+        "from": "2026-10-26",
+        "to": "2026-11-10",
+        "days": 15,
+        "held_days": 15,
+        "approximate": false,
+        "gaps": []
+      },
+      "money_weighted": {
+        "cumulative_pct": 1.403358,
+        "annual_pct": null,
+        "none": null,
+        "annual_none": {
+          "code": "under_a_year",
+          "text": "over 15 days: a rate a year needs 365 days or more"
+        },
+        "from": "2026-10-26",
+        "to": "2026-11-10",
+        "days": 15,
+        "roots_cumulative_pct": [],
+        "roots_annual_pct": []
+      }
+    }
+  ],
+  "total": {
+    "start": {
+      "day": "2026-10-26",
+      "value": 4912.33,
+      "mark": "rebuilt"
+    },
+    "end": {
+      "day": "2026-11-10",
+      "value": 7003.69,
+      "mark": "exact"
+    },
+    "inflow": 2000.00,
+    "outflow": 0.00,
+    "unknown_flows": 0,
+    "gain": 91.36,
+    "refused": [],
+    "notes": [
+      {
+        "code": "history_not_established",
+        "instruments": [],
+        "refs": [
+          "A1"
+        ],
+        "text": "Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole"
+      }
+    ],
+    "start_notes": [],
+    "end_notes": [],
+    "time_weighted": {
+      "cumulative_pct": 1.305218,
+      "annual_pct": null,
+      "none": null,
+      "annual_none": {
+        "code": "under_a_year",
+        "text": "over 15 days: a rate a year needs 365 days or more"
+      },
+      "from": "2026-10-26",
+      "to": "2026-11-10",
+      "days": 15,
+      "held_days": 15,
+      "approximate": false,
+      "gaps": []
+    },
+    "money_weighted": {
+      "cumulative_pct": 1.403358,
+      "annual_pct": null,
+      "none": null,
+      "annual_none": {
+        "code": "under_a_year",
+        "text": "over 15 days: a rate a year needs 365 days or more"
+      },
+      "from": "2026-10-26",
+      "to": "2026-11-10",
+      "days": 15,
+      "roots_cumulative_pct": [],
+      "roots_annual_pct": []
+    }
+  }
+}

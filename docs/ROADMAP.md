@@ -518,7 +518,9 @@ comes once `schwabtx sync` exists.
 - [ ] `schwabtx perf` and MCP tools for all of the above, with prompts for an
       income report and a performance report; CSV and JSON output for
       external dashboards. `get_value_history` serves the valuation series
-      and the gain over its days, as `schwabtx values` prints them
+      and the gain over its days, as `schwabtx values` prints them.
+      `get_performance` serves the returns of a period, as `schwabtx perf`
+      prints them
 - [ ] Read-only SQL over the local store, for the CLI and as an MCP tool. The
       MCP tool's SQL runs in a private in-memory database holding copies of
       views that leave out the raw JSON and show accounts by nickname, hash
@@ -653,7 +655,7 @@ used where it is better than the API.
 | `auth_status` | Whether you are logged in and when the login expires | none | M3 |
 | `sync_history` | Brings the local store up to date and says what it covers | transactions, accounts | M3, after M2 |
 | `get_value_history` | Daily value per account and in total, each day marked exact, rebuilt or missing | the store | M4 |
-| `get_performance` | TWR and MWR per account and in total, against a benchmark | the store, pricehistory | M4 |
+| `get_performance` | TWR and MWR per account and in total, against a benchmark | the store | M4 |
 | `get_cash_flows` | Deposits and withdrawals, classified | the store | M4 |
 | `get_income` | Dividends, interest, fees and commissions by period and symbol | the store | M4 |
 | `get_realized_gains` | Realized gains from imported lot data | the store | M4 |

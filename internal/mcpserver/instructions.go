@@ -4,7 +4,8 @@ package mcpserver
 // server/discover (design 11.4), at most 2,000 characters. They say only
 // what the registered tools do: the order tools add nothing here, the
 // market tools add Schwab market data to the first sentence, and
-// get_value_history a sentence of where its values come from.
+// get_value_history and get_performance a sentence each of where their
+// figures come from.
 const instructions = `Read-only access to the user's Charles Schwab brokerage accounts, their
 local transaction history, and Schwab market data. Nothing here can place,
 change or cancel an order.
@@ -25,7 +26,11 @@ the asked days in full, otherwise from Schwab, and gives totals per
 category over every page; coverage says which source, per account.
 get_value_history values each day from the local history alone, at the
 closes it keeps; a missing day is null, never 0, and gaps says what the
-user can run to fill it, such as schwabtx prices.
+user can run to fill it, such as schwabtx prices. get_performance gives
+each account's and the total's time-weighted and money-weighted return
+over one period from the local history alone; a return it cannot give is
+null, with a code and a text that say why: do not work one out from other
+figures.
 
 If a tool says the Schwab login is missing or has lapsed, ask the user to
 run ` + "`schwabtx login`" + ` in their own terminal. Do not run it yourself: it

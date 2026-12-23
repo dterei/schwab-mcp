@@ -2,10 +2,11 @@
 
 `schwab-mcp` is an [MCP](https://modelcontextprotocol.io) server that lets
 a model read your Charles Schwab accounts: their balances, positions,
-transactions and orders, and what they were worth each day, from Schwab's
-Trader API and from the local history that `schwabtx` keeps. A client
-starts it on your computer and speaks the protocol on its stdin and
-stdout: a desktop client, a command-line agent or an editor extension.
+transactions and orders, and what they were worth each day and their
+returns, from Schwab's Trader API and from the local history that
+`schwabtx` keeps. A client starts it on your computer and speaks the
+protocol on its stdin and stdout: a desktop client, a command-line agent
+or an editor extension.
 
 It only reads. It never places, changes or cancels an order, never writes
 the local history, and never logs in: you log in with `schwabtx login` in
@@ -171,6 +172,7 @@ its next call, with no restart.
 | `get_market_hours` | Schwab's trading hours by New York date, from 7 days back to a year ahead, today unless asked: for each market and product (equity's `EQ`; option's `EQO`, stock and ETF options, and `IND`, index options; bond, future, forex), whether it has a session that date and its pre-market, regular and post-market intervals, and for today which session is on now, beside the NYSE calendar's session. `detail: "full"` adds Schwab's product name and type. | "Is the market open on the day after Thanksgiving, and until when?" |
 | `get_movers` | The top movers of an index (`$DJI`, `$COMPX`, `$SPX`), an exchange (`NYSE`, `NASDAQ`, `OTCBB`) or all of a kind, at most ten: each one's symbol, name, last price, change and change in percent from the previous close, volume, trades and share of the index's volume, an option's contract, and the index's total volume. `sort` orders them by volume, trades or change. | "Which Dow stocks are trading the most today?" |
 | `get_value_history` | Each calendar day's value of each account and of their total, from the local history alone, at each day's closing prices: each day exact (a snapshot stands for it), rebuilt (from a snapshot through the transactions between) or missing, null, with why and what fills it in `gaps`. `summary` gives each account's and the total's value at either end of the days, the deposits and withdrawals between and the gain, or why a gain would be refused. `every` picks the rows; `detail: "full"` adds each day's cash, the snapshot and path its holdings come from, its notes, Schwab's own figures beside it and its holdings, each with its price. | "How much did my accounts gain this year, net of what I put in?" |
+| `get_performance` | Each account's and the total's time-weighted and money-weighted return over one period, from the local history alone, as `schwabtx perf -json` gives them: each a percent rounded to 6 places, with its rate a year over 365 days or more, or null with a code and a text that say why, beside the values at either end, the flows between and the gain. `from` and `to`, left out, are the first and the last day on which the total has a value, or else the series' own ends, as `from_is` and `to_is` say. | "What did my accounts return this year, time-weighted and money-weighted?" |
 
 `get_transactions` reads each account from the local history when the
 history holds every asked day of it whole, and else from Schwab, but never
@@ -427,6 +429,34 @@ then, whatever step its work is at, and the work stops at its next step;
 the failure says that the local history took the time. Until its work
 stops, the call keeps its turn among the calls that run at once.
 
+`get_performance` gives the returns of one period from the local history
+alone, asking Schwab only for the accounts' hashes and nicknames, as
+`get_value_history` does. It works them out by the rules of `schwabtx
+perf`, from one read of the store, so the two give the same figures of
+the same store; `rules` and `return_rules` name the rules' versions. A
+return runs from the value at the end of `from`, the base day, to the
+value at the end of `to`, so this year's has `from` the last day of last
+year. Left out, `from` and `to` are the first and the last day on which
+the total has a value, before `to` or after `from` when the other is
+given; or else, when there is no such day, or when neither is given and
+the total has a value on fewer than two days, the first day that a
+snapshot's holdings reach and the last day that has ended; `from_is` and
+`to_is` say which. An end that is given is never moved: one that has not
+ended, or a `from` after `to`, is refused, and days are from 2000-01-01
+on. With `from` equal to `to`, a row that has no value on that day is
+refused, and the returns of a row that nothing refuses are `no_days`.
+Each row, each account's and the total's, holds `get_value_history`'s
+summary over the period, then `time_weighted` and `money_weighted` as
+`perf -json` writes them: each a percent rounded to 6 places, or null,
+never 0, with a code in `none` and a text that say why ([The rules of a
+return](store.md#the-rules-of-a-return)); `large_gap` withholds the
+time-weighted figure alone, and its `gaps` give the days without a
+value. A text's `schwabtx values -account A1 -from F -to T -gaps` is
+`get_value_history` with `accounts` `["A1"]`, `from` F and `to` T, whose
+`gaps` say what fills those days, and a text's `-from` and `-to` are
+this tool's `from` and `to`. A call that runs out of time fails with
+`timed_out`, as `get_value_history`'s does.
+
 ## Arguments and answers
 
 - **Accounts.** `account` takes an account's `account_hash`, from
@@ -435,10 +465,11 @@ stops, the call keeps its turn among the calls that run at once.
   its nickname. Left out, a tool reads every account. An account is never
   guessed: an argument that matches none is `account_not_found`, which
   lists the accounts, and one that matches several is
-  `account_ambiguous`. `get_value_history` takes a list, `accounts`, of
-  the local history's accounts, each as `account` takes one, and names
-  them by their store refs, when one matches none or several: two
-  accounts whose numbers end in the same digits are told apart by those.
+  `account_ambiguous`. `get_value_history` and `get_performance` take a
+  list, `accounts`, of the local history's accounts, each as `account`
+  takes one, and name them by their store refs, when one matches none or
+  several: two accounts whose numbers end in the same digits are told
+  apart by those.
 - **Detail.** Answers are compact; `detail: "full"` adds fields.
 - **Pages.** `get_positions`, `get_transactions`, `get_orders`,
   `get_quotes`, `get_price_history`, `get_option_chain`,
@@ -487,11 +518,14 @@ stops, the call keeps its turn among the calls that run at once.
   gaps of `get_value_history`, each gap's runs and refs, its summary's
   accounts, refusals and notes, and each refusal's refs, and with
   `detail: "full"` each account's holdings, notes and `window_refs` of a
-  day. A list whose items hold lists is measured by its items alone, so
-  that a gap of many runs has its runs cut, not the other gaps. `cut`
-  names each list, with how many items it shows of how many, and the
-  warning `list_cut` says so. The accounts, the coverage, the totals and
-  the days of `get_value_history` are never cut.
+  day; and the accounts of `get_performance`, each one's and the total's
+  refusals, notes, start and end notes and `time_weighted` gaps, and each
+  refusal's refs. A list whose items hold lists is measured by its items
+  alone, so that a gap of many runs has its runs cut, not the other gaps.
+  `cut` names each list, with how many items it shows of how many, and
+  the warning `list_cut` says so. The accounts but `get_performance`'s,
+  the coverage, the totals and the days of `get_value_history` are never
+  cut; `get_performance`'s total and period never are.
 - **Missing figures.** A figure Schwab did not send is null, never 0, and
   a total with a missing part is null; a warning says which.
 - **Times and money.** Times are New York time with their offset; dates
@@ -562,7 +596,7 @@ codes are fixed; their sentences may change.
 | `no_store` | There is no local history yet; `schwabtx import` makes one. |
 | `store_newer` | A newer `schwabtx` wrote the local history: install `schwab-mcp` of the same version, and restart it. |
 | `store_needs_update` | An older `schwabtx` last wrote the local history: run `schwabtx status` once in your terminal, which brings it up to date; the server never changes it. |
-| `store_busy` | Another `schwabtx` kept the local history locked. Try again shortly. |
+| `store_busy` | Another `schwabtx` kept the local history locked, or added an account while `get_performance` read it. Try again shortly. |
 | `store_unusable` | The local history cannot be read: it is damaged, on a network drive, or not a `schwabtx` store; `schwabtx status` says what to do. |
 | `internal` | A bug of the server's; it is still running. |
 
@@ -678,8 +712,9 @@ bug report.
   Schwab's windows that runs short answers with what it has.
 - 4 calls run at once (`--max-calls`, 1 to 16); a call waits at most 10
   seconds for its turn, then answers `busy`. `auth_status` never waits. A
-  call of `get_value_history` that answered `timed_out` keeps its turn
-  until its work stops, at the work's next step.
+  call of `get_value_history` or `get_performance` that answered
+  `timed_out` keeps its turn until its work stops, at the work's next
+  step.
 - Schwab ends a login after 7 days.
 - One call reads at most 724 days of an account's transactions from
   Schwab, and asks for at most 364 days of orders.
@@ -691,6 +726,8 @@ bug report.
 - One call of `get_value_history` values at most 7,320 days, twenty
   years, and `accounts` names at most 50; `detail: "full"` shows at most
   25 accounts.
+- One call of `get_performance` values days from 2000-01-01 on, and
+  `accounts` names at most 50.
 
 ## Troubleshooting
 

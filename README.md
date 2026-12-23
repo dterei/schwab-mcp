@@ -17,8 +17,8 @@ snapshots, Schwab's own transactions and the files you export from
 schwab.com, each transaction counted once, which it exports for your
 calculators and values at the end of each day; and a read-only MCP server
 that answers an AI assistant about your accounts, balances, positions,
-transactions and orders, and what they were worth each day, from Schwab and
-from that store.
+transactions and orders, and what they were worth each day and their returns,
+from Schwab and from that store.
 
 This project is not affiliated with, endorsed by or supported by Charles
 Schwab & Co.
@@ -34,7 +34,7 @@ Schwab & Co.
 | `schwabtx sync`: your whole history from Schwab's API into the store, kept current (milestone 2) | Waits for the live probes |
 | [Export formats for Portfolio Performance and Ghostfolio](docs/store.md#portfolio-performance-and-ghostfolio) (milestone 2): `schwabtx export -format pp` and `-format ghostfolio` write the ledger for each to import, and list what neither can hold | Works, not yet imported into either tool |
 | Go client for Schwab's API (milestone 1): the login, retries under a shared rate limit, and the account records | In progress, internal for now |
-| [`schwab-mcp`](docs/mcp.md) (milestone 3): a read-only MCP server over stdio for your accounts, balances, positions, transactions and orders, from Schwab and the store, and what your accounts were worth each day (`get_value_history`, milestone 4), from the store, account numbers masked; `schwabtx setup` saves its config | Works, not yet tried against a real account |
+| [`schwab-mcp`](docs/mcp.md) (milestone 3): a read-only MCP server over stdio for your accounts, balances, positions, transactions and orders, from Schwab and the store, and what your accounts were worth each day and their returns over a period (`get_value_history` and `get_performance`, milestone 4), from the store, account numbers masked; `schwabtx setup` saves its config | Works, not yet tried against a real account |
 | Market data in the MCP server (milestone 3): quotes, price history, option chains and expirations, instrument search and fundamentals, market hours, movers | Works, not yet tried against a real account |
 | [`schwabtx flows`](docs/store.md#cash-flows), [`prices`](docs/store.md#prices) and [`values`](docs/store.md#values) (milestone 4): the cash flows into and out of your accounts; Schwab's daily prices, kept in the store; and what each account and their total was worth at the end of each day, exact from a snapshot, rebuilt through the transactions, or missing with why and what fills it, with the gain over the days | Works, not yet tried against a real account |
 | [`schwabtx perf`](docs/store.md#performance) (milestone 4): each account's time-weighted and money-weighted return over a period, and their total's, each with its rate a year over a year or more, or why it has none and what fixes it | Works, not yet tried against a real account |

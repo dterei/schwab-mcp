@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1054,6 +1055,43 @@ func TestValueHistoryAccounts(t *testing.T) {
 	}
 }
 
+// A store tool picks accounts as storeAccountsOf does: an account named
+// three ways is picked once; the account directory's warnings are raised;
+// and with no store, an account asked is no_store, not account_not_found.
+// The two subtests run side by side, so that alone the test makes the full
+// store while the server without a store starts.
+func TestStoreToolsPickAccounts(t *testing.T) {
+	t.Parallel()
+	tools := []string{"get_value_history", "get_performance"}
+	t.Run("store", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, withValuesStore(fullValues), withFake(func(f *schwabtest.Server) {
+			f.Override(schwabtest.UserPreferenceRoute, func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, `{"message":"down"}`, http.StatusServiceUnavailable)
+			})
+		}))
+		for _, tool := range tools {
+			r := e.call(tool, map[string]any{"accounts": []string{"135", "A1", individual}, "from": "2026-11-01", "to": "2026-11-10"})
+			accounts := listOf(r.value, "accounts")
+			if r.isError || len(accounts) != 1 || accounts[0].(map[string]any)["store_ref"] != "A1" || strings.Contains(r.text, "...135 (A1)") {
+				t.Errorf("%s: one account named three ways: %.300s", tool, r.text)
+			}
+			if !slices.Contains(r.warnings(), "nicknames_missing") {
+				t.Errorf("%s: without the preferences, the warnings are %v", tool, r.warnings())
+			}
+		}
+	})
+	t.Run("no store", func(t *testing.T) {
+		t.Parallel()
+		none := newEnv(t, withoutStore())
+		for _, tool := range tools {
+			if r := none.call(tool, `{"accounts":["135"]}`); r.code() != "no_store" {
+				t.Errorf("%s: no store, an account asked: %s", tool, r.text)
+			}
+		}
+	})
+}
+
 // Of the many store, of 26 accounts, an account that Schwab lists and the
 // local history does not hold is account_not_found; accounts that the
 // digits their numbers end in match are account_ambiguous, each named by
@@ -1237,6 +1275,13 @@ func TestValueRefsMasked(t *testing.T) {
 // -race.
 func TestValueHistoryOutlastsItsBudget(t *testing.T) {
 	t.Parallel()
+	outlastsItsBudget(t, "get_value_history", `{"accounts":["A1"],"from":"2026-10-26","to":"2026-11-10"}`)
+}
+
+// outlastsItsBudget checks of tool, called with args, what
+// TestValueHistoryOutlastsItsBudget says of get_value_history.
+func outlastsItsBudget(t *testing.T, tool, args string) {
+	t.Helper()
 	var armed, outwaited atomic.Bool
 	reached, released := make(chan struct{}), make(chan struct{})
 	e := newEnv(t, withValuesStore(fullValues), withOptions(func(o *Options) {
@@ -1260,16 +1305,15 @@ func TestValueHistoryOutlastsItsBudget(t *testing.T) {
 		defer e.srv.mu.Unlock()
 		return e.srv.calls
 	}
-	args := `{"accounts":["A1"],"from":"2026-10-26","to":"2026-11-10"}`
 	// A first call opens the store and learns the accounts, so that the
 	// stuck call's way to its work is short. Each call reads its budget as
 	// it begins, and the first has answered before the budget changes.
-	if r := e.call("get_value_history", args); r.isError {
+	if r := e.call(tool, args); r.isError {
 		t.Fatal(r.text)
 	}
 	e.srv.o.CallTimeout = 500 * time.Millisecond
 	armed.Store(true)
-	r := e.call("get_value_history", args)
+	r := e.call(tool, args)
 	select {
 	case <-reached:
 	default:
@@ -1282,7 +1326,7 @@ func TestValueHistoryOutlastsItsBudget(t *testing.T) {
 		"ask for fewer days or fewer accounts."; r.text != want {
 		t.Errorf("a call whose work is stuck past its budget answers\n%s\nwant\n%s", r.text, want)
 	}
-	if b := e.call("get_value_history", args); b.text != "[busy] 1 calls are already running; try again in a moment." {
+	if b := e.call(tool, args); b.text != "[busy] 1 calls are already running; try again in a moment." {
 		t.Errorf("a call while the stuck work runs on is not busy: %.100s", b.text)
 	}
 	if n := running(); n != 1 {
@@ -1308,7 +1352,14 @@ func TestValueHistoryOutlastsItsBudget(t *testing.T) {
 // every step, the page last.
 func TestValueHistoryStopsAtEachStep(t *testing.T) {
 	t.Parallel()
-	steps := []string{"read", "series", "returns", "rows", "page"}
+	stopsAtEachStep(t, "get_value_history", `{"accounts":["A1"],"from":"2026-10-26","to":"2026-11-10"}`,
+		[]string{"read", "series", "returns", "rows", "page"})
+}
+
+// stopsAtEachStep checks of tool, called with args, whose work goes through
+// steps, what TestValueHistoryStopsAtEachStep says of get_value_history.
+func stopsAtEachStep(t *testing.T, tool, args string, steps []string) {
+	t.Helper()
 	var mu sync.Mutex
 	var seen []string
 	var at string
@@ -1347,16 +1398,15 @@ func TestValueHistoryStopsAtEachStep(t *testing.T) {
 		defer mu.Unlock()
 		return slices.Clone(seen)
 	}
-	call := e.srv.runners["get_value_history"]
-	args := json.RawMessage(`{"accounts":["A1"],"from":"2026-10-26","to":"2026-11-10"}`)
-	if _, te := call(endAt(""), args); te != nil {
+	call := e.srv.runners[tool]
+	if _, te := call(endAt(""), json.RawMessage(args)); te != nil {
 		t.Fatal(te)
 	}
 	if got := gone(); !slices.Equal(got, steps) {
 		t.Errorf("a call goes through the steps %v, want %v", got, steps)
 	}
 	for i, step := range steps[:len(steps)-1] {
-		_, te := call(endAt(step), args)
+		_, te := call(endAt(step), json.RawMessage(args))
 		if te == nil || te.code != codeTimedOut {
 			t.Errorf("a call whose context ends as %s begins answers %v, want timed_out", step, te)
 		}
