@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dterei/schwab-mcp/internal/mask"
 	"github.com/dterei/schwab-mcp/internal/nytime"
 )
 
@@ -29,6 +30,10 @@ type ValuationQuery struct {
 	// Accounts select the accounts of the set, as FlowQuery.Accounts
 	// selects them; none means every account.
 	Accounts []string
+	// Benchmark is a symbol whose daily prices to read besides, to compare
+	// the accounts with: a ticker or a $ index that IsPriceSymbol takes,
+	// whatever accounts hold it; "" for none.
+	Benchmark string
 }
 
 // ValuationInput is everything that valuing each day of a set of accounts
@@ -36,9 +41,9 @@ type ValuationQuery struct {
 // every instrument that their rows and positions name, their rows that
 // count and those that do not and move cash or shares, their attributed
 // snapshots, the coverage of their days, the prices of their tickers, and
-// their flows. It holds no full account number: an account is named by its
-// id, its masked number and its label, and free text is masked as the
-// store keeps it.
+// their flows; and a benchmark's prices, when the query names one. It
+// holds no full account number: an account is named by its id, its masked
+// number and its label, and free text is masked as the store keeps it.
 type ValuationInput struct {
 	// ReadAt is when it was read, by the store's clock.
 	ReadAt time.Time
@@ -75,6 +80,23 @@ type ValuationInput struct {
 	// Flows are the set's external cash flows of every day, as Store.Flows
 	// gives them, of the same read (flowsOf).
 	Flows *FlowReport
+	// Benchmark is the benchmark that the query names, nil when it names
+	// none.
+	Benchmark *ValBenchmark
+}
+
+// A ValBenchmark is what the store holds of a benchmark's daily prices,
+// whatever accounts are read.
+type ValBenchmark struct {
+	// Symbol is its symbol, as the query names it.
+	Symbol string
+	// Prices are what the store holds of its daily prices: those of
+	// ValuationInput.Prices when an instrument is that ticker, and else
+	// read as theirs are, with a zero Basis when the store has read none.
+	Prices *ValPrices
+	// AssetTypes are the asset types, in order, of the store's securities
+	// that a symbol of it names, and of their positions, of any account.
+	AssetTypes []string
 }
 
 // A ValAccount is an account of the set.
@@ -277,7 +299,8 @@ type ValPosition struct {
 	Problems bool
 }
 
-// ValPrices are what the store holds of a ticker's daily prices.
+// ValPrices are what the store holds of a ticker's, or a $ index's, daily
+// prices.
 type ValPrices struct {
 	// Basis is its basis read: its latest answered read that kept candles,
 	// by when Schwab answered it and then by its number; zero when it has
@@ -346,8 +369,12 @@ type ValPriceAdjustment struct {
 const inexactQuantity = `EXISTS (SELECT 1 FROM flag f WHERE f.entry_id = e.entry_id AND f.code = 'inexact' AND instr(f.detail, 'Quantity ') > 0)`
 
 // ValuationInput reads, in one read transaction, everything that valuing
-// each day of the accounts that q selects reads of the store.
+// each day of the accounts that q selects reads of the store. A benchmark
+// that IsPriceSymbol does not take is refused before anything is read.
 func (s *Store) ValuationInput(ctx context.Context, q ValuationQuery) (*ValuationInput, error) {
+	if err := checkValuationQuery(q); err != nil {
+		return nil, err
+	}
 	var in *ValuationInput
 	err := s.withRead(ctx, func(r *rtx) error {
 		var err error
@@ -364,6 +391,9 @@ func (s *Store) ValuationInput(ctx context.Context, q ValuationQuery) (*Valuatio
 // each day of the accounts that q selects reads of the store, as
 // Store.ValuationInput does.
 func (r *Reader) ValuationInput(ctx context.Context, q ValuationQuery) (*ValuationInput, error) {
+	if err := checkValuationQuery(q); err != nil {
+		return nil, err
+	}
 	var in *ValuationInput
 	err := r.read(ctx, func(t *rtx) error {
 		var err error
@@ -374,6 +404,15 @@ func (r *Reader) ValuationInput(ctx context.Context, q ValuationQuery) (*Valuati
 		return nil, err
 	}
 	return in, nil
+}
+
+// checkValuationQuery refuses q when it names a benchmark that
+// IsPriceSymbol does not take.
+func checkValuationQuery(q ValuationQuery) error {
+	if q.Benchmark != "" && !IsPriceSymbol(q.Benchmark) {
+		return fmt.Errorf("reading the valuation's input: the benchmark %q is neither a ticker nor a $ index", mask.Text(q.Benchmark))
+	}
+	return nil
 }
 
 // readValuationInput reads the input of the accounts that q selects, in
@@ -537,7 +576,38 @@ func readValuationInput(r *rtx, q ValuationQuery, now time.Time) (*ValuationInpu
 	if err := readValPrices(w, tickers, in.Prices); err != nil {
 		return nil, err
 	}
+	if q.Benchmark != "" {
+		if in.Benchmark, err = readValBenchmark(w, q.Benchmark, in.Prices); err != nil {
+			return nil, err
+		}
+	}
 	return in, nil
+}
+
+// readValBenchmark reads what the store holds of the daily prices of
+// symbol, a benchmark: held's of it, the prices of the input's tickers,
+// when they hold it, and else its own; and its asset types.
+func readValBenchmark(w *wtx, symbol string, held map[string]*ValPrices) (*ValBenchmark, error) {
+	b := &ValBenchmark{Symbol: symbol, Prices: held[symbol]}
+	if b.Prices == nil {
+		own := map[string]*ValPrices{}
+		if err := readValPrices(w, []string{symbol}, own); err != nil {
+			return nil, err
+		}
+		b.Prices = own[symbol]
+	}
+	err := queryEach(w, func(rows *sql.Rows) error {
+		var t string
+		err := rows.Scan(&t)
+		b.AssetTypes = append(b.AssetTypes, t)
+		return err
+	}, `SELECT s.asset_type FROM key_name n JOIN instrument_key k ON k.key = n.key JOIN security s ON s.security_id = k.security_id
+		WHERE n.kind = 'symbol' AND n.value = ?1 AND s.asset_type IS NOT NULL
+		UNION
+		SELECT p.asset_type FROM key_name n JOIN instrument_key k ON k.key = n.key JOIN snapshot_position p ON p.security_id = k.security_id
+		WHERE n.kind = 'symbol' AND n.value = ?1 AND p.asset_type IS NOT NULL
+		ORDER BY 1`, symbol)
+	return b, err
 }
 
 // valRow returns x, a row of the ledger, with moves, what it moved; ids

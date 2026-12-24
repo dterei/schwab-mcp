@@ -824,25 +824,14 @@ func (f *facts) spinOffs(ip *instrumentPrices, id string) {
 // account (adjustment_unknown). A split whose ratio is 0.8 or less, or 1.25
 // or more, is trusted.
 func (f *facts) revisions(ip *instrumentPrices, id string) []*revision {
-	v := f.in.Prices[id]
-	if v == nil {
-		return nil
-	}
-	reads := map[string]history.ValPriceRead{}
-	for _, r := range v.Reads {
-		reads[r.Ref] = r
-	}
 	var out []*revision
-	for _, a := range v.Adjustments {
-		if a.Kind != "split" && a.Kind != "dividend" && (a.Kind != "revision" || a.Factor == 0) {
-			continue
+	for _, x := range changesOf(f.in.Prices[id]) {
+		a := x.ValPriceAdjustment
+		if a.Factor == 0 {
+			continue // a Stacked revision, of no one factor
 		}
-		x := &revision{ValPriceAdjustment: a}
-		x.first, x.last = changedBefore(a, reads[a.Older], reads[a.Newer])
 		out = append(out, x)
 		if x.split() {
-			x.ratio = Ratio{int64(a.P), int64(a.Q)}
-			x.trusted = x.ratio.Num*5 <= x.ratio.Den*4 || x.ratio.Num*4 >= x.ratio.Den*5
 			continue
 		}
 		what := "as an adjustment for a dividend would be, which Schwab is not known to make (open question Q8)"
@@ -853,6 +842,37 @@ func (f *facts) revisions(ip *instrumentPrices, id string) []*revision {
 			Code: "adjustment_unknown", IDs: []string{id}, Refs: []string{a.Older, a.Newer},
 			Text: fmt.Sprintf("%s, which is no split's ratio, %s: its closes are not used before %s, by when it took effect", x.describe(id), what, x.last),
 		}})
+	}
+	return out
+}
+
+// changesOf returns the changes of the closes that v, a symbol's prices,
+// show from one read to the next, in order: each change of every close
+// before a day by one factor, a split's, a dividend's or a revision's, and
+// each Stacked revision, each with the days that its first day on the new
+// basis lies within, and, of a split, its ratio, trusted when it is 0.8 or
+// less, or 1.25 or more. Any other revision, a correction of some days, is
+// none of them: the basis read holds the corrected closes.
+func changesOf(v *history.ValPrices) []*revision {
+	if v == nil {
+		return nil
+	}
+	reads := map[string]history.ValPriceRead{}
+	for _, r := range v.Reads {
+		reads[r.Ref] = r
+	}
+	var out []*revision
+	for _, a := range v.Adjustments {
+		if a.Kind != "split" && a.Kind != "dividend" && (a.Kind != "revision" || a.Factor == 0 && !a.Stacked) {
+			continue
+		}
+		x := &revision{ValPriceAdjustment: a}
+		x.first, x.last = changedBefore(a, reads[a.Older], reads[a.Newer])
+		if x.split() {
+			x.ratio = Ratio{int64(a.P), int64(a.Q)}
+			x.trusted = x.ratio.Num*5 <= x.ratio.Den*4 || x.ratio.Num*4 >= x.ratio.Den*5
+		}
+		out = append(out, x)
 	}
 	return out
 }

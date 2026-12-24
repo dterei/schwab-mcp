@@ -641,7 +641,7 @@ store holds. [docs/store.md](../../docs/store.md#values) has the rules.
 ### schwabtx perf
 
 ```
-schwabtx perf [-store PATH] [-account ACCOUNTS] [-from DATE] [-to DATE] [-json]
+schwabtx perf [-store PATH] [-account ACCOUNTS] [-from DATE] [-to DATE] [-benchmark SYM] [-json]
 ```
 
 Prints each of your accounts' return over a period, and their total's:
@@ -665,7 +665,15 @@ close that may yet change a figure. `-json` prints the same as JSON: each
 rate a percent to six places, or null with why there is none, the days that
 each return runs over, and each row's summary as `values -json` writes it.
 It reads the store only, offline, as `schwabtx values` does.
-[docs/store.md](../../docs/store.md#performance) has the rules.
+With `-benchmark`, an ETF's or a `$` index's price return sits beside the
+returns, over the period and over the days of each row's time-weighted
+return, from the closes that `schwabtx prices -symbols` keeps: a price
+return, taking Schwab's daily closes to be adjusted for splits alone
+([open question Q8](../../docs/ROADMAP.md#open-questions)), so that an
+ETF's dividends are not counted, while your accounts' returns count
+theirs; an index's level counts none.
+Write an index in quotes, `'$SPX'`, which a shell would otherwise read as
+a variable. [docs/store.md](../../docs/store.md#performance) has the rules.
 
 ```
 -store PATH       the store's file
@@ -675,12 +683,16 @@ It reads the store only, offline, as `schwabtx values` does.
                   day that a snapshot's holdings reach)
 -to DATE          the last day (default: the last day that the total has a value, or else
                   the last day that has ended; never a day that has not ended)
+-benchmark SYM    a symbol to compare with, an ETF such as SPY or a $ index such as '$SPX':
+                  its price return over the period and beside each row's time-weighted
+                  return, from the closes that schwabtx prices -symbols keeps
 -json             print the returns as JSON
 ```
 
 ```sh
 schwabtx perf                                             # each account and the total, over the days the total has a value
 schwabtx perf -account A3 -from 2025-12-31 -to 2026-06-30 # A3's first half of 2026, from the end of 2025-12-31
+schwabtx perf -benchmark SPY                              # beside SPY's price return, from the closes that prices keeps
 schwabtx perf -json > perf.json                           # the same returns, for a script to read
 ```
 
@@ -708,7 +720,11 @@ Schwab's refusal of market data to your app, which is recorded first;
 any other failure is recorded, the run goes on, and then it exits 1. A
 run with nothing to ask logs in to nothing. It holds the store's sync lock
 while it runs, so two runs never ask at once. Run it in the morning,
-after 06:00 New York time, when the evening's prices have settled.
+after 06:00 New York time, when the evening's prices have settled. A
+benchmark that `schwabtx perf -benchmark` compares with, and that no
+position or row of your accounts names, such as SPY when none has held it,
+is asked only on a run whose `-symbols` names it, so name it on each run
+that should keep it current.
 [docs/store.md](../../docs/store.md#fetching-prices) has the rules.
 
 ```

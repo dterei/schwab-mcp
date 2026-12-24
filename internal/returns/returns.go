@@ -54,11 +54,15 @@ type TWR struct {
 	// when after From, and Through the last day it held anything, when
 	// that is before To: the return is over (Inception or From, Through or
 	// To]. Held is how many days of that span the return counts: fewer
-	// when the portfolio held nothing on some of them. All three are unset
-	// when Undefined is set.
+	// when the portfolio held nothing on some of them. Counted are the runs
+	// of those days that it counts, by day: the first starts on Inception or
+	// From and the last ends on Through or To, a run that starts where the
+	// one before it ends is joined to it, and their days add up to Held. All
+	// four are unset when Undefined is set.
 	Inception nytime.Date
 	Through   nytime.Date
 	Held      int
+	Counted   []Span
 	// Gaps are the runs of days without a value that Modified Dietz
 	// bridges, because a flow fell on their days or on the day of the value
 	// after them, which makes the return approximate. When there is no
@@ -79,6 +83,9 @@ type TWR struct {
 	Cause                      string
 	UndefinedFrom, UndefinedTo nytime.Date
 }
+
+// A Span is a run of days, (From, To].
+type Span struct{ From, To nytime.Date }
 
 // A Gap is a run of days without a value that TimeWeighted bridges by
 // Modified Dietz, because a flow fell in the run or on the day of the value
@@ -134,6 +141,7 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 	started := false
 	inception := nytime.Date("")        // the day the first sub-period starts from nothing, when after From
 	held, through := 0, nytime.Date("") // the days counted, and the last of them
+	var counted []Span
 	for i := 1; i < len(values); i++ {
 		a, b := values[i-1], values[i]
 		in := flowsIn(byDay, a.Day, b.Day)
@@ -190,6 +198,11 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 		growth *= 1 + r
 		n, _ := Days(from.Day, to.Day)
 		held, through = held+n, to.Day
+		if k := len(counted); k > 0 && counted[k-1].To == from.Day {
+			counted[k-1].To = to.Day
+		} else {
+			counted = append(counted, Span{From: from.Day, To: to.Day})
+		}
 	}
 	if !started {
 		out.Undefined = fmt.Sprintf("nothing was held from %s to %s, so there is no return", out.From, out.To)
@@ -201,7 +214,7 @@ func TimeWeighted(values []Value, flows []Flow) (TWR, error) {
 	if through < out.To {
 		out.Through = through
 	}
-	out.Return, out.Held = growth-1, held
+	out.Return, out.Held, out.Counted = growth-1, held, counted
 	return out, nil
 }
 

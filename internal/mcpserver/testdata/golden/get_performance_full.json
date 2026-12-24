@@ -95,7 +95,8 @@
         "days": null,
         "roots_cumulative_pct": [],
         "roots_annual_pct": []
-      }
+      },
+      "benchmark": null
     },
     {
       "account": "...398",
@@ -178,7 +179,8 @@
         "days": null,
         "roots_cumulative_pct": [],
         "roots_annual_pct": []
-      }
+      },
+      "benchmark": null
     },
     {
       "account": "...783",
@@ -261,7 +263,8 @@
         "days": null,
         "roots_cumulative_pct": [],
         "roots_annual_pct": []
-      }
+      },
+      "benchmark": null
     }
   ],
   "total": {
@@ -375,6 +378,8 @@
       "days": null,
       "roots_cumulative_pct": [],
       "roots_annual_pct": []
-    }
-  }
+    },
+    "benchmark": null
+  },
+  "benchmark": null
 }

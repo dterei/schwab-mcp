@@ -17,5 +17,6 @@
   "to_is": "last_ended",
   "last_ended": "2026-11-13",
   "accounts": [],
-  "total": null
+  "total": null,
+  "benchmark": null
 }

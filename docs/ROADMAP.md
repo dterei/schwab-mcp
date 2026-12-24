@@ -506,12 +506,14 @@ comes once `schwabtx sync` exists.
       per account and in total over one period, with no time-weighted return
       across missing days when they, or the day of the value after them,
       hold a flow of 10% or more of the capital
-- [ ] Benchmarks from price history, such as an S&P 500 ETF. Total return
-      needs the benchmark's dividends, which the API does not keep: price bars
-      carry none and a quote shows only the latest one. Unless daily bars
-      turn out to be dividend-adjusted, dividends come from quotes recorded at
-      each sync or from a file you import, and a comparison without them is
-      labeled price return
+- [x] A benchmark's price return from price history, such as an S&P 500
+      ETF's (`schwabtx perf -benchmark`, `get_performance`'s `benchmark`),
+      over the period and beside each row's time-weighted return
+- [ ] A benchmark's total return. It needs the benchmark's dividends, which
+      the API does not keep: price bars carry none and a quote shows only the
+      latest one. Unless daily bars turn out to be dividend-adjusted,
+      dividends come from quotes recorded at each sync or from a file you
+      import, and a comparison without them is labeled price return
 - [ ] Income (dividends and interest by month and symbol), fees and
       commissions, realized gains from imported lot data, unrealized gains
       from positions

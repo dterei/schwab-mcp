@@ -378,6 +378,26 @@
 // flow's value, or its amount, is not known. It changes no day's value,
 // mark or reasons.
 //
+// A Benchmark is a symbol that the input names besides, a ticker or a $
+// index, to compare the accounts with; it changes no day of the series.
+// The close of a day is its last session's, by the rule of a held
+// ticker's close; a symbol that the store knows as a mutual fund has none
+// (fund_unverified). A change of a ticker's closes between reads that an
+// adjustment for a dividend could be is evidence of open question Q8, and
+// leaves no return over two sessions or more known; a change that raises
+// every close before a day by one factor and is no trusted split, and a
+// change of a $ index's closes by one factor, leave a return across the
+// days it took effect within unknown; and a change of a $ index's closes
+// by more than one factor leaves unknown a return over two sessions or
+// more that starts before the last of the days it took effect within
+// (adjustment_unknown). A correction of some days leaves none unknown, as
+// the basis read holds it.
+// A jump of a ticker's close of 0.8 or less, or 1.25 or more, while the
+// basis read may yet lack a split that would explain it, leaves a return
+// across it unknown (close_jump). A split of a ratio strictly between 0.8
+// and 1.25 that the basis read lacks is missed until a later read shows
+// it.
+//
 // The rules do not yet value an option at 0 from its expiration, move an
 // assignment's stock trade to its option's end, or chain a reverse split's
 // old shares to the new ones (D24), which leave those days missing.

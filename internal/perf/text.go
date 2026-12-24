@@ -67,7 +67,16 @@ const (
 // noDaysWhy returns why every row of p, a period of no days, has no
 // return, which the rules that chose its ends say: of a set of the
 // accounts of refs, which a command names only when p.Narrowed.
-func noDaysWhy(p Period, refs []string) Why {
+func noDaysWhy(p Period, refs []string) Why { return noDaysOf(p, refs, true) }
+
+// benchmarkNoDaysWhy returns why a benchmark's price return over p, a
+// period of no days, has none: as noDaysWhy, without the value and flows
+// that a row's return needs.
+func benchmarkNoDaysWhy(p Period, refs []string) Why { return noDaysOf(p, refs, false) }
+
+// noDaysOf returns noDaysWhy's reason, saying what a row's return needs
+// when flows is set.
+func noDaysOf(p Period, refs []string, flows bool) Why {
 	if !p.Narrowed {
 		refs = nil
 	}
@@ -81,8 +90,11 @@ func noDaysWhy(p Period, refs []string) Why {
 		text = fmt.Sprintf("-from %s is the last day that has ended, and %s", d, oneDay)
 	default:
 		before := dayBefore(d)
-		text = fmt.Sprintf("-from and -to are one day, and %s: the return of %s alone runs from the end of %s, as -from %s -to %s, "+
-			"and needs a value on %s and the flows of %s", oneDay, d, before, before, d, before, d)
+		text = fmt.Sprintf("-from and -to are one day, and %s: the return of %s alone runs from the end of %s, as -from %s -to %s",
+			oneDay, d, before, before, d)
+		if flows {
+			text += fmt.Sprintf(", and needs a value on %s and the flows of %s", before, d)
+		}
 	}
 	return Why{NoDays, text}
 }
