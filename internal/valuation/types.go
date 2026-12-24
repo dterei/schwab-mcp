@@ -78,6 +78,9 @@ type Series struct {
 	// cause, each with its runs of days and what fixes it, by account and
 	// then by the days that give that cause alone, most first.
 	Issues []Issue
+	// Benchmark is the benchmark that the input names, whose closes a
+	// return of the accounts is compared with; nil when it names none.
+	Benchmark *Benchmark
 }
 
 // An AccountSeries is the value of each calendar day of one account.
