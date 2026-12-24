@@ -1781,7 +1781,11 @@ A run with nothing to ask logs in to nothing.
   position of any snapshot, a security leg of a counted row, or one of a
   file row that waits for you names, each by the id that the exports give
   it, so that the keys that `edit K:… -same` joins are one ticker; and
-  those that `-symbols` names, as benchmarks (`-symbols SPY,$SPX`). Funds
+  those that `-symbols` names, as benchmarks (`-symbols SPY,$SPX`). A
+  benchmark that `perf -benchmark` compares with, and that no position or
+  row names, such as SPY when no account has held it, is read only when
+  `-symbols` names it, and a run that leaves it out leaves its closes as
+  they were, so name it on each run that should keep it current. Funds
   are asked too, so that the store learns whether Schwab serves them.
   Options, futures, bonds and securities known only by their CUSIP have no
   price history at Schwab, and are counted and never asked for; nor is
@@ -2275,7 +2279,9 @@ it does of every store command. `Series.Returns` gives each row what a
 return over the period needs, or refuses it (see [Returns over the
 days](#returns-over-the-days)), and `internal/perf` works out the returns
 from that, so that the MCP server, when it gives them, says the same.
-With `-json`, it prints them as JSON (`perf -json` below).
+With `-benchmark SYM`, it sets beside them a benchmark's price return,
+from the closes that `schwabtx prices -symbols SYM` keeps (Benchmark
+below). With `-json`, it prints them as JSON (`perf -json` below).
 
 ### What perf prints
 
@@ -2310,11 +2316,15 @@ Before it opens the store, it refuses, in values' order and with why, an
 argument that is no flag, a day that is not one, written masked when it
 holds a number, `-from` after `-to`, and a `-from` or a `-to` that has not
 ended: `-to 2026-11-12 has not ended yet: the last day that has is
-2026-11-10`. An end that is given is never moved, since a return to
-another day is of another period. An `-account` that names no account of
-the store, or more than one, is refused as values refuses it. A row that
-is refused is an answer, and the run exits 0; Ctrl-C ends it with exit
-code 130. A store that holds no account says so, as values does.
+2026-11-10`; then a `-benchmark` given empty, as a shell gives
+`-benchmark "$SPX"` or `-benchmark=$SPX`, with how to quote it, and one
+that, upper-cased, is neither a ticker nor a `$` index, as two symbols
+are not, written masked. An end that is given is never moved, since a
+return to another day is of another period. An `-account` that names no
+account of the store, or more than one, is refused as values refuses it.
+A row that is refused is an answer, and the run exits 0; Ctrl-C ends it
+with exit code 130. A store that holds no account says so, as values
+does.
 
 Under the first line, the basis of the returns, and a table: of each
 account and of the total, the time-weighted return over the period and its
@@ -2382,6 +2392,41 @@ Schwab ...135: from 4912.33 rebuilt to 7003.69 exact, in 2000.00, out 0.00, gain
 total: from 4912.33 rebuilt to 7003.69 exact, in 2000.00, out 0.00, gain 91.36
   notes:
     history_not_established: Schwab ...135: the flows of 2026-10-27 to 2026-11-10 are those that only schwabtx transactions -json files give, which the sync has not established whole
+```
+
+With `-benchmark`, a block sits between the table's lines and the summary,
+the table as it is without one:
+
+- `SYM over the period:` and its price return over the period, with the
+  two closes it runs between and the read that served them, and over 365
+  days or more `, a year` and its rate a year; or `-`;
+- what kind of return it is: of a ticker, a price return, taking Schwab's
+  daily closes to be adjusted for splits alone (open question Q8), its
+  dividends not counted; of a `$` index, a price return of its level,
+  which counts no dividends;
+- a table of its price return and its rate a year beside each row, over
+  the days of the row's time-weighted return, each a percent with two
+  places or `-`, never `~`;
+- under it, each once, in this order: `no SYM price return:` and why, of a
+  `-` that neither its row's own line nor the line under the table says,
+  since a row whose time-weighted return has none has none beside it, for
+  the same reason; over 365 days or more, `no SYM rate a year:` and why, of
+  a rate a year that has none beside a figure, but when its row's own has
+  none for the same reason; when a row that held nothing on some of its
+  days has a figure beside it, that the benchmark counts no growth on those
+  days, as the time-weighted return does; and under `SYM's closes rest
+  on:`, what the closes of its figures rest on, as `close_provisional`.
+
+Every `-` of the block has a line that says why. Of ...135 alone beside
+VTI (`-benchmark VTI`), the block between the table and the summary above:
+
+```
+VTI over the period: 2.59%, from its close of 2026-10-26, 305.10, to that of 2026-11-10, 313.00, as P4 served them
+a price return, taking Schwab's daily closes to be adjusted for splits alone (open question Q8): VTI's dividends are not counted, while the accounts' returns count theirs
+beside each row, over the days of its time-weighted return:
+account        VTI price return  a year
+Schwab ...135             2.59%       -
+total                     2.59%       -
 ```
 
 ### The rules of a return
@@ -2453,7 +2498,13 @@ GIPS.
 | `no_root` | money-weighted | no rate fits the cash |
 | `multiple_roots` | money-weighted | several rates fit the cash, which its line gives when each is in range |
 | `under_a_year` | a rate a year | the measure's days are under 365 |
-| `held_nothing` | a time-weighted rate a year | nothing was held on some of its days, which the rate would count |
+| `held_nothing` | a time-weighted rate a year, and a benchmark's beside it | nothing was held on some of its days, which the rate would count |
+| `fund_unverified` | a benchmark's figures | the store knows the symbol as a mutual fund, whose closes the series takes only once trades and marks verify them |
+| `no_price_read` | a benchmark's figure | no read of the symbol served candles, or a close's session lies outside its basis read's days: its text names the `schwabtx prices -symbols SYM` that reads it, with `-from DAY` for a day before them |
+| `no_candle` | a benchmark's figure | its basis read served no candle of a close's session, or none with a close above 0, and no other session's close stands for it |
+| `before_calendar` | a benchmark's figure | a close's day is before 2000-01-03, the NYSE calendar's first session |
+| `adjustment_unknown` | a benchmark's figure | a change of a ticker's closes between two reads lowers them, as an adjustment for a dividend could, by one factor that is no split of 0.8 or less, or 1.25 or more, or by more than one, each between 0.9 and 1, which withholds every figure over two sessions or more; a change that raises them by one factor and is no such split, or one of an index's by one factor, may have taken effect within its days; or it is over two sessions or more and starts before the last of the days that a change of an index's closes by more than one factor, each between 0.9 and 1, took effect within |
+| `close_jump` | a benchmark's figure | between its two closes, a ticker's close is 0.8 or less, or 1.25 or more, times the session before's, and the basis read was answered before the close of the tenth session after it |
 
 - **A rate a year** is given only over 365 days or more of the measure's
   own days, and of a time-weighted return only when something was held on
@@ -2477,6 +2528,50 @@ GIPS.
 - **The basis.** The returns are after the fees and taxes the accounts
   paid, with dividends and interest counted when paid, as [Cash
   flows](#cash-flows) counts them: none of them is a flow.
+- **Benchmark.** A ticker or a `$` index whose daily closes `schwabtx
+  prices -symbols SYM` keeps; perf never fetches them. The close of a day
+  is that of its last NYSE session, from the symbol's basis read, by the
+  rule of a held ticker's close: a Saturday, a Sunday or a holiday takes
+  the session before, and a session that the read served no candle of has
+  none, never another session's close. The figure over the period is the
+  close of To over that of From, less 1. Beside a row, it runs over the
+  days of the row's time-weighted return, chained over the runs on which
+  the row held something, with no growth on the days it held nothing, and
+  its rate a year follows the row's rules; a row whose time-weighted return
+  has none has none beside it, for the same reason. A change of a ticker's
+  closes between reads that lowers them, as an adjustment for a dividend
+  could, by one factor that is no split of a ratio of 0.8 or less, or 1.25
+  or more, or by more than one factor, each between 0.9 and 1, withholds
+  every figure of the symbol over two sessions or more,
+  `adjustment_unknown`: if Schwab adjusts its closes so, each read holds
+  every dividend paid before it was answered, on days the store does not
+  know. A change that raises a ticker's closes by one factor and is no
+  such split, or that changes an index's by one factor, of any kind,
+  withholds a figure across the days it took effect within; one that
+  changes an index's by more than one factor, each between 0.9 and 1,
+  withholds any figure over two sessions or more that starts before the
+  last of those days. A ticker's split of 0.8 or less, or 1.25 or more,
+  and a correction of some days withhold nothing, as the basis read holds
+  them. A ticker's close of 0.8 or less, or 1.25 or more, times that of
+  the session before withholds a figure across it, `close_jump`, while the
+  basis read was answered before the close of the tenth session after it:
+  a split's shares may be credited up to five sessions after it, and
+  Schwab may apply it to past closes up to five sessions after the credit.
+  An index never splits, and has none. A split of a ratio strictly between
+  0.8 and 1.25, as 6-for-5, that the basis read lacks looks like an
+  ordinary day: a figure across it is off by its ratio, with no note,
+  until a later read shows the change, which then withholds the figures.
+  The figure is a price return, taking Schwab's daily closes to be
+  adjusted for splits alone, which is [open question
+  Q8](ROADMAP.md#open-questions); an index's level counts no dividends
+  whatever its answer. So it is not like for like: the accounts' returns
+  count their dividends when paid, and the benchmark counts none, which
+  favours the accounts by about its dividend yield. Name an ETF, such as
+  SPY or VTI, or a `$` index, not a mutual fund: the series takes a fund's
+  closes only once its trades and the snapshots' marks verify them, which
+  a benchmark has none of, so a symbol that the store knows as a mutual
+  fund has no figure, `fund_unverified`, and one it does not know is
+  priced by its closes.
 
 ### `perf -json`
 
@@ -2488,7 +2583,7 @@ table's are rounded to 2 from it, written with no exponent: `1.305218` is
 1.305218%, which the table writes 1.31%. A command in a text names the
 store with `-store` when it is not the one a command opens without it, as
 the table's texts do. A store that holds no account has no account and no
-result, not even the total's.
+result, not even the total's, and its `benchmark` is null.
 
 - `rules`, the version of the valuation's rules, as values' `rules`, and
   `return_rules`, the version of the rules by which perf works out the
@@ -2509,8 +2604,8 @@ result, not even the total's.
   `end_notes`, the notes of its first and last day that may yet change its
   figures, `close_provisional` and `unconfirmed`, each `code`,
   `instruments`, `refs` and `text`, the total's those of its accounts, on
-  every result, a refused one too; and `time_weighted` and
-  `money_weighted`;
+  every result, a refused one too; `time_weighted` and `money_weighted`;
+  and `benchmark`;
 - `time_weighted`: `cumulative_pct`, the return over its days, and
   `annual_pct`, its rate a year; `none` and `annual_none`, each `code` and
   `text`, which say why the figure beside each is null, and are null when
@@ -2544,6 +2639,26 @@ result, not even the total's.
   unless every figure of them is under 1e7 as a fraction, and
   `roots_annual_pct` `[]` too when no rate a year would be given over its
   days.
+- a result's `benchmark`: null when `-benchmark` asks none; else
+  `price_return`, the benchmark's beside the row, over the days of its
+  `time_weighted`, `from` to `to`, counting `held_days` of them, and
+  `notes`, what the closes that it rests on note that may yet change it,
+  `close_provisional`, each `code`, `instruments`, `refs` and `text`, apart
+  from the row's own `start_notes` and `end_notes`;
+- `benchmark`, after `results`: null when `-benchmark` asks none; else
+  `symbol`, upper-cased; `read`, the basis read that served its closes,
+  null when the store holds none; `start` and `end`, the closes that its
+  figure over the period runs between, each `session` and `close`, written
+  as values' `per_unit`, null when that end has none, or the period has no
+  days; `start_notes` and `end_notes`, their notes, as a result's `notes`;
+  and `price_return`, over the period;
+  - `price_return`: `cumulative_pct` and `annual_pct`, and `none` and
+    `annual_none`, each `code` and `text`, as the time-weighted return's.
+    It is a price return, taking Schwab's daily closes to be adjusted for
+    splits alone (open question Q8), so that the benchmark's dividends are
+    not counted, and of a `$` index, a return of its level, which counts
+    none. A figure that has none may still have both closes, as when a
+    change of the closes, or a jump, lies between them.
 
 The codes are those of [The rules of a return](#the-rules-of-a-return). Of
 ...135 alone, as above, its result's two returns are:
@@ -2577,6 +2692,51 @@ The codes are those of [The rules of a return](#the-rules-of-a-return). Of
   "days": 15,
   "roots_cumulative_pct": [],
   "roots_annual_pct": []
+}
+```
+
+With `-benchmark vti`, its report's benchmark is:
+
+```json
+"benchmark": {
+  "symbol": "VTI",
+  "read": "P4",
+  "start": {
+    "session": "2026-10-26",
+    "close": 305.10
+  },
+  "end": {
+    "session": "2026-11-10",
+    "close": 313.00
+  },
+  "start_notes": [],
+  "end_notes": [],
+  "price_return": {
+    "cumulative_pct": 2.589315,
+    "annual_pct": null,
+    "none": null,
+    "annual_none": {
+      "code": "under_a_year",
+      "text": "over 15 days: a rate a year needs 365 days or more"
+    }
+  }
+}
+```
+
+and its result's:
+
+```json
+"benchmark": {
+  "price_return": {
+    "cumulative_pct": 2.589315,
+    "annual_pct": null,
+    "none": null,
+    "annual_none": {
+      "code": "under_a_year",
+      "text": "over 15 days: a rate a year needs 365 days or more"
+    }
+  },
+  "notes": []
 }
 ```
 
@@ -3308,10 +3468,10 @@ that, in its package, it shares with the other tests that read them.
 | --- | --- | --- |
 | `internal/history` | 45 s of wall time | 44.9 to 54.1 s, 18 runs, over the budget in 17 of them; before the series, 43.9 to 52.1 s, 5 runs in turn with 9 of the 18, over it in 3. Of those 9, the first 4 took 45.9 to 47.8 s, against 43.9 to 46.2 s before the series, 3 runs, about 2 s more; the other 5, an hour and a half later, 49.1 to 53.0 s, against 50.9 to 52.1 s, 2 runs, where a difference of 2 s would not show, as the machine then gave each run more CPU time, 140 to 149 s of `go test` and the test binary together against 131 to 136 s, and 141 to 142 s against 124 to 127 s before the series. The other 9 were taken under `ulimit -v 9000000`, as those 9 were not: 5 took 45.8 to 54.1 s, and 4 later still 44.9, 47.3, 49.0 and 53.6 s, of which 44.9 s is the one run under 45 s. Its tests of prices, of schema 2's migration and of `ValuationInput`, and `TestDecide`'s cases of an account's start and end and of a key's worthless day, came in between. Until the package is back under 45 s, a store test added to it must save as much time elsewhere in it. Each alone, 2 runs: `TestDecide` 1.39 to 1.43 s, `TestMigrateToSchema2` 2.28 to 2.34 s, `TestValuationInput` 2.36 to 2.49 s, and `TestValuationInputJoinsByID` 3.69 to 3.96 s, past 3 s, since alone it makes the demo store that it reads. A benchmark's read added to `TestValuationInput` a read of the prices of a symbol that no row names, a benchmark in its four reads of the input, and two refused calls, which read nothing. Measured on 2026-12-24 on another machine of 4 vCPU, with go1.27.5, while its load average was 0.8 to 1.0, in turn with the code before it, 6 runs of each, the test took 2.63 to 3.43 s alone, against 2.52 to 3.42 s, past 3 s in 3 runs of each, as alone it makes the store that it reads; and the package, under `ulimit -v 9000000`, 45.66 and 47.22 s, against 52.19 and 44.83 s, 2 runs of each in turn. The review of that read added to the test a fifth read of the input, of ...783 with the benchmark VTI, after one write of a position's asset type: on that machine the same day, while its load average was 1.5 to 2.6, in turn with the code before it, the test took 2.99 to 3.40 s alone, against 2.61 to 3.30 s, 6 runs of each, past 3 s in 5 runs and in 3; and the package, under `ulimit -v 9000000`, 47.00 and 46.02 s, against 50.50 and 46.09 s, 2 runs of each |
 | `internal/history`'s `Reader` tests (`reader_test.go`, and the `Reader`'s reads in `TestViewsHoldNoAccountNumber`) | within the package's 45 s | over the budget, as the package with them, the 18 runs of the row above, took 44.9 to 54.1 s, over its 45 s in 17 of them; without them it took 43.5 to 47.4 s, 8 runs, over 45 s in 4 of them, each under `ulimit -v 9000000`. They add a few seconds of wall time and of CPU time on average. In three sets of runs taken close together, with them and without, the package took on average 46.98 s against 44.23 s, 4 runs and 3, 51.12 s against 45.97 s, 4 runs of each under `ulimit -v 9000000`, and 47.06 s against 45.99 s, 3 runs and 1, under it as well: 2.75, 5.15 and 1.07 s more with them. In the two sets that measured it, `go test` and the test binary together took 7.1 and 15.3 s more CPU time with them on average, 131 to 136 s against 124 to 128 s, 3 runs of each, and 133 to 151 s against 126 to 131 s, 4 of each. The runs without them skipped `reader_test.go`'s 19 tests; `TestViewsHoldNoAccountNumber`, whose reads of the `Reader` cannot be skipped apart from the rest of it, ran in both |
-| `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices`, `TestValues` and `TestValuesDemo`) | The store's commands' tests, those of `store_test.go`, `flows_test.go` and `export_test.go`, which run one after another, took 19.97 to 20.33 s, 5 runs: over the budget, as they were before the series, 16.89 to 17.35 s, 2 runs in turn with 3 of the 5; of the 2.6 to 3.4 s that they grew by, 1.1 to 1.5 s is `TestStoreCommandsMaskNumbers`' and 0.6 to 1.0 s `TestClassifyOverride`'s, whose five runs of `edit -start` and `-end` came in with the series. `TestPrices`, `TestValues` and `TestValuesDemo`, run one after another without the rest, took 9.2 to 10.5 s, 7 runs: over the 3 s more. Each alone: `TestPrices` 2.08 to 2.27 s, 6 runs; `TestValues` 4.16 to 4.78 s, 8 runs, of which `-v` gives only the part before its subtests, 1.3 to 1.9 s in the 18 runs whose `-v` output was kept; and `TestValuesDemo` 3.65 to 4.08 s, 6 runs: the two over the 3 s of one test as well. Building the stores is a part of it, in two of those runs, which timed each run of `schwabtx`: `TestValues`' two stores, through `import` and `prices`, 1.35 to 1.39 s, and the demo store, with a key decided worthless, 2.34 to 2.47 s; the rest is the runs of `values`, 28 in `TestValues` and 6 in `TestValuesDemo`, side by side, each a check of what one form of the command prints. One store for the two tests would save at most the 1.4 s of building `TestValues`' two, and leave the three at about 8 to 9 s, over the 3 s still, while it changed what each holds, the consistent store's rebuilt and exact days and the demo store's; and cutting runs would cut checks. So each builds its own and keeps its runs, and the two stay over. `TestStoreCommandsMaskNumbers` took 3.65 to 4.07 s in the package, 5 runs, and 3.81 to 4.54 s alone, 12 runs, against 2.55 to 2.56 s in it, 2 runs, and 2.82 to 3.19 s alone, 4 runs, before the series, taken in turn with some of those, past 3 s alone in 2 of the 4: over the 3 s of one test. The series added to it seven runs of `schwabtx` that open the store, the four of `values`, the two of `edit -worthless` and the refused `edit K:`…, 1.07 to 1.16 s together, and `-start` and `-end` to its `edit A1`. Each run of a store command takes 0.08 to 0.36 s under `-race`, most of it opening the store, as a run refused once it has opened the store shows at 0.08 to 0.14 s; and each run is a check that what one command prints holds no account number. The ten runs that then only read the store, run side by side, saved only about 0.5 s, 3.58 to 3.73 s alone, 3 runs, since each took about three times as long beside the others; so the test keeps its runs, one after another, and stays over. The package without `TestSnapshotScripts` took 40.51 to 44.61 s, 7 runs, against 31.31 to 31.61 s before the series, 2 runs in turn with 3 of the 7; `TestSnapshotScripts` fails on that machine, whose first `rm` on PATH is a wrapper that does not run in the scripts' environment. `schwabtx perf` added 8 runs of `perf` to `TestValues`, side by side with its 28 of `values`, and 2 to `TestStoreCommandsMaskNumbers`: `perf -from`, which makes eleven runs of it that only read the store, and `perf -to` with an account number, refused before it opens the store. Each is a check, of what one form of `perf` prints or that what it prints holds no account number, so each stays, and the two tests stay over. Measured on 2026-12-14, while the machine's load average was 0.6 to 1.4, in turn with the code before those runs, 3 runs of each unless the figure says: `TestValues` alone, with the first 6 of its runs of `perf`, 4.59 to 4.69 s, against 3.91 to 4.14 s, 0.5 to 0.7 s more, each less the binary's 1.06 s with no test to run, and its runs of `perf`, alone in it, 0.25 to 0.55 s each, side by side; `TestPrices`, `TestValues` and `TestValuesDemo`, one after another, 11.26 to 11.35 s, against 10.59 to 10.77 s; `TestStoreCommandsMaskNumbers` alone 4.36 to 4.49 s, against 4.15 to 4.16 s, 0.2 to 0.3 s more, and 4.19 s in the package, 1 run; the store's commands' tests 22.09 to 22.18 s, against 21.95 to 22.45 s, 2 runs of each, where the difference does not show; and the package without `TestSnapshotScripts` 45.55 to 45.59 s, against 44.53 to 44.68 s, 2 runs of each, about 1 s more. `TestPerfFlags`, which runs `perf` with no store and on an empty one, took 0.47 s alone and 0.18 s in the package, and `TestPerfWriters`, which writes reports built by hand, 0.01 s. The last 2 runs of `TestValues`, `perf -to 2026-10-26` of every account and of ...135 given by its full number, which hold the accounts that the command of a period of no days names, came in after the rest: later the same day, while the load average was 1.4 to 1.9, `TestValues` alone took 4.88 to 5.08 s with them, against 4.69 to 4.90 s without, 5 runs of each in turn, 0.15 to 0.34 s more, each less the binary's 1.06 s; and `TestPerfWriters`, with its ninth report, still 0.01 s. `perf -json` added 4 runs of `perf` to `TestValues`, the golden of ...135 and 3 whose JSON is checked against what `perf.Of` gives of the store, each of which opens the store again to work that out, and 1 to `TestStoreCommandsMaskNumbers`, which makes twelve runs of it that only read the store; each is a check, so each stays, and the two tests stay over. Measured on 2026-12-14, while the machine's load average was 0.9 to 2.0, in turn with the code before them, 3 runs of each unless the figure says: `TestValues` alone 5.70 to 5.86 s, against 4.83 to 4.98 s, 5 runs of each, 0.7 to 1.0 s more, each less the binary's 1.06 s, of which its 3 runs checked against `perf.Of` took 0.68 to 0.84 s each, side by side, in 1 run with `-v`; `TestPrices`, `TestValues` and `TestValuesDemo`, one after another, 12.29 to 12.84 s, against 11.59 to 11.71 s; `TestStoreCommandsMaskNumbers` alone 4.62 to 4.66 s, against 4.39 to 4.52 s, 0.1 to 0.3 s more; the store's commands' tests 22.11 to 22.57 s, against 21.99 to 22.34 s, 2 runs of each, where the difference does not show; the package without `TestSnapshotScripts` 47.70 to 48.19 s, against 46.10 to 46.79 s, 2 runs of each, about 1.5 s more; and, 2 runs of each, `TestPerfFlags`, with `perf -json` on an empty store, 0.64 to 0.65 s alone, against 0.45 to 0.47 s, and `TestPerfWriters`, which writes each report as JSON too, 0.10 s, against 0.01 s. The final review of perf added to `TestPerfWriters` a tenth report, over exactly 365 days, and changed only the words of the other goldens; measured on 2026-12-14, while the machine's load average was 0.8 to 1.7, `TestPerfWriters` alone took 0.11 s, against 0.10 s at the code before it, 3 runs of each in turn, and the package without `TestSnapshotScripts` 45.12 to 45.84 s, 2 runs |
+| `cmd/schwabtx`, the store's commands' tests | 15 s, run one after another, and under 3 s more for the commands that value each day (`TestPrices`, `TestValues` and `TestValuesDemo`) | The store's commands' tests, those of `store_test.go`, `flows_test.go` and `export_test.go`, which run one after another, took 19.97 to 20.33 s, 5 runs: over the budget, as they were before the series, 16.89 to 17.35 s, 2 runs in turn with 3 of the 5; of the 2.6 to 3.4 s that they grew by, 1.1 to 1.5 s is `TestStoreCommandsMaskNumbers`' and 0.6 to 1.0 s `TestClassifyOverride`'s, whose five runs of `edit -start` and `-end` came in with the series. `TestPrices`, `TestValues` and `TestValuesDemo`, run one after another without the rest, took 9.2 to 10.5 s, 7 runs: over the 3 s more. Each alone: `TestPrices` 2.08 to 2.27 s, 6 runs; `TestValues` 4.16 to 4.78 s, 8 runs, of which `-v` gives only the part before its subtests, 1.3 to 1.9 s in the 18 runs whose `-v` output was kept; and `TestValuesDemo` 3.65 to 4.08 s, 6 runs: the two over the 3 s of one test as well. Building the stores is a part of it, in two of those runs, which timed each run of `schwabtx`: `TestValues`' two stores, through `import` and `prices`, 1.35 to 1.39 s, and the demo store, with a key decided worthless, 2.34 to 2.47 s; the rest is the runs of `values`, 28 in `TestValues` and 6 in `TestValuesDemo`, side by side, each a check of what one form of the command prints. One store for the two tests would save at most the 1.4 s of building `TestValues`' two, and leave the three at about 8 to 9 s, over the 3 s still, while it changed what each holds, the consistent store's rebuilt and exact days and the demo store's; and cutting runs would cut checks. So each builds its own and keeps its runs, and the two stay over. `TestStoreCommandsMaskNumbers` took 3.65 to 4.07 s in the package, 5 runs, and 3.81 to 4.54 s alone, 12 runs, against 2.55 to 2.56 s in it, 2 runs, and 2.82 to 3.19 s alone, 4 runs, before the series, taken in turn with some of those, past 3 s alone in 2 of the 4: over the 3 s of one test. The series added to it seven runs of `schwabtx` that open the store, the four of `values`, the two of `edit -worthless` and the refused `edit K:`…, 1.07 to 1.16 s together, and `-start` and `-end` to its `edit A1`. Each run of a store command takes 0.08 to 0.36 s under `-race`, most of it opening the store, as a run refused once it has opened the store shows at 0.08 to 0.14 s; and each run is a check that what one command prints holds no account number. The ten runs that then only read the store, run side by side, saved only about 0.5 s, 3.58 to 3.73 s alone, 3 runs, since each took about three times as long beside the others; so the test keeps its runs, one after another, and stays over. The package without `TestSnapshotScripts` took 40.51 to 44.61 s, 7 runs, against 31.31 to 31.61 s before the series, 2 runs in turn with 3 of the 7; `TestSnapshotScripts` fails on that machine, whose first `rm` on PATH is a wrapper that does not run in the scripts' environment. `schwabtx perf` added 8 runs of `perf` to `TestValues`, side by side with its 28 of `values`, and 2 to `TestStoreCommandsMaskNumbers`: `perf -from`, which makes eleven runs of it that only read the store, and `perf -to` with an account number, refused before it opens the store. Each is a check, of what one form of `perf` prints or that what it prints holds no account number, so each stays, and the two tests stay over. Measured on 2026-12-14, while the machine's load average was 0.6 to 1.4, in turn with the code before those runs, 3 runs of each unless the figure says: `TestValues` alone, with the first 6 of its runs of `perf`, 4.59 to 4.69 s, against 3.91 to 4.14 s, 0.5 to 0.7 s more, each less the binary's 1.06 s with no test to run, and its runs of `perf`, alone in it, 0.25 to 0.55 s each, side by side; `TestPrices`, `TestValues` and `TestValuesDemo`, one after another, 11.26 to 11.35 s, against 10.59 to 10.77 s; `TestStoreCommandsMaskNumbers` alone 4.36 to 4.49 s, against 4.15 to 4.16 s, 0.2 to 0.3 s more, and 4.19 s in the package, 1 run; the store's commands' tests 22.09 to 22.18 s, against 21.95 to 22.45 s, 2 runs of each, where the difference does not show; and the package without `TestSnapshotScripts` 45.55 to 45.59 s, against 44.53 to 44.68 s, 2 runs of each, about 1 s more. `TestPerfFlags`, which runs `perf` with no store and on an empty one, took 0.47 s alone and 0.18 s in the package, and `TestPerfWriters`, which writes reports built by hand, 0.01 s. The last 2 runs of `TestValues`, `perf -to 2026-10-26` of every account and of ...135 given by its full number, which hold the accounts that the command of a period of no days names, came in after the rest: later the same day, while the load average was 1.4 to 1.9, `TestValues` alone took 4.88 to 5.08 s with them, against 4.69 to 4.90 s without, 5 runs of each in turn, 0.15 to 0.34 s more, each less the binary's 1.06 s; and `TestPerfWriters`, with its ninth report, still 0.01 s. `perf -json` added 4 runs of `perf` to `TestValues`, the golden of ...135 and 3 whose JSON is checked against what `perf.Of` gives of the store, each of which opens the store again to work that out, and 1 to `TestStoreCommandsMaskNumbers`, which makes twelve runs of it that only read the store; each is a check, so each stays, and the two tests stay over. Measured on 2026-12-14, while the machine's load average was 0.9 to 2.0, in turn with the code before them, 3 runs of each unless the figure says: `TestValues` alone 5.70 to 5.86 s, against 4.83 to 4.98 s, 5 runs of each, 0.7 to 1.0 s more, each less the binary's 1.06 s, of which its 3 runs checked against `perf.Of` took 0.68 to 0.84 s each, side by side, in 1 run with `-v`; `TestPrices`, `TestValues` and `TestValuesDemo`, one after another, 12.29 to 12.84 s, against 11.59 to 11.71 s; `TestStoreCommandsMaskNumbers` alone 4.62 to 4.66 s, against 4.39 to 4.52 s, 0.1 to 0.3 s more; the store's commands' tests 22.11 to 22.57 s, against 21.99 to 22.34 s, 2 runs of each, where the difference does not show; the package without `TestSnapshotScripts` 47.70 to 48.19 s, against 46.10 to 46.79 s, 2 runs of each, about 1.5 s more; and, 2 runs of each, `TestPerfFlags`, with `perf -json` on an empty store, 0.64 to 0.65 s alone, against 0.45 to 0.47 s, and `TestPerfWriters`, which writes each report as JSON too, 0.10 s, against 0.01 s. The final review of perf added to `TestPerfWriters` a tenth report, over exactly 365 days, and changed only the words of the other goldens; measured on 2026-12-14, while the machine's load average was 0.8 to 1.7, `TestPerfWriters` alone took 0.11 s, against 0.10 s at the code before it, 3 runs of each in turn, and the package without `TestSnapshotScripts` 45.12 to 45.84 s, 2 runs. `perf -benchmark` added 3 runs of `perf` to `TestValues`: VTI's block beside ...135; its `-json`, checked against what `perf.Of` gives, which opens the store again, and against docs/store.md; and SPY's, which the store never read. It added 1 run to `TestStoreCommandsMaskNumbers`, refused before it opens the store; to `TestPerfFlags` 6 refusals, which open no store, `perf -h` and a run on the empty store; and to `TestPerfWriters` six reports built by hand, each as JSON too. Each is a check, so each stays, and `TestValues` and `TestStoreCommandsMaskNumbers` stay over. Measured on 2026-12-24 on a machine of 4 vCPU, with go1.27.5, while its load average was 0.9 to 1.3, in turn with the code before them, each test binary run with only the tests named, under `ulimit -v 9000000`, and timed whole, 1.06 s of it the binary's with no test to run, 5 runs of each unless the figure says: `TestValues` 6.99 to 7.47 s, against 6.54 to 6.87 s, about 0.4 to 0.6 s more; `TestStoreCommandsMaskNumbers` 5.33 to 5.63 s, against 5.38 to 5.49 s, where the difference does not show; `TestPerfFlags` 1.82 to 1.95 s, against 1.67 to 1.68 s; `TestPerfWriters` 1.32 to 1.36 s, against 1.21 to 1.23 s; `TestPrices`, `TestValues` and `TestValuesDemo`, one after another, 12.31 to 14.10 s, against 11.98 to 12.90 s, 3 runs of each; the store's commands' tests 21.56 to 23.11 s, against 20.86 to 22.89 s, 3 runs of each, where the difference does not show; and the package without `TestSnapshotScripts` 47.94 and 51.84 s, against 46.20 and 48.44 s, 2 runs of each. Its review added two reports to `TestPerfWriters`, and no run to `TestValues`: measured the same day on a machine of 4 vCPU, with go1.27.5, while its load average was 1.4 to 1.8, in turn with the code before, timed as above, 5 runs of each, `TestPerfWriters` 1.34 to 1.38 s, against 1.29 to 1.39 s, and `TestValues` 6.89 to 7.75 s, against 6.83 to 7.47 s, where neither difference shows. Its final review added three reports to `TestPerfWriters`, over exactly 365 days and over 364: measured the same day, while the load average was 1.7 to 2.2, in turn with the code before, timed as above, 5 runs of each, `TestPerfWriters` 1.42 to 1.47 s, against 1.37 to 1.42 s |
 | `internal/nytime`, `internal/nyse`, `internal/mask`, `internal/history/schwabfile` | 5 s together | 7.3 to 8.1 s together, 10 runs, over the budget in each: 9 of them run side by side, in 2.7 to 3.1 s of wall time, 7 of those 1.1 to 2.7 s each; and 1 run one package after another, 7.29 s. Before the series, 7.2 to 7.8 s, 7 runs in turn with 7 of the 10, over it as well, and the series changes none of the four |
 | `internal/valuation`, whose tests are pure | 5 s | 4.43 to 5.18 s, median 4.77 s, 18 runs: over the budget in 4; earlier the same day, while the machine's load average was 1.9 to 3.5, 4.71 and 4.81 s, and its test binary, run by itself, 4.55 to 5.09 s, 8 runs, over it in 2; and 8.16 s for 2 runs in one test binary, with `-count=2`. Of it, 1.05 s is the test binary's time with no test to run, and `TestSoundness`'s 4 seeds took 3.28 to 3.68 s in the 3 runs with `-v`, since its truths draw every kind of instrument that the engine prices, splits, sweeps and exercises, and its perturbations the errors that its inventory lists, while every other test of the package runs beside it, on the CPUs that its last seeds leave idle; `TestSoundness` alone took 3.21 to 3.37 s, 3 runs, and the package 0.91 to 1.09 s without `-race`, 7 runs |
-| `internal/perf`, whose tests are pure | 2 s | measured on 2026-12-14, while the machine's load average was 1.0 to 2.9: 1.30 to 1.40 s, 35 runs, 8 when the package came in, 7 with the cases that the review of it added, 1.33 to 1.40 s, 5 with those of `large_gap`, 1.30 to 1.34 s, 5 with those that the review of `large_gap` added, 1.33 to 1.34 s, 5 with those that its second review added, 1.34 to 1.37 s, and 5 with the two cases of a time-weighted return's last day that the final review of perf added, 1.33 to 1.36 s; of it, 1.05 s is the test binary's time with no test to run, 3 runs, and the rest its tests, of which `TestPct`, with its 10,000 rates drawn at random, took 0.21 to 0.22 s in the 4 runs with `-v`; and 0.05 to 0.06 s without `-race`, 6 runs |
+| `internal/perf`, whose tests are pure | 2 s | measured on 2026-12-14, while the machine's load average was 1.0 to 2.9: 1.30 to 1.40 s, 35 runs, 8 when the package came in, 7 with the cases that the review of it added, 1.33 to 1.40 s, 5 with those of `large_gap`, 1.30 to 1.34 s, 5 with those that the review of `large_gap` added, 1.33 to 1.34 s, 5 with those that its second review added, 1.34 to 1.37 s, and 5 with the two cases of a time-weighted return's last day that the final review of perf added, 1.33 to 1.36 s; of it, 1.05 s is the test binary's time with no test to run, 3 runs, and the rest its tests, of which `TestPct`, with its 10,000 rates drawn at random, took 0.21 to 0.22 s in the 4 runs with `-v`; and 0.05 to 0.06 s without `-race`, 6 runs. A benchmark's price return added the pure tests of `benchmark_test.go`, among them an oracle of 50 series held to the engine's time-weighted return: measured on 2026-12-24 on a machine of 4 vCPU, with go1.27.5, while its load average was 0.7 to 0.9, in turn with the code before it, 5 runs of each, 1.39 to 1.49 s, against 1.30 to 1.39 s, within the budget |
 | `internal/mcpserver` | none of its own; it counts in the whole run's | 89.2 to 97.2 s, 7 runs, against 98.7 to 100.2 s before the series, 3 runs in turn with 3 of the 7. The series made the scan of its tests' output for account numbers run its patterns only over the lines that hold a planted number's digits, and the package, its new tests and all, takes less CPU time than before, of `go test` and the test binary together: 322 to 339 s, 4 runs, against 355 to 361 s, 3 runs. `TestNoAccountNumberLeaks`' cases with the backstop off, which run beside the rest of the package, took 8.8 to 49.7 s in it, 5 runs, against 12.1 to 50.9 s before the series, 3 runs, as the tests beside them left them the CPUs or not. Its slowest tests, each alone: `TestSizeCap` 13.9 to 14.5 s, 2 runs, of whose subtests, side by side in the package, `get_value_history` over 26 accounts and nine months took 3.23 to 3.63 s and in detail over 25 accounts 2.55 to 2.95 s, 5 runs; `TestNoAccountNumberLeaks` 8.2 to 10.4 s, 3 runs; `TestInstrumentSearchRefuses` 8.0 to 8.1 s, 2 runs; `TestMarketHoursPageAsksOneMore` 7.9 to 8.3 s, 2 runs; `TestValueHistoryIsSchwabtxValues` 6.3 to 7.6 s, 4 runs, of which, in the 2 runs of 7.33 to 7.56 s that timed them, making its three stores took 3.35 to 3.37 s; `TestCursorsAcrossANewHash` 5.8 s, 2 runs; `TestLoginErrors` 5.2 s, 2 runs; and `TestValueHistoryManyAccounts` 3.0 to 3.3 s, 4 runs, and 3.88 to 4.42 s in the package, 5 runs: each past 3 s. The series added `TestValueHistoryIsSchwabtxValues`, `TestValueHistoryManyAccounts` and those two subtests of `TestSizeCap`; alone, each of the two tests also makes the stores that it reads, which in the package the first test to read each makes. The others are older, and in the 3 runs of the package before the series each of them, or a subtest of it, took more than 3 s as well. `get_performance`, measured on 2026-12-23 on another machine of 4 vCPU, with go1.27.5, on which the package before it took 102.8 to 106.1 s, 3 runs, made it 122.2 to 127.9 s, 3 runs in turn with them, the third of each with `-v`, and its CPU time 447 to 465 s against 371 s, 2 runs of each; in the whole run, where it ran beside `internal/schwab`, it took 198.8 to 213.1 s against 193.4 to 199.9 s, 2 runs of each. Its tests, each alone there: `TestPerformanceIsSchwabtxPerf` 7.38 to 8.91 s, 3 runs, which makes the four stores that its 16 cases read and gives each case a server of its own, as `TestValueHistoryIsSchwabtxValues` does; `TestPerformanceAccounts` 3.83 to 3.96 s and `TestPerformanceArguments` 3.39 to 3.65 s, 3 runs, whose subtests run side by side, each with a server of its own, and of which, alone, making the full store and the first server takes about 2.5 to 2.8 s; `TestPerformanceOutlastsItsBudget` 3.16 to 3.28 s, 3 runs, as long as `TestValueHistoryOutlastsItsBudget`, whose body it shares, 3.24 to 3.79 s in turn with it, and 3.03 to 3.29 s, 2 runs, before; `TestPerformanceStopsAtEachStep` 2.79 to 3.04 s, 3 runs, over 3 s in 1, as `TestValueHistoryStopsAtEachStep`, whose body it shares, 2.70 to 2.79 s in turn with it, and 2.67 to 3.01 s, 2 runs, before; `TestPerformanceStoreGrows` 2.15 to 2.40 s and `TestPerformanceRowOf` 0.07 to 0.09 s, 3 runs each. In the package each of their subtests, and each of their tests that has none, took 0.07 to 2.22 s, 1 run with `-v`. It made `TestServerNeverWritesTheStore`, of the shared store, 3.87 to 4.05 s against 3.33 to 3.69 s, by one call of the tool over every account, and `TestStoreToolsPickAccounts` 2.07 to 2.26 s against 1.81 to 2.18 s, 3 runs each in turn. With the fixes of its review, timed on such a machine while it ran nothing else, each test alone, less the test binary's 1.06 to 1.12 s with no test to run, in turn with the build before them: `TestPerformanceCuts`, whose shapes they cut to 200 gaps or notes and 20 accounts, 2.22 to 2.62 s, 8 runs, against 3.25 to 4.03 s, 6 runs; `TestPerformanceArguments`, to which they added days that break two rules and a server with no store, which starts while the full store is made, 2.36 to 4.24 s, 18 runs, over 3 s in 3, against 3.26 to 4.14 s, 13 runs; `TestPerformanceOutlastsItsBudget` 3.42 to 3.69 s, 3 runs, and `TestPerformanceStopsAtEachStep` 2.60 to 3.30 s, 8 runs, over 3 s in 3; and the package's test binary, run whole, 133.4 and 133.8 s against 139.4 and 143.4 s, 2 runs each. Against the build before `get_performance` there, 3 runs each in turn, `TestServerNeverWritesTheStore` took 4.20 to 4.60 s against 3.90 to 4.02 s, `TestValueHistoryOutlastsItsBudget` 3.52 to 3.79 s against 3.38 to 3.47 s and `TestValueHistoryStopsAtEachStep` 3.18 to 3.30 s against 2.98 to 3.10 s: with the tool, each server starts 30 to 60 ms later, 20 timed in turn, and the first of a test binary up to 0.2 s later. With it and the shared pick of accounts that it builds on, in turn with the code before both, 4 runs of each, the package took 139.8 to 148.5 s against 115.7 to 126.3 s, 18 to 30 s longer, and its CPU time was 506 to 541 s against 416 to 453 s |
 | the whole `go test -race ./...` | no more than 20 s longer than before | with `-shuffle=on`, as CI runs it, about 292 to 347 s, 4 runs: 305 to 347 s in 2 with `-skip TestSnapshotScripts`, and 340 s and about 292 to 295 s in 2 that ran it and saw it fail, the second inside `make check`; against 337 to 351 s before the series, 2 runs in turn with the first 2, with `-skip TestSnapshotScripts`: within the budget. `internal/schwab`, the longest, took 288 to 328 s of it, 4 runs, and 241.8 to 266.0 s with no other package beside it, 5 runs, as long as before the series, 246.5 to 257.8 s, 2 runs in turn with 2 of the 5: 254.1 to 266.0 s in 4 runs of it alone, with `-v`, and 241.8 s in a `go test -p 1` that ran the ten other packages, 1.0 to 7.1 s each, one after another. In the 4 runs with `-v` its `TestEveryMemberMutated` took 112.6 to 117.8 s and `TestDropAnyAlwaysPresentKey` 20.00 to 21.25 s. The series changes in it only `errors.go` and its test, and in `schwabtest`, the fake that its tests run against, only the price history; so its growth past the 93 to 113 s that this row once gave came before the series. With `get_performance`, on the machine of the `internal/mcpserver` row's figures of it, where `internal/schwab` took 412.1 to 442.0 s of it: 433.9 and 435.4 s, 2 runs, against 433.9 and 462.9 s before it, 2 runs in turn, each with `-skip TestSnapshotScripts`, which fails on that machine for want of `rm` on its scripts' path: within the budget. Its CPU time, of `go test` and the test binaries together, was 1,212 to 1,222 s against 1,151 to 1,235 s. With it and the shared pick of accounts, 431.7 and 502.0 s against 534.0 and 467.0 s before both, 2 runs in turn, while `internal/schwab`, which neither changes, took 406.5 and 478.9 s against 511.0 and 443.1 s: the whole run ends 23 to 25 s after that package, whose own time varies by more than the budget from run to run, and is within the budget |
 
@@ -3373,6 +3533,9 @@ the others, but those named below, were past 3 s before the series,
 `perf` by 0.15 to 0.34 s more and its runs of `perf -json` by 0.7 to 1.0 s
 more, and `TestStoreCommandsMaskNumbers` by 0.2 to 0.3 s and its run of
 `perf -json` by 0.1 to 0.3 s more, each run alone, as the table says.
+`perf -benchmark` made `TestValues` about 0.4 to 0.6 s longer still, and
+`TestStoreCommandsMaskNumbers` longer by less than its runs vary, each
+run alone, as the table says.
 `get_performance` added `TestPerformanceIsSchwabtxPerf`, which holds 16
 cases to `perf`'s figures, each on a server of its own, and
 `TestPerformanceAccounts`, `TestPerformanceArguments`,
