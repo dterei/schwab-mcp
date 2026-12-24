@@ -810,6 +810,12 @@ func (c *call) valueStep(step string) {
 // valueInput reads from the store what the series of picked is worked out
 // of, in one read.
 func (c *call) valueInput(ctx context.Context, picked []dirAccount) (*history.ValuationInput, error) {
+	return c.inputOf(ctx, picked, "")
+}
+
+// inputOf is valueInput with the prices of benchmark too, a symbol that
+// history.IsPriceSymbol takes, or "" for none.
+func (c *call) inputOf(ctx context.Context, picked []dirAccount, benchmark string) (*history.ValuationInput, error) {
 	refs := make([]string, len(picked))
 	for i, a := range picked {
 		refs[i] = a.storeRef
@@ -818,7 +824,7 @@ func (c *call) valueInput(ctx context.Context, picked []dirAccount) (*history.Va
 	newer := false
 	err := c.store.read(ctx, func(r *history.Reader) error {
 		var err error
-		in, err = r.ValuationInput(ctx, history.ValuationQuery{Accounts: refs})
+		in, err = r.ValuationInput(ctx, history.ValuationQuery{Accounts: refs, Benchmark: benchmark})
 		newer = r.NewerRules()
 		return err
 	})

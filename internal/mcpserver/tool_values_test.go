@@ -274,31 +274,9 @@ func fillValues(ctx context.Context, s *history.Store, zero bool) error {
 		history.ImportOptions{}); err != nil {
 		return err
 	}
-	sessions, err := nyse.Between("2026-10-26", "2026-11-10")
-	if err != nil {
-		return err
-	}
 	answered := time.Date(2026, time.November, 11, 12, 0, 0, 0, time.UTC)
 	for _, symbol := range []string{"META", "VTI", "AAPL"} {
-		var candles []string
-		for i, ss := range sessions {
-			c := valuesCloses[symbol][i]
-			// Schwab stamps a settled daily candle at midnight in Chicago,
-			// 01:00 in New York.
-			stamp := midnight(ss.Date).Add(time.Hour).UnixMilli()
-			candles = append(candles, fmt.Sprintf(`{"open":%v,"high":%v,"low":%v,"close":%v,"volume":1000,"datetime":%d}`, c, c+1, c-1, c, stamp))
-		}
-		var a schwab.PriceHistory
-		if err := json.Unmarshal(fmt.Appendf(nil, `{"symbol":%q,"empty":false,"candles":[%s]}`, symbol, strings.Join(candles, ",")), &a); err != nil {
-			return err
-		}
-		first, last := sessions[0].Date, sessions[len(sessions)-1].Date
-		if _, err := s.RecordPriceHistory(ctx, history.PriceHistoryRead{
-			Read:  history.Read{SentAt: answered.Add(-time.Second), AnsweredAt: answered},
-			First: first, Last: last,
-			Query:  schwab.PriceHistoryQuery{Symbol: symbol, Frequency: schwab.DailyBars, Start: midnight(first), End: midnight(addDays(last, 1)).Add(-time.Millisecond)},
-			Answer: &a,
-		}); err != nil {
+		if err := recordCloses(ctx, s, symbol, valuesCloses[symbol], answered); err != nil {
 			return err
 		}
 	}
@@ -307,6 +285,36 @@ func fillValues(ctx context.Context, s *history.Store, zero bool) error {
 		return err
 	}
 	_, err = s.Import(ctx, []history.FileInput{{Name: "last.jsonl", Content: last}}, history.ImportOptions{})
+	return err
+}
+
+// recordCloses records in s a read of symbol's daily candles of each
+// session from 2026-10-26 to 2026-11-10, whose closes are closes, answered
+// at answered.
+func recordCloses(ctx context.Context, s *history.Store, symbol string, closes []float64, answered time.Time) error {
+	sessions, err := nyse.Between("2026-10-26", "2026-11-10")
+	if err != nil {
+		return err
+	}
+	var candles []string
+	for i, ss := range sessions {
+		c := closes[i]
+		// Schwab stamps a settled daily candle at midnight in Chicago,
+		// 01:00 in New York.
+		stamp := midnight(ss.Date).Add(time.Hour).UnixMilli()
+		candles = append(candles, fmt.Sprintf(`{"open":%v,"high":%v,"low":%v,"close":%v,"volume":1000,"datetime":%d}`, c, c+1, c-1, c, stamp))
+	}
+	var a schwab.PriceHistory
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"symbol":%q,"empty":false,"candles":[%s]}`, symbol, strings.Join(candles, ",")), &a); err != nil {
+		return err
+	}
+	first, last := sessions[0].Date, sessions[len(sessions)-1].Date
+	_, err = s.RecordPriceHistory(ctx, history.PriceHistoryRead{
+		Read:  history.Read{SentAt: answered.Add(-time.Second), AnsweredAt: answered},
+		First: first, Last: last,
+		Query:  schwab.PriceHistoryQuery{Symbol: symbol, Frequency: schwab.DailyBars, Start: midnight(first), End: midnight(addDays(last, 1)).Add(-time.Millisecond)},
+		Answer: &a,
+	})
 	return err
 }
 

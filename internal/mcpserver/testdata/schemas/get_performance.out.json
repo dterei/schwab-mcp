@@ -573,6 +573,123 @@
               "roots_annual_pct"
             ],
             "additionalProperties": false
+          },
+          "benchmark": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "price_return": {
+                "type": "object",
+                "properties": {
+                  "cumulative_pct": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "annual_pct": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "none": {
+                    "type": [
+                      "null",
+                      "object"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "annual_none": {
+                    "type": [
+                      "null",
+                      "object"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "cumulative_pct",
+                  "annual_pct",
+                  "none",
+                  "annual_none"
+                ],
+                "additionalProperties": false
+              },
+              "notes": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "instruments": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "refs": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "instruments",
+                    "refs",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "price_return",
+              "notes"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -591,7 +708,8 @@
           "start_notes",
           "end_notes",
           "time_weighted",
-          "money_weighted"
+          "money_weighted",
+          "benchmark"
         ],
         "additionalProperties": false
       }
@@ -1070,6 +1188,123 @@
             "roots_annual_pct"
           ],
           "additionalProperties": false
+        },
+        "benchmark": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "price_return": {
+              "type": "object",
+              "properties": {
+                "cumulative_pct": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "annual_pct": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "none": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                "annual_none": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "cumulative_pct",
+                "annual_pct",
+                "none",
+                "annual_none"
+              ],
+              "additionalProperties": false
+            },
+            "notes": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "instruments": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "refs": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "instruments",
+                  "refs",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "price_return",
+            "notes"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -1084,7 +1319,225 @@
         "start_notes",
         "end_notes",
         "time_weighted",
-        "money_weighted"
+        "money_weighted",
+        "benchmark"
+      ],
+      "additionalProperties": false
+    },
+    "benchmark": {
+      "type": [
+        "null",
+        "object"
+      ],
+      "properties": {
+        "symbol": {
+          "type": "string"
+        },
+        "read": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "start": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "session": {
+              "type": "string"
+            },
+            "close": {
+              "type": [
+                "null",
+                "number"
+              ]
+            }
+          },
+          "required": [
+            "session",
+            "close"
+          ],
+          "additionalProperties": false
+        },
+        "end": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "session": {
+              "type": "string"
+            },
+            "close": {
+              "type": [
+                "null",
+                "number"
+              ]
+            }
+          },
+          "required": [
+            "session",
+            "close"
+          ],
+          "additionalProperties": false
+        },
+        "start_notes": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "instruments": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "refs": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "instruments",
+              "refs",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "end_notes": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "instruments": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "refs": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "instruments",
+              "refs",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "price_return": {
+          "type": "object",
+          "properties": {
+            "cumulative_pct": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "annual_pct": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "none": {
+              "type": [
+                "null",
+                "object"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            "annual_none": {
+              "type": [
+                "null",
+                "object"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "cumulative_pct",
+            "annual_pct",
+            "none",
+            "annual_none"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "symbol",
+        "read",
+        "start",
+        "end",
+        "start_notes",
+        "end_notes",
+        "price_return"
       ],
       "additionalProperties": false
     }
@@ -1103,7 +1556,8 @@
     "to_is",
     "last_ended",
     "accounts",
-    "total"
+    "total",
+    "benchmark"
   ],
   "additionalProperties": false
 }
