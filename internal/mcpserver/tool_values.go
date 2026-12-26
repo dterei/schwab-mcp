@@ -800,7 +800,7 @@ func (c *call) valuePage(ctx context.Context, q valueQuery, days []nytime.Date, 
 // valueStep tells the tests' hook, when the server has one, that the step
 // of the work named step begins: of valuePage, read, series, returns,
 // rows, or page, which measures the page and makes its cursor; of
-// performance, read, series, returns or rows; of getIncome, read.
+// performance, read, series, returns or rows; of readReport, read.
 func (c *call) valueStep(step string) {
 	if f := c.s.o.onValueStep; f != nil {
 		f(step)

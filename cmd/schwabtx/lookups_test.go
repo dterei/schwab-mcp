@@ -1079,6 +1079,8 @@ func TestUsage(t *testing.T) {
 	for _, cmd := range []string{"import", "status", "edit", "export", "values", "perf", "income", "store"} {
 		if _, stderr, _ := runTx(t, cmd, "-h"); !strings.Contains(stderr, "history.db in schwabtx's folder of "+where+")") {
 			t.Errorf("%s -h does not say the store is in %s:\n%s", cmd, where, stderr)
+		} else if !strings.Contains(stderr, "\n  schwabtx "+cmd+" ") {
+			t.Errorf("%s -h does not show how to run it:\n%s", cmd, stderr)
 		}
 	}
 	// export -h lists what -what takes, from the store's own table.

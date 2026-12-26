@@ -13,8 +13,8 @@ import (
 )
 
 // What a report over a period rests on: its days, what it reads of the
-// store, and its warnings, of the days that may lack rows and of the rows
-// in doubt.
+// store, its sums, and its warnings, of the days that may lack rows and of
+// the rows in doubt.
 
 // A ReportQuery says whose rows a report sums, over which days.
 type ReportQuery struct {
@@ -173,9 +173,7 @@ func (in *reportInput) underlying(key, symbol string) string {
 // and the warnings that say so.
 func (in *reportInput) missing(a reportAccount) (runs [][2]nytime.Date, warnings []ReportWarning) {
 	warn := func(days [2]nytime.Date, format string) {
-		warnings = append(warnings, ReportWarning{
-			AccountID: a.id, Account: a.label, Code: "not_whole", Text: fmt.Sprintf(format, days[0], days[1]), From: days[0], To: days[1],
-		})
+		warnings = append(warnings, notWhole(a, days, format))
 	}
 	for _, gap := range coverageGaps(in.coverage, a.id, a.from, a.to, "api", "file") {
 		runs = append(runs, [2]nytime.Date{max(a.from, shiftDay(gap[0], -lateDays)), gap[1]})
@@ -198,6 +196,37 @@ func (in *reportInput) missing(a reportAccount) (runs [][2]nytime.Date, warnings
 	return runs, warnings
 }
 
+// A Sum is what the rows of a figure add up to.
+type Sum struct {
+	cents int64
+	// added says that a row that counts adds to it, waits that a row that
+	// waits for you would, and unknown that it is not known.
+	added, waits, unknown bool
+}
+
+// Value returns the sum in cents, nil when it is not known: when one of its
+// rows could not be read exactly, or when it has none, but one waits for
+// you or may be missing.
+func (s Sum) Value() *int64 {
+	if s.unknown {
+		return nil
+	}
+	return &s.cents
+}
+
+// Any reports whether a row adds to the sum, or waits to.
+func (s Sum) Any() bool { return s.added || s.waits }
+
+func (s *Sum) add(o Sum) {
+	*s = Sum{s.cents + o.cents, s.added || o.added, s.waits || o.waits, s.unknown || o.unknown}
+}
+
+// settle makes the sum not known when it has no row but may lack one: one
+// that waits, or, unless whole, one that the store does not hold.
+func (s *Sum) settle(whole bool) {
+	s.unknown = s.unknown || !s.added && (s.waits || !whole)
+}
+
 // A ReportWarning is what to know of an account's figures, days that may
 // lack rows or rows in doubt, and what settles it.
 type ReportWarning struct {
@@ -206,6 +235,14 @@ type ReportWarning struct {
 	Code, Text string
 	From, To   nytime.Date // the days, "" for rows
 	Refs       []string    // the rows, or their files, nil for days
+}
+
+// notWhole returns the warning of days of a that may lack rows: format, of
+// the first and the last.
+func notWhole(a reportAccount, days [2]nytime.Date, format string) ReportWarning {
+	return ReportWarning{
+		AccountID: a.id, Account: a.label, Code: "not_whole", Text: fmt.Sprintf(format, days[0], days[1]), From: days[0], To: days[1],
+	}
 }
 
 // noAccount is the one warning of a store without an account.

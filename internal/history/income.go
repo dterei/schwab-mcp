@@ -31,31 +31,6 @@ var IncomeNames = [...]string{"dividends", "interest", "interest paid", "tax", "
 // An Income is the figures of a group of rows.
 type Income [len(IncomeNames)]Sum
 
-// A Sum is what the rows of a figure add up to.
-type Sum struct {
-	cents int64
-	// added says that a row that counts adds to it, waits that a row that
-	// waits for you would, and unknown that it is not known.
-	added, waits, unknown bool
-}
-
-// Value returns the sum in cents, nil when it is not known: when one of its
-// rows could not be read exactly, or when it has none, but one waits for
-// you or may be missing.
-func (s Sum) Value() *int64 {
-	if s.unknown {
-		return nil
-	}
-	return &s.cents
-}
-
-// Any reports whether a row adds to the sum, or waits to.
-func (s Sum) Any() bool { return s.added || s.waits }
-
-func (s *Sum) add(o Sum) {
-	*s = Sum{s.cents + o.cents, s.added || o.added, s.waits || o.waits, s.unknown || o.unknown}
-}
-
 // sumOf returns what a row of cents adds: nothing when they are 0, and a sum
 // that is not known when they are nil.
 func sumOf(cents *int64) Sum {
@@ -71,11 +46,9 @@ func (in *Income) add(o Income) {
 	}
 }
 
-// settle makes the figures not known that have no row but may lack one: one
-// that waits, or, unless whole, one that the store does not hold.
 func (in *Income) settle(whole bool) {
-	for i, s := range in {
-		in[i].unknown = s.unknown || !s.added && (s.waits || !whole)
+	for i := range in {
+		in[i].settle(whole)
 	}
 }
 
