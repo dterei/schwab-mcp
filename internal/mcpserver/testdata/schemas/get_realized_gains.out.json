@@ -1,0 +1,305 @@
+{
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string"
+    },
+    "as_of": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "cut": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "shown": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "shown",
+          "total"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "from": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string"
+    },
+    "total": {
+      "type": "object",
+      "properties": {
+        "lots": {
+          "type": "integer"
+        },
+        "lots_not_known": {
+          "type": "integer"
+        },
+        "proceeds": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "cost": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "disallowed_loss": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "gain": {
+          "type": [
+            "null",
+            "number"
+          ]
+        }
+      },
+      "required": [
+        "lots",
+        "lots_not_known",
+        "proceeds",
+        "cost",
+        "disallowed_loss",
+        "gain"
+      ],
+      "additionalProperties": false
+    },
+    "accounts": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "account_hash": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nickname": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "store_ref": {
+            "type": "string"
+          },
+          "lots": {
+            "type": "integer"
+          },
+          "lots_not_known": {
+            "type": "integer"
+          },
+          "proceeds": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "cost": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "disallowed_loss": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "gain": {
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "account",
+          "account_hash",
+          "nickname",
+          "store_ref",
+          "lots",
+          "lots_not_known",
+          "proceeds",
+          "cost",
+          "disallowed_loss",
+          "gain"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "terms": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string"
+          },
+          "lots": {
+            "type": "integer"
+          },
+          "lots_not_known": {
+            "type": "integer"
+          },
+          "proceeds": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "cost": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "disallowed_loss": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "gain": {
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "term",
+          "lots",
+          "lots_not_known",
+          "proceeds",
+          "cost",
+          "disallowed_loss",
+          "gain"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "symbols": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lots": {
+            "type": "integer"
+          },
+          "lots_not_known": {
+            "type": "integer"
+          },
+          "proceeds": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "cost": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "disallowed_loss": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "gain": {
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "symbol",
+          "lots",
+          "lots_not_known",
+          "proceeds",
+          "cost",
+          "disallowed_loss",
+          "gain"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "source",
+    "as_of",
+    "warnings",
+    "cut",
+    "from",
+    "to",
+    "total",
+    "accounts",
+    "terms",
+    "symbols"
+  ],
+  "additionalProperties": false
+}

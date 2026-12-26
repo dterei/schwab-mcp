@@ -320,6 +320,17 @@ func TestGainsInDoubt(t *testing.T) {
 	}
 }
 
+// The MCP server's get_realized_gains gives what gains -json does.
+func TestGainsAgreesWithMCP(t *testing.T) {
+	agreesWithMCP(t, "gains", "get_realized_gains", map[any]any{
+		"not_whole": "store_coverage_partial", "no_gain": "rows_to_check", "not_in_newer": "rows_to_check",
+	}, func(dir string) {
+		gainsStore(t, dir)
+		mustRun(t, "import", writeFile(t, dir, "lots-4.csv", lotsCSV("XXXX-0135 as of Mon Jul 20  10:47:12 EDT 2026 from 06/01/2026 to 06/01/2026",
+			[8]string{"", "06/01/2026", "1", "$10.00", "$9.00", "$1.00"}))) // it names no symbol and no term
+	})
+}
+
 // A report without lots has no blank group; and no name or text sends the
 // terminal a control character.
 func TestGainsWithoutLots(t *testing.T) {

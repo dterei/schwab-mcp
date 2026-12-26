@@ -9,10 +9,10 @@ import (
 )
 
 // A tool that gives a report of the local history over a period, as a
-// command of schwabtx adds it up (get_income), takes these arguments and
-// makes this one read of the store. It asks Schwab only for the accounts'
-// hashes and nicknames, through the account directory, and picks, names and
-// masks the accounts as get_value_history does.
+// command of schwabtx adds it up (get_income, get_realized_gains), takes
+// these arguments and makes this one read of the store. It asks Schwab only
+// for the accounts' hashes and nicknames, through the account directory, and
+// picks, names and masks the accounts as get_value_history does.
 
 // reportArgs are the arguments of a report.
 var reportArgs = map[string]argRule{

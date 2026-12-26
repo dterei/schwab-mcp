@@ -856,10 +856,10 @@ func (c *call) valueSeries(ctx context.Context, in *history.ValuationInput, q va
 	return s, nil
 }
 
-// valueTimedOut returns err, a failure of the work of get_value_history,
-// get_performance or get_income, or, when the call's budget has ended, the
-// failure timed_out, which says that the local history, and not Schwab,
-// took the time.
+// valueTimedOut returns err, a failure of the work of get_value_history or
+// get_performance or of a report's read (readReport), or, when the call's
+// budget has ended, the failure timed_out, which says that the local
+// history, and not Schwab, took the time.
 func (c *call) valueTimedOut(ctx context.Context, err error) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return c.failf(codeTimedOut, "Working out these days' values from the local history took longer than a call's %s; "+

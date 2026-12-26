@@ -66,7 +66,7 @@ type Options struct {
 	// onValueStep is told of each step of the valuation work of
 	// get_value_history and get_performance as it begins, on the work's
 	// goroutine (valueStep), so that a test can stall the work in a step,
-	// or end the call's context there; and of get_income's read.
+	// or end the call's context there; and of a report's read (readReport).
 	onValueStep func(step string)
 }
 
@@ -159,6 +159,7 @@ func New(o Options) (*Server, error) {
 	s.registerValues()
 	s.registerPerformance()
 	s.registerIncome()
+	s.registerGains()
 	return s, nil
 }
 

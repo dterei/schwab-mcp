@@ -2893,7 +2893,8 @@ A warning names the days, or the lots with their sums and first five refs:
 
 `-json` is as Income's, but with `terms` (each `term`: `short`, `long` or
 `not_said`) for `months`, and with the figures `lots`, `lots_not_known`,
-`proceeds`, `cost`, `disallowed_loss` and `gain`.
+`proceeds`, `cost`, `disallowed_loss` and `gain`. The MCP tool
+[`get_realized_gains`](mcp.md#the-tools) gives the same figures and warnings.
 
 What could mislead: a day that an export covers is taken to have all its
 lots. A loss closed in the 30 days before its export can still be disallowed,

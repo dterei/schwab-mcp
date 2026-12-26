@@ -1,0 +1,101 @@
+{
+  "source": "store",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "store_coverage_partial",
+      "message": "Schwab ...135: no Realized Gain/Loss export covers 2026-07-06 to 2026-11-12, when holdings may have closed, so lots may be missing: export the Lot Details of those days, or of a longer period if they have none, then schwabtx import FILE"
+    },
+    {
+      "code": "rows_to_check",
+      "message": "Schwab ...135: gain not known, so in no sum: the export lacks the proceeds, the cost or a wash sale's disallowed loss, or that loss does not fit them: proceeds 250.00 (L3582f126.7, L3582f126.6)"
+    },
+    {
+      "code": "rows_to_check",
+      "message": "Schwab ...135: counted at proceeds less cost plus the disallowed loss, though the export gives another gain (schwabtx status REF shows it): proceeds 31.00, gain 1.00 (L3582f126.8)"
+    }
+  ],
+  "cut": [],
+  "from": "2026-01-01",
+  "to": "2026-11-12",
+  "total": {
+    "lots": 8,
+    "lots_not_known": 2,
+    "proceeds": 383.00,
+    "cost": 451.66,
+    "disallowed_loss": 10.00,
+    "gain": -58.66
+  },
+  "accounts": [
+    {
+      "account": "...135",
+      "account_hash": "742C51B544655B85F41224019A82CD7AB3C6BABDB67BF80531E82B306CB5F691",
+      "nickname": "Individual",
+      "store_ref": "A1",
+      "lots": 8,
+      "lots_not_known": 2,
+      "proceeds": 383.00,
+      "cost": 451.66,
+      "disallowed_loss": 10.00,
+      "gain": -58.66
+    }
+  ],
+  "terms": [
+    {
+      "term": "short",
+      "lots": 6,
+      "lots_not_known": 1,
+      "proceeds": 233.00,
+      "cost": 351.66,
+      "disallowed_loss": 10.00,
+      "gain": -108.66
+    },
+    {
+      "term": "long",
+      "lots": 2,
+      "lots_not_known": 1,
+      "proceeds": 150.00,
+      "cost": 100.00,
+      "disallowed_loss": 0.00,
+      "gain": 50.00
+    }
+  ],
+  "symbols": [
+    {
+      "symbol": "XYZ",
+      "lots": 4,
+      "lots_not_known": 0,
+      "proceeds": 202.00,
+      "cost": 321.66,
+      "disallowed_loss": 10.00,
+      "gain": -109.66
+    },
+    {
+      "symbol": "ABCD",
+      "lots": 2,
+      "lots_not_known": 0,
+      "proceeds": 181.00,
+      "cost": 130.00,
+      "disallowed_loss": 0.00,
+      "gain": 51.00
+    },
+    {
+      "symbol": "QRS",
+      "lots": 1,
+      "lots_not_known": 1,
+      "proceeds": null,
+      "cost": null,
+      "disallowed_loss": null,
+      "gain": null
+    },
+    {
+      "symbol": "WXYZ",
+      "lots": 1,
+      "lots_not_known": 1,
+      "proceeds": null,
+      "cost": null,
+      "disallowed_loss": null,
+      "gain": null
+    }
+  ]
+}
