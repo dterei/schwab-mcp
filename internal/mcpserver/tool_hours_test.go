@@ -275,35 +275,40 @@ func TestMarketHoursPages(t *testing.T) {
 // the pages that follow hold the rest, and no date is asked twice.
 func TestMarketHoursPartial(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, withOptions(func(o *Options) { o.CallTimeout = time.Second }), withFake(func(f *schwabtest.Server) {
+	// The fake, and no clock, leaves a call only its reserve: as it is
+	// asked for the third date, and for the sixth.
+	var c *call
+	e := newEnv(t, withFake(func(f *schwabtest.Server) {
 		f.OnAPI(func(r *http.Request) {
-			if r.Pattern == string(schwabtest.MarketsRoute) {
-				time.Sleep(150 * time.Millisecond)
+			if d := r.URL.Query().Get("date"); d == "2026-11-15" || d == "2026-11-18" {
+				c.deadline = time.Now().Add(c.reserve())
 			}
 		})
 	}))
-	args := map[string]any{"from": "2026-11-13", "to": "2026-11-26", "limit": 14}
-	first := e.call("get_market_hours", args)
-	firstDates, _ := daysOf(first)
-	if first.isError || first.value["complete"] != false || !slices.Contains(first.warnings(), "partial") ||
-		len(firstDates) == 0 || len(firstDates) >= 14 || first.value["next_cursor"] == nil {
-		t.Fatalf("a page cut short: %.600s", first.text)
-	}
-	dates := firstDates
-	r := first
-	for range 14 {
-		cur, _ := r.value["next_cursor"].(string)
-		if cur == "" {
-			break
+	in := getMarketHoursIn{From: "2026-11-13", To: "2026-11-26", Limit: 14}
+	var dates []string
+	for _, want := range []int{3, 3, 8} {
+		c = &call{
+			s: e.srv, tool: "get_market_hours", mask: e.srv.mask, accounts: e.srv.accounts, store: e.srv.store,
+			now: testNow, budget: time.Minute, deadline: time.Now().Add(time.Minute),
 		}
-		args["cursor"] = cur
-		if r = e.call("get_market_hours", args); r.isError {
-			t.Fatal(r.text)
+		out, err := getMarketHours(t.Context(), c, in)
+		if err != nil {
+			t.Fatal(err)
 		}
-		ds, _ := daysOf(r)
-		dates = append(dates, ds...)
+		cut := want != 8
+		partial := slices.ContainsFunc(c.warnings, func(w warning) bool { return w.Code == "partial" })
+		if len(out.Days) != want || out.Complete == cut || partial != cut || (out.NextCursor != nil) != cut {
+			t.Fatalf("a page of %d dates, want %d: complete %v, cursor %v, warnings %v", len(out.Days), want, out.Complete, out.NextCursor, c.warnings)
+		}
+		for _, d := range out.Days {
+			dates = append(dates, string(d.Date))
+		}
+		if cut {
+			in.Cursor = string(*out.NextCursor)
+		}
 	}
-	if len(dates) != 14 || dates[13] != "2026-11-26" || !slices.IsSorted(dates) || len(slices.Compact(slices.Clone(dates))) != 14 {
+	if dates[13] != "2026-11-26" || !slices.IsSorted(dates) || len(slices.Compact(slices.Clone(dates))) != 14 {
 		t.Errorf("the pages hold %q", dates)
 	}
 	if n := asked(e, schwabtest.MarketsRoute); n != 14 {
