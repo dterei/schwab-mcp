@@ -182,40 +182,14 @@ warnings (3)
 	}
 }
 
-// incomeLines returns what income -json printed as lines, null as - and a
-// field left out as ?: the days; the table's lines, with one space between
-// their cells, an account's after its id and number; and each warning's.
+// incomeLines returns the reportLines of what income -json printed.
 func incomeLines(t *testing.T, js string) []string {
 	t.Helper()
-	line := func(v any, keys ...string) string {
-		var words []string
-		for _, k := range keys {
-			word := "?"
-			if x, ok := v.(map[string]any)[k]; ok && x == nil {
-				word = "-"
-			} else if ok {
-				word = fmt.Sprint(x)
-			}
-			words = append(words, word)
-		}
-		return strings.Join(words, " ")
-	}
 	var figures []string
 	for _, name := range history.IncomeNames {
 		figures = append(figures, strings.ReplaceAll(name, " ", "_"))
 	}
-	r := decodeJSON(t, js).(map[string]any)
-	lines := []string{line(r, "from", "to")}
-	for _, list := range [][]string{{"accounts", "account_id", "account", "label"}, {"months", "month"}, {"symbols", "symbol"}} {
-		for _, x := range r[list[0]].([]any) {
-			lines = append(lines, line(x, slices.Concat(list[1:], figures)...))
-		}
-	}
-	lines = append(lines, "total "+line(r["total"], figures...))
-	for _, x := range r["warnings"].([]any) {
-		lines = append(lines, line(x, "account_id", "code", "from", "to", "refs", "text"))
-	}
-	return lines
+	return reportLines(t, js, figures...)
 }
 
 // The MCP server's get_income gives the days, the figures and the warnings

@@ -11,8 +11,8 @@ This page is the reference: what the store holds and where, how it is
 opened and written, the commands with what they print, importing
 schwab.com's files and the snapshot file, counting each transaction once and
 settling what the store flags, exports, Schwab's daily prices, each day's
-value, the income of a period, backups, privacy, the views that later
-milestones read, and the tests' time. The
+value, the income and the realized gains of a period, backups, privacy, the
+views that later milestones read, and the tests' time. The
 commands' flags are in the [CLI's README](../cmd/schwabtx/README.md#the-store),
 and what schwab.com's exports hold is in [Schwab's exports](schwab-exports.md).
 
@@ -917,7 +917,7 @@ key may hold colons and so end as another key's subject would), an account
 | `reject` | a file transaction | an API transaction, `auto` | keeps that link from forming | `C… -reject T…` |
 | `action` | an action | `count`, `hold`, `auto` | whether held-out rows of that action count | `-action LABEL -policy count\|hold` |
 | `security` | a key; the day from which its security was worth nothing (`worthless:k:…`) | `same` or `differ` another key, `auto`; a day, `auto` | that two keys are one security, or two; the day from which the key's security was worth nothing, as a delisted one that Schwab values at 0, which a valuation of every account's days takes, the security's whatever key of it is decided, and the derivation does not read | `K:… -same K:…`, `-differ K:…`, `-auto`; `K:… -worthless DATE` |
-| `account` | an account; its start (`acct:1:start`) and its end (`acct:1:end`) | its kind, `auto`; a day, `auto` | the account's kind (taxable, ira, roth, ...); the day it started, before which it held nothing, and the day, after its start, that it emptied, from which every day is worth 0, which a valuation of its days and `schwabtx income` take and the derivation does not read | `A… -kind TEXT`, `-start DATE`, `-end DATE` |
+| `account` | an account; its start (`acct:1:start`) and its end (`acct:1:end`) | its kind, `auto`; a day, `auto` | the account's kind (taxable, ira, roth, ...); the day it started, before which it held nothing, and the day, after its start, that it emptied, from which every day is worth 0, which a valuation of its days, `schwabtx income` and `gains` take and the derivation does not read | `A… -kind TEXT`, `-start DATE`, `-end DATE` |
 | `completeness` | a file | `complete`, `filtered`, `auto` | the file's completeness; `filtered` on a `-json` file withdraws its `api_file` coverage; refused for a Realized export, of which it is not said | `F… -completeness complete\|filtered` |
 | `file_account` | a file | an account, `auto` | the account the file is for, in place of the one at import; both accounts are derived again | `F… -account ACCOUNT` |
 | `file_range` | a file | a range, `auto` | the dates the file covers, for a file that states none (refused for one that states its own) | `F… -from DATE -to DATE`, `F… -range auto` |
@@ -2836,6 +2836,74 @@ fees as positive, and a return of capital as a `dividend`. A security goes
 by its ticker, or else its CUSIP or the store's key: BRK.B and BRK/B are two
 lines, two companies that had one ticker are one, and an option on a future,
 or on a symbol such as BRK.B, can have a line of its own.
+
+## Realized gains
+
+`schwabtx gains` prints the gains that your accounts realized on the lots
+closed over a period: by account, by term, by symbol, the largest gain first,
+whatever its sign, and in total. It adds up the lots of your Realized
+Gain/Loss exports, each once, as the newest export that has it shows it. The
+period, and an option's line, are as in [Income](#income).
+
+A lot's gain is its proceeds less its cost, both after trade fees, plus the
+loss that a wash sale disallows, as on Form 8949: the same whether the export
+writes a wash sale's own gain with that loss or without it. Its term is the
+export's word. A lot without proceeds or a cost, as for shares moved in, or a
+wash sale at a loss that does not say how much is disallowed, or says more
+than the loss, has no known gain: it is counted, but in no sum.
+
+A newer export of a lot's day may lack it. If that one has as many shares of
+its symbol closed on the day as the lot's own export, as after a wash sale
+split the lot, its lots stand for it; if not, the lot counts, and a warning
+names it.
+
+A sum is `-`, never 0.00, when no lot adds to it, but one is not known or may
+be missing. Lots may be missing from days that no Realized Gain/Loss export
+covers, unless the ledger holds them whole, as Income asks, and no row of it
+closes a holding on them. Of ...398, after a newer export split its lot of 10
+ABCD into a wash sale of 4 and a lot of 6 (from `TestGainsTakenBack`):
+
+```
+realized gains of the lots closed from 2026-01-01 to 2026-10-07
+
+               lots  not known  proceeds     cost  disallowed    gain
+Schwab ...398     4          0   1000.00  1071.30       60.00  -11.30
+
+short term        4          0   1000.00  1071.30       60.00  -11.30
+
+ABCD              3          0    800.00   920.00       60.00  -60.00
+XYZ               1          0    200.00   151.30        0.00   48.70
+
+total             4          0   1000.00  1071.30       60.00  -11.30
+
+gain is proceeds less cost, plus the loss that wash sales disallow; a lot not known is in no sum
+```
+
+A warning names the days, or the lots with their sums and first five refs:
+
+| Code | What it says | What settles it |
+| --- | --- | --- |
+| `not_whole` | days that may lack lots | an export of their Lot Details, or of a longer period if they have none, since an export without a lot covers no day; or, if no holding closed on them, a complete History export from the last transaction before them on |
+| `undated_rows` | an export has lots without a date, which are in no figure | another export of its days, then `schwabtx import -forget F…` of the first |
+| `no_gain` | lots whose gain is not known | another export of their days, if Schwab has since filled in what this one lacks; else nothing |
+| `not_in_newer` | lots that count, though a newer export of their day lacks them | an export of the days of each file that has the lot, which `schwabtx status L…` names; if it lacks the lot too, `schwabtx import -forget F…` of each of those files |
+| `sources_differ` | lots that count, though your exports disagree about what they are lots of | `schwabtx edit K:… -same K:…`, if they are one security, as after a change of ticker; else `-differ`, which counts each and leaves the warning; `schwabtx status L…` shows how they disagree |
+| `gain_differs` | lots whose export gives another gain | nothing: ours counts |
+| `no_account` | the store holds no account | `schwabtx import` |
+
+`-json` is as Income's, but with `terms` (each `term`: `short`, `long` or
+`not_said`) for `months`, and with the figures `lots`, `lots_not_known`,
+`proceeds`, `cost`, `disallowed_loss` and `gain`.
+
+What could mislead: a day that an export covers is taken to have all its
+lots. A loss closed in the 30 days before its export can still be disallowed,
+so export those days again later. Income's net takes trade fees too, so net
+and gains, added up, count them twice; that proceeds and cost are after them
+in every export rests on [one sample](schwab-exports.md#the-realized-gainloss-export).
+Cash in lieu that the API words as a dividend is in both reports until
+`schwabtx edit T… -category sell`. The open profit or loss of what you hold
+now is in `schwabtx positions`: do not add the two, which are of different
+moments. For a tax return, Schwab's Form 1099-B counts, not this.
 
 ## Backup and restore
 
