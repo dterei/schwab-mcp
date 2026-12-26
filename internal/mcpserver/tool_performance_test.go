@@ -1515,6 +1515,13 @@ func TestPerformanceAccounts(t *testing.T) {
 // did not pick.
 func TestPerformanceStoreGrows(t *testing.T) {
 	t.Parallel()
+	storeGrows(t, "get_performance")
+}
+
+// storeGrows checks of tool what TestPerformanceStoreGrows says of
+// get_performance.
+func storeGrows(t *testing.T, tool string) {
+	t.Helper()
 	empty, err := emptyValues()
 	if err != nil {
 		t.Fatal(err)
@@ -1530,7 +1537,7 @@ func TestPerformanceStoreGrows(t *testing.T) {
 			hookErr = importOne(t.Context(), path)
 		}
 	}))
-	r := e.call("get_performance", `{}`)
+	r := e.call(tool, `{}`)
 	if hookErr != nil {
 		t.Fatal(hookErr)
 	}

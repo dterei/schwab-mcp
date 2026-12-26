@@ -1,0 +1,385 @@
+{
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string"
+    },
+    "as_of": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "cut": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "shown": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "shown",
+          "total"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "from": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string"
+    },
+    "total": {
+      "type": "object",
+      "properties": {
+        "dividends": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "interest": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "interest_paid": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "tax": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "fees": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "trade_fees": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "net": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "return_of_capital": {
+          "type": [
+            "null",
+            "number"
+          ]
+        }
+      },
+      "required": [
+        "dividends",
+        "interest",
+        "interest_paid",
+        "tax",
+        "fees",
+        "trade_fees",
+        "net",
+        "return_of_capital"
+      ],
+      "additionalProperties": false
+    },
+    "accounts": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "account_hash": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nickname": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "store_ref": {
+            "type": "string"
+          },
+          "dividends": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "interest": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "interest_paid": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "tax": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "fees": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "trade_fees": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "net": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "return_of_capital": {
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "account",
+          "account_hash",
+          "nickname",
+          "store_ref",
+          "dividends",
+          "interest",
+          "interest_paid",
+          "tax",
+          "fees",
+          "trade_fees",
+          "net",
+          "return_of_capital"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "months": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "dividends": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "interest": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "interest_paid": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "tax": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "fees": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "trade_fees": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "net": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "return_of_capital": {
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "month",
+          "dividends",
+          "interest",
+          "interest_paid",
+          "tax",
+          "fees",
+          "trade_fees",
+          "net",
+          "return_of_capital"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "symbols": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dividends": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "interest": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "interest_paid": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "tax": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "fees": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "trade_fees": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "net": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "return_of_capital": {
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "symbol",
+          "dividends",
+          "interest",
+          "interest_paid",
+          "tax",
+          "fees",
+          "trade_fees",
+          "net",
+          "return_of_capital"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "source",
+    "as_of",
+    "warnings",
+    "cut",
+    "from",
+    "to",
+    "total",
+    "accounts",
+    "months",
+    "symbols"
+  ],
+  "additionalProperties": false
+}
