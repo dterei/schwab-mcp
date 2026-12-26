@@ -68,6 +68,7 @@ func TestIncome(t *testing.T) {
 	store := newStoreFile(t)
 	for args, want := range map[string]string{
 		"61803398":         `unexpected argument "...398"`,
+		"-from 2026-02-30": `-from "...230" is not a date: give YYYY-MM-DD or MM/DD/YYYY`,
 		"-to 2026-02-30":   `-to "...230" is not a date: give YYYY-MM-DD or MM/DD/YYYY`,
 		"-account 999":     `no account in the store matches -account "999"`,
 		"-from 10/08/2026": "-from 2026-10-08 is after the last day, 2026-10-07",

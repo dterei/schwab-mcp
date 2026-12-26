@@ -2940,14 +2940,15 @@ hold an account number.
 
 A `history.Reader` reads these views and, beside them, only columns of the
 tables that hold no account number: the store's versions, each entry's
-status, which files are filtered, and, for `Reader.ValuationInput`, your
-decisions, the entries' flags and quantities, the securities' keys, the
-snapshots' fields and positions, and the price evidence. It reads the
-accounts' full numbers in one read of its own, for a program that masks
-them. `Reader.Ledger` is the paged read of the ledger: newest first, by
-day, time, ref and account, which is a total order, since a ref is unique
-within an account only, so that a page that starts after the last row of
-the one before repeats and skips no row.
+status, which files are filtered; for `Reader.Income` and
+`Reader.ValuationInput`, your decisions; and for `Reader.ValuationInput`, the
+entries' flags and quantities, the securities' keys, the snapshots' fields
+and positions, and the price evidence. It reads the accounts' full numbers
+in one read of its own, for a program that masks them. `Reader.Ledger` is
+the paged read of the ledger: newest first, by day, time, ref and account,
+which is a total order, since a ref is unique within an account only, so
+that a page that starts after the last row of the one before repeats and
+skips no row.
 It chooses in the same read transaction which accounts it reads: one
 marked `IfWhole` only when its `api` and `file` coverage, merged where runs
 meet or overlap, holds every day asked, and any other whatever its

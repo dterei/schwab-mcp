@@ -710,8 +710,8 @@ positive and money paid negative, and `net` is the sum of the columns before
 it, the commissions and fees of trades among them; a return of capital, which
 is no income, stands after it. A figure is `-`, never 0.00, when it is not
 known, as in a month that no export covers. The warnings under the table name
-the days that may lack transactions, and the transactions in doubt, each with
-what settles it. [docs/store.md](../../docs/store.md#income) has the rules.
+the days that may lack transactions, and the transactions in doubt.
+[docs/store.md](../../docs/store.md#income) has the rules.
 
 ```
 -store PATH       the store's file
