@@ -21,6 +21,7 @@
 //	schwabtx flows           the cash that came into each account from outside it, or left it
 //	schwabtx values          what each account was worth at the end of each day
 //	schwabtx perf            each account's return over a period, and the total's
+//	schwabtx income          dividends, interest, taxes and fees, by account, month and symbol
 //	schwabtx store           check, rebuild, back up or restore the store
 //	schwabtx prices          ask Schwab for the daily prices of what the accounts held, into the store
 package main
@@ -168,6 +169,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return runValues(ctx, args, stdout, stderr)
 	case "perf":
 		return runPerf(ctx, args, stdout, stderr)
+	case "income":
+		return runIncome(ctx, args, stdout, stderr)
 	case "prices":
 		return runPrices(ctx, args, stdout, stderr)
 	case "store":
@@ -206,6 +209,8 @@ commands use without a login:
                         has no value
   schwabtx perf         each account's return over a period, and the total's, or why
                         there is none
+  schwabtx income       dividends, interest, taxes and fees over a period, by account,
+                        month and symbol
   schwabtx store        check, rebuild, back up or restore the store
 
 and one that logs in to fill it:

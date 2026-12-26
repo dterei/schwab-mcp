@@ -1028,7 +1028,7 @@ func TestUsage(t *testing.T) {
 	for _, want := range []string{
 		"schwabtx login ", "schwabtx setup ", "schwabtx [flags] ", "schwabtx accounts ", "schwabtx positions ", "schwabtx balances ",
 		"schwabtx snapshot ", "schwabtx import ", "schwabtx status ", "schwabtx edit ", "schwabtx export ", "schwabtx values ", "schwabtx perf ",
-		"schwabtx store ",
+		"schwabtx income ", "schwabtx store ",
 		`"schwabtx <command> -h"`, "SCHWAB_STORE_FILE",
 	} {
 		if !strings.Contains(stdout, want) {
@@ -1054,6 +1054,7 @@ func TestUsage(t *testing.T) {
 		{"export", "-h"},
 		{"values", "-h"},
 		{"perf", "-h"},
+		{"income", "-h"},
 		{"store", "-h"},
 		{"store", "check", "-h"},
 	} {
@@ -1075,7 +1076,7 @@ func TestUsage(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		where = "%LocalAppData%"
 	}
-	for _, cmd := range []string{"import", "status", "edit", "export", "values", "perf", "store"} {
+	for _, cmd := range []string{"import", "status", "edit", "export", "values", "perf", "income", "store"} {
 		if _, stderr, _ := runTx(t, cmd, "-h"); !strings.Contains(stderr, "history.db in schwabtx's folder of "+where+")") {
 			t.Errorf("%s -h does not say the store is in %s:\n%s", cmd, where, stderr)
 		}

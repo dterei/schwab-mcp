@@ -369,6 +369,7 @@ schwabtx prices                    # Schwab's daily prices of what your accounts
 schwabtx values                    # what each account was worth at the end of each day
 schwabtx values -gaps              # why a day has no value, each with the command that fills it
 schwabtx perf                      # each account's return over a period, and the total's
+schwabtx income                    # dividends, interest, taxes and fees, by account, month and symbol
 schwabtx store backup ~/history-backup.db
 ```
 
@@ -684,6 +685,36 @@ schwabtx perf -account A3 -from 2025-12-31 -to 2026-06-30 # A3's first half of 2
 schwabtx perf -json > perf.json                           # the same returns, for a script to read
 ```
 
+### schwabtx income
+
+```
+schwabtx income [-store PATH] [-account ACCOUNTS] [-from DATE] [-to DATE] [-json]
+```
+
+Prints the dividends and interest that your accounts received over a period,
+and the interest, taxes and fees that they paid: by account, by month, by
+symbol, an option under its underlying, and in total. Money received is
+positive and money paid negative, and `net` is the sum of the columns before
+it, the commissions and fees of trades among them; a return of capital, which
+is no income, stands after it. A figure is `-`, never 0.00, when it is not
+known, as in a month that no export covers. The warnings under the table name
+the days that may lack transactions, and the transactions in doubt, each with
+what settles it. [docs/store.md](../../docs/store.md#income) has the rules.
+
+```
+-store PATH       the store's file
+-account ACCOUNTS only these accounts, comma-separated (default: all)
+-from DATE        the first day (default: 1 January of the last day's year)
+-to DATE          the last day (default: yesterday; a later day is taken as yesterday)
+-json             print the figures and the warnings as JSON
+```
+
+```sh
+schwabtx income                                             # this year, to yesterday
+schwabtx income -to 2025-12-31                              # the whole of 2025
+schwabtx income -account A3 -from 2026-06-01 -to 2026-06-30 # A3's June
+```
+
 ### schwabtx prices
 
 ```
@@ -802,9 +833,9 @@ stores copied from a new one: imports of snapshots, `-json` output and
 History exports, what status reviews and edit settles, exports, backups and
 restores, the store's own files refused as inputs and outputs, `prices`
 against the fake's daily bars and refusals, `values` of a consistent store
-and of the demo store to the cent, `perf` of the consistent store, and no
-full account number in their output. They also run the scheduler
-scripts as a scheduler would: `snapshot.sh` on Linux and macOS,
+and of the demo store to the cent, `perf` of the consistent store, `income`
+of two accounts, and no full account number in their output. They also run the
+scheduler scripts as a scheduler would: `snapshot.sh` on Linux and macOS,
 `snapshot.ps1` with each PowerShell on Windows.
 
 ## Open questions

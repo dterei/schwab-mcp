@@ -84,7 +84,7 @@ current as of October 2026.
 
 ```
 cmd/schwabtx/            CLI: login, snapshot, import, sync, status, edit,
-                         export, flows, prices, values, quick lookups
+                         export, flows, prices, values, income, quick lookups
 cmd/schwab-mcp/          MCP server (stdio; streamable HTTP later)
 
 internal/filelock/       file locks across processes, for the token file
@@ -95,12 +95,12 @@ internal/schwab/schwabtest/
                          the fake Schwab server that the tests run against,
                          and its fixtures
 internal/history/        local SQLite store, sync, cash-flow classification,
-                         CSV import, export
+                         income, CSV import, export
 internal/nyse/           the NYSE's sessions, for the market date of each
                          snapshot
 internal/valuation/      each account's value at the end of each day, exact,
                          rebuilt or missing, worked out from the store
-internal/perf/           TWR, MWR/IRR, income
+internal/perf/           TWR, MWR/IRR
 internal/mcpserver/      MCP tools, resources and prompts over the above
 ```
 

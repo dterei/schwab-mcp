@@ -15,10 +15,10 @@ looks up your accounts, positions and balances, saves snapshots of your
 positions and balances, and keeps your history in a local store, from those
 snapshots, Schwab's own transactions and the files you export from
 schwab.com, each transaction counted once, which it exports for your
-calculators and values at the end of each day; and a read-only MCP server
-that answers an AI assistant about your accounts, balances, positions,
-transactions and orders, and what they were worth each day and their returns,
-from Schwab and from that store.
+calculators and values at the end of each day, and whose income, taxes and
+fees it adds up; and a read-only MCP server that answers an AI assistant
+about your accounts, balances, positions, transactions and orders, and what
+they were worth each day and their returns, from Schwab and from that store.
 
 This project is not affiliated with, endorsed by or supported by Charles
 Schwab & Co.
@@ -38,6 +38,7 @@ Schwab & Co.
 | Market data in the MCP server (milestone 3): quotes, price history, option chains and expirations, instrument search and fundamentals, market hours, movers | Works, not yet tried against a real account |
 | [`schwabtx flows`](docs/store.md#cash-flows), [`prices`](docs/store.md#prices) and [`values`](docs/store.md#values) (milestone 4): the cash flows into and out of your accounts; Schwab's daily prices, kept in the store; and what each account and their total was worth at the end of each day, exact from a snapshot, rebuilt through the transactions, or missing with why and what fills it, with the gain over the days | Works, not yet tried against a real account |
 | [`schwabtx perf`](docs/store.md#performance) (milestone 4): each account's time-weighted and money-weighted return over a period, and their total's, each with its rate a year over a year or more, or why it has none and what fixes it | Works, not yet tried against a real account |
+| [`schwabtx income`](docs/store.md#income) (milestone 4): the dividends and interest that your accounts received over a period, and the interest, taxes and fees they paid, by account, month and symbol, or why a figure is not known and what settles it | Works, not yet tried against a real account |
 
 The [roadmap](docs/ROADMAP.md) has the plan and the full feature list,
 [docs/store.md](docs/store.md) describes the store and its commands,
