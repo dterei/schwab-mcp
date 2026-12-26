@@ -58,7 +58,8 @@ type reportInput struct {
 	// rows are the days' rows that count, or that wait for you.
 	rows []LedgerRow
 	// linked are the History rows that API rows are linked to, by the
-	// latter: of several, the one with the most cash.
+	// latter: of several, one whose Action says close or cover, else the one
+	// with the most cash.
 	linked map[portableKey]linkedRow
 	// undated are the History files with rows without a date, which make
 	// no transaction, by account.
@@ -109,11 +110,9 @@ func readReport(r *rtx, q ReportQuery) (*reportInput, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ids []int64
 	for _, a := range all {
 		if set[a.id] {
 			in.accounts = append(in.accounts, newReportAccount(q, a, lives[lifeSubject(a.id, "start")], lives[lifeSubject(a.id, "end")]))
-			ids = append(ids, a.id)
 		}
 	}
 	if in.coverage, err = exportCoverage(r, sql.NullInt64{}); err != nil {
@@ -128,7 +127,7 @@ func readReport(r *rtx, q ReportQuery) (*reportInput, error) {
 		return err
 	}, entrySelect+` WHERE (e.counted = 1 OR e.counted_why IN ('held_out', 'uncertain') OR e.flags LIKE '%linked_api_uncounted%')
 		AND e.day BETWEEN ? AND ? AND e.account_id IN (SELECT value FROM json_each(?)) ORDER BY e.day, e.account_id, e.ref`,
-		string(q.From), string(q.To), mustJSON(ids)); err != nil {
+		string(q.From), string(q.To), in.ids()); err != nil {
 		return nil, err
 	}
 	if err := queryEach(w, func(rows *sql.Rows) error {
@@ -138,7 +137,8 @@ func readReport(r *rtx, q ReportQuery) (*reportInput, error) {
 		in.linked[k] = l
 		return err
 	}, `SELECT m.account_id, m.api_ref, e.category, coalesce(e.kind, '') FROM matches m
-		JOIN entries e ON e.account_id = m.account_id AND e.ref = m.file_ref ORDER BY abs(e.amount_cents), m.file_ref`); err != nil {
+		JOIN entries e ON e.account_id = m.account_id AND e.ref = m.file_ref
+		ORDER BY coalesce(lower(e.kind) IN ('buy to close', 'sell to close', 'buy to cover'), 0), abs(e.amount_cents), m.file_ref`); err != nil {
 		return nil, err
 	}
 	err = queryEach(w, func(rows *sql.Rows) error {
@@ -151,6 +151,15 @@ func readReport(r *rtx, q ReportQuery) (*reportInput, error) {
 		WHERE warnings LIKE '%undated_rows%' AND kind <> 'realized_csv' AND forgotten = 0 AND a <= b ORDER BY ref`,
 		string(q.From), string(q.To))
 	return in, err
+}
+
+// ids returns the accounts' ids as a list for json_each.
+func (in *reportInput) ids() string {
+	var ids []int64
+	for _, a := range in.accounts {
+		ids = append(ids, a.id)
+	}
+	return mustJSON(ids)
 }
 
 // action returns the Action, normalized, of the History row that x is or is
@@ -200,13 +209,14 @@ func (in *reportInput) missing(a reportAccount) (runs [][2]nytime.Date, warnings
 type Sum struct {
 	cents int64
 	// added says that a row that counts adds to it, waits that a row that
-	// waits for you would, and unknown that it is not known.
+	// waits for you, or a lot without a known gain, would, and unknown that it
+	// is not known.
 	added, waits, unknown bool
 }
 
 // Value returns the sum in cents, nil when it is not known: when one of its
-// rows could not be read exactly, or when it has none, but one waits for
-// you or may be missing.
+// rows could not be read exactly, or when it has none, but one waits or may
+// be missing.
 func (s Sum) Value() *int64 {
 	if s.unknown {
 		return nil
