@@ -1,0 +1,26 @@
+{
+  "source": "store",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "values_missing",
+      "message": "the store holds no account yet; schwabtx import adds the accounts of a snapshot or an export"
+    }
+  ],
+  "cut": [],
+  "from": "2026-01-01",
+  "to": "2026-11-12",
+  "total": {
+    "dividends": null,
+    "interest": null,
+    "interest_paid": null,
+    "tax": null,
+    "fees": null,
+    "trade_fees": null,
+    "net": null,
+    "return_of_capital": null
+  },
+  "accounts": [],
+  "months": [],
+  "symbols": []
+}

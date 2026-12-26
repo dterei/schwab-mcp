@@ -1,0 +1,292 @@
+{
+  "source": "store",
+  "as_of": "2026-11-13T16:40:00-05:00",
+  "warnings": [
+    {
+      "code": "store_coverage_partial",
+      "message": "Schwab ...135: no complete History export covers 2024-12-31 to 2025-07-05, so rows of those days, or late ones of the 5 days before, may be missing: export as JSON from the last transaction before them on, every type and no symbol, then schwabtx import -all-types FILE"
+    },
+    {
+      "code": "store_coverage_partial",
+      "message": "Schwab ...398: no complete History export covers 2024-04-01 to 2024-12-31, so rows of those days, or late ones of the 5 days before, may be missing: export as JSON from the last transaction before them on, every type and no symbol, then schwabtx import -all-types FILE; if the account opened in the period, export from its first transaction on, and schwabtx edit A2 -start its day"
+    },
+    {
+      "code": "store_waiting",
+      "message": "Schwab ...398: waiting for your decision, so in no figure (schwabtx status -review): dividends 4.00 (C2cdf9679.4)"
+    },
+    {
+      "code": "store_coverage_partial",
+      "message": "Schwab ...783: no complete History export covers 2024-04-01 to 2025-07-05, so rows of those days, or late ones of the 5 days before, may be missing: export as JSON from the last transaction before them on, every type and no symbol, then schwabtx import -all-types FILE; if the account opened in the period, export from its first transaction on, and schwabtx edit A3 -start its day"
+    }
+  ],
+  "cut": [],
+  "from": "2024-04-01",
+  "to": "2025-06-30",
+  "total": {
+    "dividends": 104.22,
+    "interest": 0.42,
+    "interest_paid": null,
+    "tax": -1.16,
+    "fees": null,
+    "trade_fees": -0.65,
+    "net": 102.83,
+    "return_of_capital": null
+  },
+  "accounts": [
+    {
+      "account": "...135",
+      "account_hash": "742C51B544655B85F41224019A82CD7AB3C6BABDB67BF80531E82B306CB5F691",
+      "nickname": "Individual",
+      "store_ref": "A1",
+      "dividends": 3.86,
+      "interest": 0.42,
+      "interest_paid": null,
+      "tax": -1.16,
+      "fees": null,
+      "trade_fees": null,
+      "net": 3.12,
+      "return_of_capital": null
+    },
+    {
+      "account": "...398",
+      "account_hash": "1C56D4AFB6D63159948EDC251323B17E5BDD4905D5174675786F7C637B43EA31",
+      "nickname": "Options & Margin",
+      "store_ref": "A2",
+      "dividends": 100.36,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": -0.65,
+      "net": 99.71,
+      "return_of_capital": null
+    },
+    {
+      "account": "...783",
+      "account_hash": "8C2F1DD750834DC72D2B65A2497B6A003E30CF6559B79586433150D303FDC9DA",
+      "nickname": "Contributory",
+      "store_ref": "A3",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    }
+  ],
+  "months": [
+    {
+      "month": "2024-04",
+      "dividends": 3.86,
+      "interest": 0.42,
+      "interest_paid": null,
+      "tax": -1.16,
+      "fees": null,
+      "trade_fees": null,
+      "net": 3.12,
+      "return_of_capital": null
+    },
+    {
+      "month": "2024-05",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    },
+    {
+      "month": "2024-06",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    },
+    {
+      "month": "2024-07",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    },
+    {
+      "month": "2024-08",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    },
+    {
+      "month": "2024-09",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    },
+    {
+      "month": "2024-10",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    },
+    {
+      "month": "2024-11",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    },
+    {
+      "month": "2024-12",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    },
+    {
+      "month": "2025-01",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": -0.65,
+      "net": -0.65,
+      "return_of_capital": null
+    },
+    {
+      "month": "2025-02",
+      "dividends": 4.00,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": 4.00,
+      "return_of_capital": null
+    },
+    {
+      "month": "2025-03",
+      "dividends": 96.36,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": 96.36,
+      "return_of_capital": null
+    },
+    {
+      "month": "2025-04",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    },
+    {
+      "month": "2025-05",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    },
+    {
+      "month": "2025-06",
+      "dividends": null,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": null,
+      "return_of_capital": null
+    }
+  ],
+  "symbols": [
+    {
+      "symbol": "AAPL",
+      "dividends": 96.36,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": 96.36,
+      "return_of_capital": null
+    },
+    {
+      "symbol": "XYZ",
+      "dividends": 4.00,
+      "interest": null,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": -0.65,
+      "net": 3.35,
+      "return_of_capital": null
+    },
+    {
+      "symbol": "BND",
+      "dividends": 3.86,
+      "interest": null,
+      "interest_paid": null,
+      "tax": -1.16,
+      "fees": null,
+      "trade_fees": null,
+      "net": 2.70,
+      "return_of_capital": null
+    },
+    {
+      "symbol": null,
+      "dividends": null,
+      "interest": 0.42,
+      "interest_paid": null,
+      "tax": null,
+      "fees": null,
+      "trade_fees": null,
+      "net": 0.42,
+      "return_of_capital": null
+    }
+  ]
+}

@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dterei/schwab-mcp/internal/history"
 )
@@ -213,6 +215,52 @@ func incomeLines(t *testing.T, js string) []string {
 		lines = append(lines, line(x, "account_id", "code", "from", "to", "refs", "text"))
 	}
 	return lines
+}
+
+// The MCP server's get_income gives the days, the figures and the warnings
+// of income -json, but for how the server names accounts and codes. A ref of
+// Schwab's, longer than an account number, is whole in both.
+func TestIncomeAgreesWithMCP(t *testing.T) {
+	f, tokenFile := setup(t)
+	f.addAccount("29470135", 1000, 0, testNow, time.Hour)
+	f.addAccount("61803398", 2000, 0, testNow, time.Hour)
+	doLogin(t)
+	store, dir := newStoreFile(t), t.TempDir()
+	incomeStore(t, dir)
+	mustRun(t, "import", "-account", "29470135", "-all-types", writeFile(t, dir, "transactions-3.json", cliJSON(t,
+		`{"activityId":73508262001,"time":"2026-08-12T19:30:00+0000","accountNumber":"29470135","type":"DIVIDEND_OR_INTEREST",`+
+			`"status":"VALID","tradeDate":"2026-08-12T04:00:00+0000","netAmount":5,"description":"Return of Capital~VFND","transferItems":[]}`)))
+	js, _ := mustRun(t, "income", "-json")
+	want, got := decodeJSON(t, js).(map[string]any), callTool(t, mcpClient(t, f, tokenFile, store), "get_income", nil)
+
+	labels := map[any]any{}
+	for _, x := range want["accounts"].([]any) {
+		a := x.(map[string]any)
+		labels[a["account_id"]] = a["label"]
+		a["store_ref"] = "A" + text(a["account_id"])
+		delete(a, "account_id")
+		delete(a, "label")
+	}
+	for _, x := range got["accounts"].([]any) {
+		delete(x.(map[string]any), "account_hash")
+		delete(x.(map[string]any), "nickname")
+	}
+	codes := map[any]any{
+		"not_whole": "store_coverage_partial", "waiting_row": "store_waiting", "sources_differ": "rows_to_check", "unknown_wording": "rows_to_check",
+	}
+	warnings := want["warnings"].([]any)
+	if len(warnings) != len(codes) {
+		t.Errorf("income -json gives %v, want a warning of each code of %v", warnings, codes)
+	}
+	for i, x := range warnings {
+		w := x.(map[string]any)
+		warnings[i] = map[string]any{"code": codes[w["code"]], "message": text(labels[w["account_id"]]) + ": " + text(w["text"])}
+	}
+	for k := range want {
+		if !reflect.DeepEqual(got[k], want[k]) {
+			t.Errorf("%s:\nget_income gives %v\nincome -json     %v", k, got[k], want[k])
+		}
+	}
 }
 
 // A report without rows has no blank group, and no column of returns of

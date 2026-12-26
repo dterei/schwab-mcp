@@ -2,11 +2,11 @@
 
 `schwab-mcp` is an [MCP](https://modelcontextprotocol.io) server that lets
 a model read your Charles Schwab accounts: their balances, positions,
-transactions and orders, and what they were worth each day and their
-returns, from Schwab's Trader API and from the local history that
-`schwabtx` keeps. A client starts it on your computer and speaks the
-protocol on its stdin and stdout: a desktop client, a command-line agent
-or an editor extension.
+transactions and orders, and what they were worth each day, their
+returns and their income, from Schwab's Trader API and from the local
+history that `schwabtx` keeps. A client starts it on your computer and
+speaks the protocol on its stdin and stdout: a desktop client, a
+command-line agent or an editor extension.
 
 It only reads. It never places, changes or cancels an order, never writes
 the local history, and never logs in: you log in with `schwabtx login` in
@@ -173,6 +173,7 @@ its next call, with no restart.
 | `get_movers` | The top movers of an index (`$DJI`, `$COMPX`, `$SPX`), an exchange (`NYSE`, `NASDAQ`, `OTCBB`) or all of a kind, at most ten: each one's symbol, name, last price, change and change in percent from the previous close, volume, trades and share of the index's volume, an option's contract, and the index's total volume. `sort` orders them by volume, trades or change. | "Which Dow stocks are trading the most today?" |
 | `get_value_history` | Each calendar day's value of each account and of their total, from the local history alone, at each day's closing prices: each day exact (a snapshot stands for it), rebuilt (from a snapshot through the transactions between) or missing, null, with why and what fills it in `gaps`. `summary` gives each account's and the total's value at either end of the days, the deposits and withdrawals between and the gain, or why a gain would be refused. `every` picks the rows; `detail: "full"` adds each day's cash, the snapshot and path its holdings come from, its notes, Schwab's own figures beside it and its holdings, each with its price. | "How much did my accounts gain this year, net of what I put in?" |
 | `get_performance` | Each account's and the total's time-weighted and money-weighted return over one period, from the local history alone, as `schwabtx perf -json` gives them: each a percent rounded to 6 places, with its rate a year over 365 days or more, or null with a code and a text that say why, beside the values at either end, the flows between and the gain. `from` and `to`, left out, are the first and the last day on which the total has a value, or else the series' own ends, as `from_is` and `to_is` say. | "What did my accounts return this year, time-weighted and money-weighted?" |
+| `get_income` | The dividends and interest that each account received over a period, and the interest, taxes, fees and trade commissions it paid, by account, month and symbol and in total, from the local history alone, as `schwabtx income -json` gives them: each figure null, never 0, when it is not known. | "What did my accounts earn each month this year, and which symbols paid the most?" |
 
 `get_transactions` reads each account from the local history when the
 history holds every asked day of it whole, and else from Schwab, but never
@@ -457,6 +458,20 @@ value. A text's `schwabtx values -account A1 -from F -to T -gaps` is
 this tool's `from` and `to`. A call that runs out of time fails with
 `timed_out`, as `get_value_history`'s does.
 
+`get_income` adds up a period's dividends, interest, taxes and fees by
+the rules of `schwabtx income` ([Income](store.md#income)), from one read
+of the store, so the two give the same figures of the same store. Money
+received is positive, and money paid negative. `to`, left out or later
+than yesterday, is yesterday, and `from`, left out, is 1 January of
+`to`'s year. A figure adds up the rows that the local history holds, so
+it can fall short beside the warning `store_coverage_partial`, which
+names the days that may lack rows; `get_transactions` can read those from
+Schwab. It is null when an amount in it cannot be read, or when it has no
+row while one waits for you or may be missing; `net` adds the known
+figures before it. `symbols` has the largest net first, whatever its
+sign, and null for the rows that name none. The commands that a warning
+names are for you to run in your terminal.
+
 ## Arguments and answers
 
 - **Accounts.** `account` takes an account's `account_hash`, from
@@ -465,11 +480,11 @@ this tool's `from` and `to`. A call that runs out of time fails with
   its nickname. Left out, a tool reads every account. An account is never
   guessed: an argument that matches none is `account_not_found`, which
   lists the accounts, and one that matches several is
-  `account_ambiguous`. `get_value_history` and `get_performance` take a
-  list, `accounts`, of the local history's accounts, each as `account`
-  takes one, and name them by their store refs, when one matches none or
-  several: two accounts whose numbers end in the same digits are told
-  apart by those.
+  `account_ambiguous`. `get_value_history`, `get_performance` and
+  `get_income` take a list, `accounts`, of the local history's accounts,
+  each as `account` takes one, and name them by their store refs, when
+  one matches none or several: two accounts whose numbers end in the same
+  digits are told apart by those.
 - **Detail.** Answers are compact; `detail: "full"` adds fields.
 - **Pages.** `get_positions`, `get_transactions`, `get_orders`,
   `get_quotes`, `get_price_history`, `get_option_chain`,
@@ -518,16 +533,20 @@ this tool's `from` and `to`. A call that runs out of time fails with
   gaps of `get_value_history`, each gap's runs and refs, its summary's
   accounts, refusals and notes, and each refusal's refs, and with
   `detail: "full"` each account's holdings, notes and `window_refs` of a
-  day; and the accounts of `get_performance`, each one's and the total's
+  day; the accounts of `get_performance`, each one's and the total's
   refusals, notes, start and end notes and `time_weighted` gaps, and each
-  refusal's refs. A list whose items hold lists is measured by its items
-  alone, so that a gap of many runs has its runs cut, not the other gaps.
-  `cut` names each list, with how many items it shows of how many, and
-  the warning `list_cut` says so. The accounts but `get_performance`'s,
-  the coverage, the totals and the days of `get_value_history` are never
-  cut; `get_performance`'s total and period never are.
+  refusal's refs; and the symbols of `get_income`, the smallest net, or
+  one that is not known, first. A list whose items hold lists is measured
+  by its items alone, so that a gap of many runs has its runs cut, not the
+  other gaps. `cut` names each list, with how many items it shows of how
+  many, and the warning `list_cut` says so. The accounts but
+  `get_performance`'s, the coverage, the totals, the days of
+  `get_value_history` and the months of `get_income` are never cut;
+  `get_performance`'s total and period never are.
 - **Missing figures.** A figure Schwab did not send is null, never 0, and
-  a total with a missing part is null; a warning says which.
+  a total with a missing part is null, but for those of `get_income`,
+  which add up the rows that the local history holds; a warning says
+  which.
 - **Times and money.** Times are New York time with their offset; dates
   are New York dates. Money is in dollars, positive into the account.
 - **Warnings.** Every answer has a list of warnings, empty when there are
@@ -596,7 +615,7 @@ codes are fixed; their sentences may change.
 | `no_store` | There is no local history yet; `schwabtx import` makes one. |
 | `store_newer` | A newer `schwabtx` wrote the local history: install `schwab-mcp` of the same version, and restart it. |
 | `store_needs_update` | An older `schwabtx` last wrote the local history: run `schwabtx status` once in your terminal, which brings it up to date; the server never changes it. |
-| `store_busy` | Another `schwabtx` kept the local history locked, or added an account while `get_performance` read it. Try again shortly. |
+| `store_busy` | Another `schwabtx` kept the local history locked, or added an account while `get_performance` or `get_income` read it. Try again shortly. |
 | `store_unusable` | The local history cannot be read: it is damaged, on a network drive, or not a `schwabtx` store; `schwabtx status` says what to do. |
 | `internal` | A bug of the server's; it is still running. |
 
@@ -621,7 +640,8 @@ answers the first one's error.
 | `store_unavailable` | The local history could not be read, so what the answer would take from it is left out, or read from Schwab; the reason follows. |
 | `store_newer_rules` | A newer `schwabtx` derived the local history: install `schwab-mcp` of the same version. |
 | `store_waiting` | Rows of the local history in these days wait for your decision in `schwabtx status`, and are not counted. |
-| `store_coverage_partial` | The local history does not hold every asked day of an account whole, or does not know the account at all, so rows of those days may be missing. |
+| `rows_to_check` | Rows of the local history that `get_income` counts though your sources disagree about them or their category is a guess; that it leaves out, as they have no date or nothing classifies their cash; or whose amount or fee it cannot read, so that their figures are null. The message names the rows, or their file, and says why. |
+| `store_coverage_partial` | The local history does not hold every asked day of an account whole, or does not know the account at all, so rows of those days may be missing. `get_income` asks the same of the 5 days after, on which Schwab may still post their rows. |
 | `store_covers_some` | An account was read from Schwab: the local history holds some of the asked days, but not every one whole. |
 | `before_decisions` | Rows read from Schwab carry the rules' category, before your decisions and the local history's pairing. |
 | `empty_not_proof` | Schwab refused an older window as too old, or sent nothing for it, which does not show that there is nothing older. |
@@ -728,6 +748,8 @@ bug report.
   25 accounts.
 - One call of `get_performance` values days from 2000-01-01 on, and
   `accounts` names at most 50.
+- One call of `get_income` has room for the months of about ten years,
+  fewer with many warnings, and `accounts` names at most 50.
 
 ## Troubleshooting
 

@@ -2667,7 +2667,8 @@ its masked number, and `label`), `months` (each `month`), `symbols` (each
 `symbol`, null for `no symbol`) and `warnings` (each `account_id`, but for
 `no_account`, `code`, `from` and `to` when it is of days, `refs`, every one,
 and `text`). The total and each account, month and symbol have every column,
-such as `return_of_capital`: dollars with two places, null for `-`.
+such as `return_of_capital`: dollars with two places, null for `-`. The MCP
+tool [`get_income`](mcp.md#the-tools) gives the same figures and warnings.
 
 What could mislead: rows of the last days can still come, so export a closed
 account once more some weeks later. `export` and `get_transactions` write
