@@ -11,8 +11,8 @@ This page is the reference: what the store holds and where, how it is
 opened and written, the commands with what they print, importing
 schwab.com's files and the snapshot file, counting each transaction once and
 settling what the store flags, exports, Schwab's daily prices, each day's
-value, backups, privacy, the views that later milestones read, and the
-tests' time. The
+value, the income of a period, backups, privacy, the views that later
+milestones read, and the tests' time. The
 commands' flags are in the [CLI's README](../cmd/schwabtx/README.md#the-store),
 and what schwab.com's exports hold is in [Schwab's exports](schwab-exports.md).
 
@@ -917,7 +917,7 @@ key may hold colons and so end as another key's subject would), an account
 | `reject` | a file transaction | an API transaction, `auto` | keeps that link from forming | `C… -reject T…` |
 | `action` | an action | `count`, `hold`, `auto` | whether held-out rows of that action count | `-action LABEL -policy count\|hold` |
 | `security` | a key; the day from which its security was worth nothing (`worthless:k:…`) | `same` or `differ` another key, `auto`; a day, `auto` | that two keys are one security, or two; the day from which the key's security was worth nothing, as a delisted one that Schwab values at 0, which a valuation of every account's days takes, the security's whatever key of it is decided, and the derivation does not read | `K:… -same K:…`, `-differ K:…`, `-auto`; `K:… -worthless DATE` |
-| `account` | an account; its start (`acct:1:start`) and its end (`acct:1:end`) | its kind, `auto`; a day, `auto` | the account's kind (taxable, ira, roth, ...); the day it started, before which it held nothing, and the day, after its start, that it emptied, from which every day is worth 0, which a valuation of its days takes and the derivation does not read | `A… -kind TEXT`, `-start DATE`, `-end DATE` |
+| `account` | an account; its start (`acct:1:start`) and its end (`acct:1:end`) | its kind, `auto`; a day, `auto` | the account's kind (taxable, ira, roth, ...); the day it started, before which it held nothing, and the day, after its start, that it emptied, from which every day is worth 0, which a valuation of its days and `schwabtx income` take and the derivation does not read | `A… -kind TEXT`, `-start DATE`, `-end DATE` |
 | `completeness` | a file | `complete`, `filtered`, `auto` | the file's completeness; `filtered` on a `-json` file withdraws its `api_file` coverage; refused for a Realized export, of which it is not said | `F… -completeness complete\|filtered` |
 | `file_account` | a file | an account, `auto` | the account the file is for, in place of the one at import; both accounts are derived again | `F… -account ACCOUNT` |
 | `file_range` | a file | a range, `auto` | the dates the file covers, for a file that states none (refused for one that states its own) | `F… -from DATE -to DATE`, `F… -range auto` |
@@ -2595,6 +2595,87 @@ bridges the days from 2026-03-02 to 2026-03-09:
   }
 ]
 ```
+
+## Income
+
+`schwabtx income` prints the dividends and interest that your accounts
+received over a period, and the interest, taxes and fees that they paid: by
+account, by month, by symbol, the largest net first, whatever its sign, and in
+total. It adds up the ledger's counted rows, each on the day it is booked, a
+dividend's pay date. The period ends yesterday in New York, or on an earlier
+`-to`, since no export covers its own day, and starts on 1 January of that
+year, or on `-from`. Money received is positive, and money paid negative:
+
+| Column | What adds to it |
+| --- | --- |
+| dividends | each `dividend` row's amount, before a fee of its own, distributions of capital gains too; a reinvested one counts once, as its purchase is a `buy` |
+| interest, interest paid | each `interest` row's: Margin Interest is paid, and Credit, Bank and Bond Interest received, corrections of them too; any other goes by its sign |
+| tax | each `tax` row's: withheld is negative, refunded positive |
+| fees | each `fee` row's, and a History row's own fee when it is no trade, such as a wire's |
+| trade fees | the commissions and fees of buys, sells and rows booked `other`, such as an assignment, but not of a trade that was cancelled |
+| net | the known figures before it; a closed lot's proceeds and cost are after its trade fees already, so net and realized gains, added up, count those twice |
+| return of capital | the `dividend` rows whose Action, or that of the History row linked to them, is Return Of Capital: no income, so in no other column; left out when there is none |
+
+An option goes under its underlying, and what names no security, as most
+interest does, under `no symbol`. A figure is `-`, never 0.00, when it is not
+known: when an amount in it could not be read exactly, or when no row counts
+in it, but one waits for you or may be missing. No row of a day is missing
+when Schwab's API or a complete History export covers it and the 5 days after
+it, as far as yesterday, since Schwab posts some rows late; nor before the
+day you said the account started, or after the day it ended. An account goes
+by its own days, a month by its days in every account, and a symbol and the
+total by all days. So beside a warning of missing days, a figure is the sum
+of the rows that the store holds. Of ...135, whose History export ends on
+2026-07-05, June is whole, and July is not (from `TestIncome`):
+
+```
+income from 2026-06-01 to 2026-07-31; money received is positive, money paid negative
+
+               dividends  interest  interest paid     tax  fees  trade fees    net
+Schwab ...135      70.00      0.50              -  -21.00     -       -0.65  48.85
+
+2026-06            70.00      0.50           0.00  -21.00  0.00       -0.65  48.85
+2026-07                -         -              -       -     -           -      -
+
+VTI                70.00         -              -  -21.00     -       -0.65  48.35
+no symbol              -      0.50              -       -     -           -   0.50
+
+total              70.00      0.50              -  -21.00     -       -0.65  48.85
+
+net is the sum of the known figures before it
+- means not known; the warnings say why
+
+warnings (1)
+  Schwab ...135: no complete History export covers 2026-07-06 to 2026-08-05, so rows of those days, or late ones of the 5 days before, may be missing: export as JSON from the last transaction before them on, every type and no symbol, then schwabtx import -all-types FILE
+```
+
+A warning names the days, or the rows with their sums and first five refs:
+
+| Code | What it says | What settles it |
+| --- | --- | --- |
+| `not_whole` | days that may lack rows | a History export as JSON of every type and no symbol from the last transaction before them on; of an account opened in the period, from its first, and `schwabtx edit A3 -start DATE`; or, of days that an export covers, `schwabtx edit F… -completeness complete`, when it holds every type and symbol |
+| `undated_rows` | an export has rows without a date, which are in no figure | another export of its days, then `schwabtx import -forget F…` of the first |
+| `unknown_amount` | the store could not read an amount or a fee exactly | `schwabtx edit C… -link T…`, if Schwab's API has the row too; else nothing: it says why a figure is `-` |
+| `waiting_row` | rows that are in no figure until you decide | `schwabtx status -review` |
+| `sources_differ` | rows that count, though another source lacks them, or has them twice or otherwise | `schwabtx status -review -all`, or `schwabtx edit REF -count yes` on a row that is right |
+| `unknown_wording` | API rows booked by a guess at Schwab's wording, with no History row linked to them | a History export of their days, or `schwabtx edit REF -category NAME` |
+| `unclassified_cash` | cash booked `other`, in no figure | `schwabtx edit REF -category NAME`, with `other` for what is no income, tax or fee |
+| `no_account` | the store holds no account | `schwabtx import` |
+
+`-json` gives `from`, `to`, `total`, `accounts` (each `account_id`, `account`,
+its masked number, and `label`), `months` (each `month`), `symbols` (each
+`symbol`, null for `no symbol`) and `warnings` (each `account_id`, but for
+`no_account`, `code`, `from` and `to` when it is of days, `refs`, every one,
+and `text`). The total and each account, month and symbol have every column,
+such as `return_of_capital`: dollars with two places, null for `-`. The MCP
+tool [`get_income`](mcp.md#the-tools) gives the same figures and warnings.
+
+What could mislead: rows of the last days can still come, so export a closed
+account once more some weeks later. `export` and `get_transactions` write
+fees as positive, and a return of capital as a `dividend`. A security goes
+by its ticker, or else its CUSIP or the store's key: BRK.B and BRK/B are two
+lines, two companies that had one ticker are one, and an option on a future,
+or on a symbol such as BRK.B, can have a line of its own.
 
 ## Backup and restore
 

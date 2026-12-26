@@ -871,6 +871,9 @@ func runEveryRead(t *testing.T, r *Reader) {
 	if _, err := r.ValuationInput(ctx, ValuationQuery{}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := r.Income(ctx, ReportQuery{From: q.From, To: q.To}); err != nil {
+		t.Fatal(err)
+	}
 	_, _ = r.NewerRules(), r.Path()
 }
 
@@ -918,7 +921,7 @@ func readerHoldsNoNumber(t *testing.T, s *Store, numbers []string) {
 
 // readEverything returns what each read of r returns of the whole store,
 // by the read's name: every account's ledger, every entry with each of its
-// refs, the valuation's input of every account, and the rest.
+// refs, the valuation's input and the income of every account, and the rest.
 func readEverything(t *testing.T, r *Reader) map[string]any {
 	t.Helper()
 	ctx := t.Context()
@@ -976,9 +979,16 @@ func readEverything(t *testing.T, r *Reader) map[string]any {
 		t.Fatalf("ValuationInput holds %d accounts, %d rows, %d snapshots and the prices of %d tickers", len(input.Accounts),
 			len(input.Rows), len(input.Snapshots), len(input.Prices))
 	}
+	income, err := r.Income(ctx, ReportQuery{From: "2000-01-01", To: "2030-12-31"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(income.Accounts) != len(accounts) || len(income.Symbols) < 2 || len(income.Warnings) == 0 {
+		t.Fatalf("Income holds %d accounts, %d symbols and %d warnings", len(income.Accounts), len(income.Symbols), len(income.Warnings))
+	}
 	return map[string]any{
 		"AccountNumbers": numbers, "Accounts": accounts, "Waiting": waiting, "Ledger": ledger, "EntryByRef": entries,
-		"ValuationInput": input,
+		"ValuationInput": input, "Income": income,
 	}
 }
 

@@ -376,6 +376,23 @@ func (r *Reader) ValuationInput(ctx context.Context, q ValuationQuery) (*Valuati
 	return in, nil
 }
 
+// accountLives reads your decisions of when an account started and ended,
+// by their subject (lifeSubject), the latest of each holding, as auto
+// withdraws the ones before it.
+func accountLives(w *wtx) (map[string]nytime.Date, error) {
+	lives := map[string]nytime.Date{}
+	err := queryEach(w, func(rows *sql.Rows) error {
+		var subject, value string
+		err := rows.Scan(&subject, &value)
+		lives[subject] = nytime.Date(value)
+		if value == "auto" {
+			lives[subject] = ""
+		}
+		return err
+	}, `SELECT subject, value FROM decision WHERE kind = 'account' AND subject LIKE 'acct:%:%' ORDER BY decision_id`)
+	return lives, err
+}
+
 // readValuationInput reads the input of the accounts that q selects, in
 // the read r, at now.
 func readValuationInput(r *rtx, q ValuationQuery, now time.Time) (*ValuationInput, error) {
@@ -406,18 +423,8 @@ func readValuationInput(r *rtx, q ValuationQuery, now time.Time) (*ValuationInpu
 	}, `SELECT account_id, account_type FROM accounts`); err != nil {
 		return nil, err
 	}
-	// Your decisions of when an account started and ended, the latest of
-	// each holding, as auto withdraws the ones before it.
-	lives := map[string]nytime.Date{}
-	if err := queryEach(w, func(rows *sql.Rows) error {
-		var subject, value string
-		err := rows.Scan(&subject, &value)
-		lives[subject] = nytime.Date(value)
-		if value == "auto" {
-			lives[subject] = ""
-		}
-		return err
-	}, `SELECT subject, value FROM decision WHERE kind = 'account' AND subject LIKE 'acct:%:%' ORDER BY decision_id`); err != nil {
+	lives, err := accountLives(w)
+	if err != nil {
 		return nil, err
 	}
 	for _, a := range all {

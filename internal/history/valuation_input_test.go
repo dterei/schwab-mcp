@@ -291,6 +291,21 @@ func TestValuationInput(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A report asks for no day before an account's start or after its end.
+	income, err := s.Income(t.Context(), ReportQuery{From: "2026-09-01", To: "2026-12-31"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var missing []string
+	for _, w := range income.Warnings {
+		missing = append(missing, fmt.Sprintf("%d %s %s", w.AccountID, w.From, w.To))
+	}
+	if want := []string{
+		"1 2026-10-01 2026-12-31", "2 2026-09-01 2026-09-15", "2 2026-10-01 2026-11-30", "3 2026-09-01 2026-12-31",
+	}; !slices.Equal(missing, want) {
+		t.Errorf("days missing: %q, want %q", missing, want)
+	}
+
 	in := valuationInput(t, s, ValuationQuery{})
 	got, want := valLines(in), valSQL(t, s, slices.Sorted(maps.Keys(in.Prices)))
 	for _, part := range slices.Sorted(maps.Keys(want)) {

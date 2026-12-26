@@ -671,9 +671,9 @@ func TestClassifyOverride(t *testing.T) {
 // a key's worthless day too, which edit says back with what it means, an
 // error that says back text after K: of no key's form, the exports,
 // Portfolio Performance's and Ghostfolio's too, values, its table, a day
-// of it, its gaps and its JSON, perf and its JSON, and the store's own
-// commands. An export with -show-accounts to a file is readable only by
-// you, and says that it holds full numbers.
+// of it, its gaps and its JSON, perf and income and their JSON, and the
+// store's own commands. An export with -show-accounts to a file is readable
+// only by you, and says that it holds full numbers.
 func TestStoreCommandsMaskNumbers(t *testing.T) {
 	offline(t)
 	store := newStoreFile(t)
@@ -710,6 +710,8 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 		{"values", "-json"},
 		{"perf", "-from", "2026-08-31"},
 		{"perf", "-json"},
+		{"income"},
+		{"income", "-json"},
 	} {
 		run(args...)
 	}
@@ -742,6 +744,7 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 		{"export", "-to", number},
 		{"values", "-on", number},
 		{"perf", "-to", number},
+		{"income", "-to", number},
 		{"import", "-from", "6180 3398", "-to", "2026-10-01", filepath.Join(dir, "transactions.json")},
 	} {
 		_, _, err := runTx(t, args...)
@@ -849,6 +852,7 @@ func TestReadCommandsNeedAStore(t *testing.T) {
 		{"prices", "-dry-run"},
 		{"values"},
 		{"perf"},
+		{"income"},
 	} {
 		_, _, err := runTx(t, args...)
 		if err == nil || !strings.HasPrefix(err.Error(), "no store at ") || !strings.HasSuffix(err.Error(), " yet; schwabtx import makes one") {

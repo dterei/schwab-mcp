@@ -94,7 +94,7 @@ func TestLookupsAgreeWithMCP(t *testing.T) {
 			f, tokenFile := setup(t)
 			w.setup(t, f)
 			doLogin(t)
-			cs := mcpClient(t, f, tokenFile)
+			cs := mcpClient(t, f, tokenFile, "")
 			for _, l := range []struct {
 				command, tool string
 				args          map[string]any
@@ -145,9 +145,9 @@ func decodeJSON(t *testing.T, js string) any {
 }
 
 // mcpClient starts the MCP server on the fake f, with the login in
-// tokenFile and no store, and returns a client of it over in-memory
-// transports; the end of the test closes both.
-func mcpClient(t *testing.T, f *fakeSchwab, tokenFile string) *mcp.ClientSession {
+// tokenFile and the store at store, "" for none, and returns a client of it
+// over in-memory transports; the end of the test closes both.
+func mcpClient(t *testing.T, f *fakeSchwab, tokenFile, store string) *mcp.ClientSession {
 	t.Helper()
 	srv, err := mcpserver.New(mcpserver.Options{
 		Config: configfile.Config{
@@ -156,6 +156,7 @@ func mcpClient(t *testing.T, f *fakeSchwab, tokenFile string) *mcp.ClientSession
 			BaseURL:   configfile.Setting{Value: f.URL(), From: configfile.FromFile},
 			TokenFile: configfile.Setting{Value: tokenFile, From: configfile.FromEnv},
 			RateFile:  configfile.Setting{Value: filepath.Join(t.TempDir(), "rate"), From: configfile.FromFile},
+			StoreFile: configfile.Setting{Value: store, From: configfile.FromEnv},
 		},
 		Version:    "test",
 		HTTPClient: f.Client(),

@@ -186,7 +186,7 @@ func TestImportCLIJSON(t *testing.T) {
 	a := apiRaw(1001, at(time.January, 12), "DIVIDEND_OR_INTEREST", 3.21, "", 0, "Ordinary Dividend~ABCD")
 	record(t, s, listRead(fileAccount, at(time.January, 1), at(time.February, 1), at(time.February, 1), decodeRow(t, a)))
 	changed := strings.Replace(a, `"Ordinary Dividend~ABCD"`, `"Qualified Dividend~ABCD"`, 1)
-	b := apiRaw(1002, at(time.January, 20), "TRADE", -50, "XYZ", 5, "")
+	b := apiRaw(1002, at(time.January, 20), "DIVIDEND_OR_INTEREST", 5, "", 0, "Ordinary Dividend~XYZ")
 	c := apiRaw(1003, at(time.January, 26), "TRADE", 60, "XYZ", -5, "")
 	d := apiRaw(1004, at(time.February, 5), "DIVIDEND_OR_INTEREST", 1.5, "", 0, "Ordinary Dividend~XYZ")
 	nameless := strings.Replace(apiRaw(1005, at(time.February, 6), "DIVIDEND_OR_INTEREST", 2, "", 0, "x"), `"accountNumber": "`+fileAccount+`", `, "", 1)
@@ -214,6 +214,10 @@ func TestImportCLIJSON(t *testing.T) {
 	record(t, s, listRead(fileAccount, at(time.January, 15), at(time.February, 10), at(time.February, 10), decodeRow(t, c), decodeRow(t, d)))
 	if got := entryRowOf(t, s, "T1002", "counted, counted_why"); got != "0 gone" {
 		t.Errorf("T1002 after a later complete read without it: %q", got)
+	}
+	if in, err := s.Income(t.Context(), ReportQuery{From: "2026-01-20", To: "2026-01-20"}); err != nil || len(in.Warnings) != 0 ||
+		incomeText(in.Total) != "0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00" {
+		t.Errorf("income of T1002's day: %+v, %v", in, err)
 	}
 	if got := storeStrings(t, s, "SELECT counted || ' ' || coalesce(flags, '') FROM entries WHERE ref = 'T1003'"); !slices.Equal(got, []string{"1 "}) {
 		t.Errorf("T1003, which the later read returned: %q", got)
@@ -532,6 +536,17 @@ func TestRealizedLots(t *testing.T) {
 	}
 	if got := storeStrings(t, s, "SELECT source || ' ' || from_date || ' ' || to_date FROM coverages"); !slices.Equal(got, []string{"realized 2026-01-01 2026-07-31"}) {
 		t.Errorf("the coverage is %q", got)
+	}
+	// A lot without a date is no row that a report of the ledger may lack.
+	undated := [9]string{"QRS", "Various", "02/01/2026", "2", "$20.00", "$30.00", "-$10.00", "No", ""}
+	importFiles(t, s, ImportOptions{Account: fileAccount},
+		"XXXX0398_GainLoss_Realized_Details_20260802-090000.csv", realizedCSV("Sun Aug 02 09:00:00 EDT 2026", "01/01/2026", "08/01/2026", undated))
+	in, err := s.Income(t.Context(), ReportQuery{From: "2026-07-01", To: "2026-07-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.Warnings) != 1 || in.Warnings[0].Code != "not_whole" {
+		t.Errorf("income's warnings beside a lot without a date: %+v", in.Warnings)
 	}
 }
 

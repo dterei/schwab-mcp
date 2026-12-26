@@ -1062,7 +1062,7 @@ func TestValueHistoryAccounts(t *testing.T) {
 // store while the server without a store starts.
 func TestStoreToolsPickAccounts(t *testing.T) {
 	t.Parallel()
-	tools := []string{"get_value_history", "get_performance"}
+	tools := []string{"get_value_history", "get_performance", "get_income"}
 	t.Run("store", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, withValuesStore(fullValues), withFake(func(f *schwabtest.Server) {
@@ -1078,6 +1078,9 @@ func TestStoreToolsPickAccounts(t *testing.T) {
 			}
 			if !slices.Contains(r.warnings(), "nicknames_missing") {
 				t.Errorf("%s: without the preferences, the warnings are %v", tool, r.warnings())
+			}
+			if r := e.call(tool, `{"accounts":["999"]}`); r.code() != "account_not_found" {
+				t.Errorf("%s: an account that is not there: %.300s", tool, r.text)
 			}
 		}
 	})
