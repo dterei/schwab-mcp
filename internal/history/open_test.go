@@ -641,26 +641,47 @@ func TestWaitEndsWithContext(t *testing.T) {
 
 // A write that another process keeps out says once that it is waiting,
 // after 2 seconds, and gives up after LockWait with ErrBusy, saying what it
-// was doing; it saved nothing.
+// was doing; it saved nothing. It says so first even when both have passed
+// by its next attempt, as on a slow machine.
 func TestWriteGivesUp(t *testing.T) {
 	t.Parallel()
-	var mu sync.Mutex
-	var waiting []string
-	s := newStore(t, Options{BusyTimeout: time.Millisecond, LockWait: 2200 * time.Millisecond, Waiting: func(op string) {
-		mu.Lock()
-		defer mu.Unlock()
-		waiting = append(waiting, op)
-	}})
-	holdWriteLock(t, s.Path())
-	err := s.withWrite(t.Context(), "importing 2 files", func(w *wtx) error { return insertAccount(w, "12345678") })
-	want := "the store at " + s.Path() + " stayed locked by another process for 2.2s while importing 2 files; nothing was saved; is a sync or an import running?"
-	if !errors.Is(err, ErrBusy) || err.Error() != want {
-		t.Errorf("the write: %v, want %q", err, want)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !slices.Equal(waiting, []string{"importing 2 files"}) {
-		t.Errorf("Waiting was told %q, want once of the import", waiting)
+	for _, wait := range []time.Duration{2 * time.Second, 2200 * time.Millisecond} {
+		t.Run(wait.String(), func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var waiting []string
+			var start time.Time
+			var said, paused time.Duration // when it said so, and its pauses until then
+			s := newStore(t, Options{BusyTimeout: time.Millisecond, LockWait: wait, Waiting: func(op string) {
+				mu.Lock()
+				defer mu.Unlock()
+				waiting = append(waiting, op)
+				said = time.Since(start)
+			}})
+			s.testPause = func(d time.Duration) {
+				mu.Lock()
+				defer mu.Unlock()
+				if said == 0 {
+					paused += d
+				}
+			}
+			holdWriteLock(t, s.Path())
+			start = time.Now()
+			err := s.withWrite(t.Context(), "importing 2 files", func(w *wtx) error { return insertAccount(w, "12345678") })
+			want := "the store at " + s.Path() + " stayed locked by another process for " + wait.String() +
+				" while importing 2 files; nothing was saved; is a sync or an import running?"
+			if !errors.Is(err, ErrBusy) || err.Error() != want {
+				t.Errorf("the write: %v, want %q", err, want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(waiting, []string{"importing 2 files"}) {
+				t.Errorf("Waiting was told %q, want once of the import", waiting)
+			}
+			if said < 2*time.Second || paused > 2*time.Second {
+				t.Errorf("Waiting was told after %v, %v of it in pauses, want after 2s and no pause past it", said, paused)
+			}
+		})
 	}
 }
 
