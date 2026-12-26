@@ -91,6 +91,17 @@ func TestCounting(t *testing.T) {
 	if got := counts(); !slices.Equal(got, want) {
 		t.Errorf("the file transactions count\n%q, want\n%q", got, want)
 	}
+	// A report from the tie's day to the interest's has both among its rows
+	// that wait, and no 0 for the interest, which has no other row.
+	in, err := s.Income(t.Context(), ReportQuery{Accounts: []string{"A1"}, From: "2026-01-14", To: "2026-01-15"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const figures = "2.00 - 0.00 0.00 0.00 0.00 2.00 0.00"
+	if len(in.Warnings) != 2 || !strings.Contains(in.Warnings[0].Text, "dividends 2.00, interest 0.42 (") || len(in.Symbols) != 2 ||
+		incomeText(in.Accounts[0].Income) != figures || incomeText(in.Total) != figures {
+		t.Errorf("income of the two days: %+v", in)
+	}
 	// Nothing counts twice: the account's ledger holds the 9 API
 	// transactions and the 3 file transactions that count, and no counted
 	// file transaction is in a match.
@@ -204,6 +215,19 @@ func TestCounting(t *testing.T) {
 	decide(t, s, Decision{Kind: "match", Subject: subjectOf(history, 11), Value: "a:1:2004"})
 	if got := entryRowOf(t, s, sale, "counted, counted_why"); got != "0 linked" {
 		t.Errorf("the file's sale, linked to its late API row: %q", got)
+	}
+
+	// Of two file rows linked to one API row, the 2.00 and the 0.42, a
+	// report takes the one of the most cash.
+	decide(t, s, Decision{Kind: "match", Subject: subjectOf(history, 5), Value: "a:1:1005"})
+	if err := s.withRead(t.Context(), func(r *rtx) error {
+		in, err := readReport(r, ReportQuery{})
+		if err == nil && in.linked[portableKey{1, "T1005"}].action != "Qualified Dividend" {
+			t.Errorf("a report links %+v", in.linked)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
