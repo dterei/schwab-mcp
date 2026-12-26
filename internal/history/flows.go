@@ -449,15 +449,21 @@ func shareFlowValue(p *portable, s FlowShares, partner []FlowShares) *int64 {
 	return v
 }
 
+// movesNothing reports whether x, a row booked other, is by its rule one
+// that moves nothing in or out: a sweep, a History file's holding or
+// corporate action, or a trade that the rules could not read, which is the
+// return.
+func movesNothing(x *LedgerRow) bool {
+	return x.Rule == "journal.sweep" || x.Rule == "file.sweep" || x.Rule == "file.holding" || strings.HasPrefix(x.Rule, "trade.")
+}
+
 // otherWarning warns of a row booked other that may move money or shares
 // in or out: one that moves shares, by its quantity or a leg's, or a
 // journal or transfer of shares of a quantity the store could not read
-// exactly, and cash that nothing classifies. Sweeps, a History file's
-// holdings and corporate actions, trades that the rules could not read,
-// which are the return, and rows of nothing move nothing in or out.
+// exactly, and cash that nothing classifies.
 func otherWarning(p *portable, x *LedgerRow, warn func(*LedgerRow, string, string, *int64)) {
 	switch {
-	case x.Rule == "journal.sweep" || x.Rule == "file.sweep" || x.Rule == "file.holding" || strings.HasPrefix(x.Rule, "trade."):
+	case movesNothing(x):
 	case x.AmountCents == nil:
 		warn(x, "unknown_amount", "a row whose amount the store could not read exactly, booked other", nil)
 	case x.QuantityMicros == nil && slices.Contains(x.Flags, "inexact") && (x.Rule == "file.shares" || x.Rule == "journal.shares"):
@@ -478,12 +484,6 @@ func otherWarning(p *portable, x *LedgerRow, warn func(*LedgerRow, string, strin
 func coverageWarnings(out *FlowReport, coverage []ExportCoverage, p *portable) []FlowWarning {
 	var warnings []FlowWarning
 	for _, a := range out.Accounts {
-		var runs [][2]nytime.Date
-		for _, c := range coverage {
-			if c.AccountID == a.ID && (c.Source == "api" || c.Source == "file") {
-				runs = append(runs, [2]nytime.Date{c.From, c.To})
-			}
-		}
 		// The days asked for, or, without a bound, the account's first or
 		// last row's.
 		var first, last nytime.Date
@@ -499,7 +499,7 @@ func coverageWarnings(out *FlowReport, coverage []ExportCoverage, p *portable) [
 		if from == "" || to == "" {
 			continue
 		}
-		for _, gap := range uncovered(from, to, runs) {
+		for _, gap := range coverageGaps(coverage, a.ID, from, to, "api", "file") {
 			warnings = append(warnings, FlowWarning{
 				AccountID: a.ID, From: gap[0], To: gap[1], Code: "not_whole",
 				Text: fmt.Sprintf("%s's history from %s to %s is not whole: neither the API nor a complete History file "+
@@ -508,6 +508,18 @@ func coverageWarnings(out *FlowReport, coverage []ExportCoverage, p *portable) [
 		}
 	}
 	return warnings
+}
+
+// coverageGaps returns the runs of days in [from, to] that no coverage of
+// the account by one of sources holds.
+func coverageGaps(coverage []ExportCoverage, account int64, from, to nytime.Date, sources ...string) [][2]nytime.Date {
+	var runs [][2]nytime.Date
+	for _, c := range coverage {
+		if c.AccountID == account && slices.Contains(sources, c.Source) {
+			runs = append(runs, [2]nytime.Date{c.From, c.To})
+		}
+	}
+	return uncovered(from, to, runs)
 }
 
 // uncovered returns the runs of days in [from, to] that no run of runs
