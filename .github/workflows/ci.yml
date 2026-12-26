@@ -38,8 +38,10 @@ jobs:
           go-version: ${{ matrix.go }}
       - name: Build
         run: go build ./...
+      # go test stops a package after 10 minutes unless told otherwise, and
+      # internal/schwab comes within seconds of that on Windows.
       - name: Test
-        run: go test -race -shuffle=on ./...
+        run: go test -race -shuffle=on -timeout 20m ./...
 
   lint:
     runs-on: ubuntu-latest
