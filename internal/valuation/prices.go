@@ -741,54 +741,24 @@ func (f *facts) closes(ip *instrumentPrices, id string, sessions []nytime.Date) 
 		ip.otherwise.reasons = []Reason{noRead(id, v)}
 		return
 	}
-	r := v.Basis
-	// The read served the sessions from its first day to the last session
-	// that had closed when Schwab answered it, or its last day before that.
-	last := nytime.Date("")
-	if s, err := nyse.LastClosed(r.AnsweredAt); err == nil {
-		last = min(r.Last, s.Date)
-	}
-	ip.otherwise.reasons = []Reason{{
-		Code: "no_price_read", IDs: []string{id}, Refs: []string{r.Ref},
-		Text: fmt.Sprintf("%s, the latest read of %s's daily prices that served candles, asked for %s to %s and was answered at %s, "+
-			"so that it holds no close of a session outside those days or after then: schwabtx prices -symbols %s, with -from DAY for a day before %s",
-			r.Ref, id, r.First, r.Last, r.AnsweredAt.In(nytime.NewYork()).Format("2006-01-02 15:04 MST"), id, r.First),
-	}}
-	bars := make(map[nytime.Date]history.PriceBar, len(v.Bars))
+	c := basisClosesOf(id, v)
+	ip.otherwise.reasons = []Reason{c.outside()}
+	// A copy, so that c, and its candles by day, end with this call.
+	r := c.read
 	ip.read, ip.closes = &r, map[nytime.Date]float64{}
 	for _, b := range v.Bars {
-		bars[b.Day] = b
-		if r.First <= b.Day && b.Day <= last && b.Close > 0 {
+		if c.served(b) {
 			ip.closes[b.Day] = b.Close
 		}
 	}
 	ip.sessions = map[nytime.Date]observation{}
 	for _, s := range sessions {
-		if s < r.First || s > last {
+		if !c.within(s) {
 			continue
 		}
-		b, ok := bars[s]
-		switch {
-		case !ok:
-			ip.sessions[s] = observation{reasons: []Reason{{
-				Code: "no_candle", IDs: []string{id}, Refs: []string{r.Ref},
-				Text: fmt.Sprintf("%s asked for %s's session of %s and served no candle of it, as of a halt, and no other session's close stands for it", r.Ref, id, s),
-			}}}
-		case !(b.Close > 0):
-			ip.sessions[s] = observation{reasons: []Reason{{
-				Code: "no_candle", IDs: []string{id}, Refs: []string{r.Ref},
-				Text: fmt.Sprintf("%s served a candle of %s's session of %s without a close above 0, and no other session's close stands for it", r.Ref, id, s),
-			}}}
-		default:
-			o := observation{price: &Price{Source: priceClose, Session: s, PerUnit: b.Close, From: r.Ref}}
-			if b.Provisional(r.AnsweredAt) {
-				o.notes = []Reason{{
-					Code: "close_provisional", IDs: []string{id}, Refs: []string{r.Ref},
-					Text: fmt.Sprintf("%s's close of %s, as %s served it, may yet change: %s was answered before Schwab settled the candle, "+
-						"which it does by 06:00 New York the next day; schwabtx prices -symbols %s reads it again", id, s, r.Ref, r.Ref, id),
-				}}
-			}
-			ip.sessions[s] = o
+		o := c.at(s)
+		ip.sessions[s] = o
+		if o.price != nil {
 			continue
 		}
 		if ip.halts == nil {
@@ -798,13 +768,99 @@ func (f *facts) closes(ip *instrumentPrices, id string, sessions []nytime.Date) 
 	}
 }
 
+// basisCloses are the closes of a ticker, or of a $ index, id, as its basis
+// read served them: of the sessions from the read's first day to the last
+// session that had closed when Schwab answered it, or its last day before
+// that, last.
+type basisCloses struct {
+	id   string
+	read history.ValPriceRead
+	last nytime.Date
+	bars map[nytime.Date]history.PriceBar
+}
+
+// basisClosesOf returns the closes of id that v, its prices, which hold a
+// basis read, served.
+func basisClosesOf(id string, v *history.ValPrices) *basisCloses {
+	c := &basisCloses{id: id, read: v.Basis, bars: make(map[nytime.Date]history.PriceBar, len(v.Bars))}
+	if s, err := nyse.LastClosed(c.read.AnsweredAt); err == nil {
+		c.last = min(c.read.Last, s.Date)
+	}
+	for _, b := range v.Bars {
+		c.bars[b.Day] = b
+	}
+	return c
+}
+
+// within reports whether the read served the session s.
+func (c *basisCloses) within(s nytime.Date) bool {
+	return c.read.First <= s && s <= c.last
+}
+
+// served reports whether b is a close that the read served, one above 0 of
+// a session that it served.
+func (c *basisCloses) served(b history.PriceBar) bool {
+	return c.within(b.Day) && b.Close > 0
+}
+
+// outside returns the reason no_price_read of a session that the read did
+// not serve.
+func (c *basisCloses) outside() Reason {
+	r := c.read
+	return Reason{
+		Code: "no_price_read", IDs: []string{c.id}, Refs: []string{r.Ref},
+		Text: fmt.Sprintf("%s, the latest read of %s's daily prices that served candles, asked for %s to %s and was answered at %s, "+
+			"so that it holds no close of a session outside those days or after then: schwabtx prices -symbols %s, with -from DAY for a day before %s",
+			r.Ref, c.id, r.First, r.Last, r.AnsweredAt.In(nytime.NewYork()).Format("2006-01-02 15:04 MST"), commandSymbol(c.id), r.First),
+	}
+}
+
+// at returns the observation of the session s, which the read served: its
+// close, noted close_provisional when Schwab may yet change it; or, when
+// the read served no candle of it, or one without a close above 0, none,
+// and why (no_candle).
+func (c *basisCloses) at(s nytime.Date) observation {
+	r, id := c.read, c.id
+	b, ok := c.bars[s]
+	switch {
+	case !ok:
+		return observation{reasons: []Reason{{
+			Code: "no_candle", IDs: []string{id}, Refs: []string{r.Ref},
+			Text: fmt.Sprintf("%s asked for %s's session of %s and served no candle of it, as of a halt, and no other session's close stands for it", r.Ref, id, s),
+		}}}
+	case !(b.Close > 0):
+		return observation{reasons: []Reason{{
+			Code: "no_candle", IDs: []string{id}, Refs: []string{r.Ref},
+			Text: fmt.Sprintf("%s served a candle of %s's session of %s without a close above 0, and no other session's close stands for it", r.Ref, id, s),
+		}}}
+	}
+	o := observation{price: &Price{Source: priceClose, Session: s, PerUnit: b.Close, From: r.Ref}}
+	if b.Provisional(r.AnsweredAt) {
+		o.notes = []Reason{{
+			Code: "close_provisional", IDs: []string{id}, Refs: []string{r.Ref},
+			Text: fmt.Sprintf("%s's close of %s, as %s served it, may yet change: %s was answered before Schwab settled the candle, "+
+				"which it does by 06:00 New York the next day; schwabtx prices -symbols %s reads it again", id, s, r.Ref, r.Ref, commandSymbol(id)),
+		}}
+	}
+	return o
+}
+
+// commandSymbol writes the symbol id as a command takes it: a $ index in
+// single quotes, which a shell keeps as they are, and a ticker as it is.
+func commandSymbol(id string) string {
+	if strings.HasPrefix(id, "$") {
+		return "'" + id + "'"
+	}
+	return id
+}
+
 // noRead returns the reason no_price_read of the ticker id, whose prices v
 // hold no answered read that served candles; v is nil when the input holds
 // none of them.
 func noRead(id string, v *history.ValPrices) Reason {
 	r := Reason{
 		Code: "no_price_read", IDs: []string{id},
-		Text: fmt.Sprintf("the store holds no read of %s's daily prices that served candles: schwabtx prices -symbols %s", id, id),
+		Text: fmt.Sprintf("the store holds no read of %s's daily prices that served candles: schwabtx prices -symbols %s", id, commandSymbol(id)),
 	}
 	if v == nil || len(v.Reads) == 0 {
 		return r

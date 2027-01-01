@@ -12,14 +12,16 @@ import (
 )
 
 // A Why says why a figure has no number: Code is what perf's outputs
-// carry, and Text says it in a sentence of codes, dates, refs and percents
-// only.
+// carry, and Text says it in a sentence, of codes, dates, refs and
+// percents only when perf composes it; a benchmark's none from the
+// valuation keeps the valuation's code and text.
 type Why struct{ Code, Text string }
 
 // The codes of a figure that has no number, beside the engine's causes,
 // which keep their codes: returns.NoCapital, LostAll and NothingHeld of a
 // time-weighted return, and returns.NoSignChange, NoCash, NoRoot and
-// MultipleRoots of a money-weighted one.
+// MultipleRoots of a money-weighted one; and, of a benchmark's figure, the
+// valuation's codes of its closes.
 const (
 	// Refused is a period that the store does not support a return over:
 	// Series.Returns refuses it, and its refusals say why.
@@ -114,6 +116,9 @@ type Result struct {
 	StartNotes, EndNotes []valuation.Reason
 	TWR                  TimeWeighted
 	MWR                  MoneyWeighted
+	// Benchmark is the price return of the series' benchmark beside TWR,
+	// over the days that it counts; nil when the series holds none.
+	Benchmark *RowBenchmark
 }
 
 // A Report is the returns of every row of a series over a period.
@@ -123,6 +128,9 @@ type Report struct {
 	// and Total the total's.
 	Accounts []Result
 	Total    Result
+	// Benchmark is the price return of the series' benchmark over the
+	// period; nil when the series holds none.
+	Benchmark *Benchmark
 }
 
 // source gives what Series.Returns gives, and is what Of reads of the
@@ -146,13 +154,14 @@ type account struct {
 }
 
 // Of works out the report of s over p: each account's row, in the series'
-// order, and the total's, from what s.Returns gives of each. It checks ctx
-// before each row, and returns ctx's error once it ends. It returns an
-// error, and no report, when p is not within s, or when an input that
-// nothing refuses does not run from p.From to p.To, with one value when
-// they are one day, or the math fails on it: each would be a bug. It
-// checks no sum of the rows' gains against the total's, which need not
-// hold.
+// order, and the total's, from what s.Returns gives of each, and, when s
+// holds a benchmark, its price return over p and beside each row. It
+// checks ctx before each row, and returns ctx's error once it ends. It
+// returns an error, and no report, when p is not within s, or when an
+// input that nothing refuses does not run from p.From to p.To, with one
+// value when they are one day, or the math fails on it: each would be a
+// bug. It checks no sum of the rows' gains against the total's, which
+// need not hold.
 func Of(ctx context.Context, s *valuation.Series, p Period) (Report, error) {
 	_, fromErr := returns.Days(s.From, p.From)
 	_, toErr := returns.Days(p.To, s.To)
@@ -163,12 +172,18 @@ func Of(ctx context.Context, s *valuation.Series, p Period) (Report, error) {
 	for i, as := range s.Accounts {
 		accounts[i] = account{as.AccountID, as.Label}
 	}
-	return of(ctx, s, accounts, p)
+	// A nil *valuation.Benchmark would make b not nil.
+	var b benchmark
+	if s.Benchmark != nil {
+		b = s.Benchmark
+	}
+	return of(ctx, s, accounts, p, b)
 }
 
 // of works out the report of the accounts over p, from what src gives of
-// each and of the total, as Of does.
-func of(ctx context.Context, src source, accounts []account, p Period) (Report, error) {
+// each and of the total, and the price return of b, when it is not nil, as
+// Of does.
+func of(ctx context.Context, src source, accounts []account, p Period, b benchmark) (Report, error) {
 	refs := make([]string, len(accounts))
 	for i, a := range accounts {
 		refs[i] = ref(a.id)
@@ -183,14 +198,14 @@ func of(ctx context.Context, src source, accounts []account, p Period) (Report, 
 	rep := Report{Period: p}
 	var starts, ends [][]valuation.Reason
 	for i, a := range accounts {
-		r, err := row(ctx, src, a.id, a.label, p, noDays, []string{refs[i]})
+		r, err := row(ctx, src, a.id, a.label, p, noDays, []string{refs[i]}, b)
 		if err != nil {
 			return Report{}, err
 		}
 		rep.Accounts = append(rep.Accounts, r)
 		starts, ends = append(starts, r.In.Start.Notes), append(ends, r.In.End.Notes)
 	}
-	total, err := row(ctx, src, 0, "total", p, noDays, set)
+	total, err := row(ctx, src, 0, "total", p, noDays, set, b)
 	if err != nil {
 		return Report{}, err
 	}
@@ -198,26 +213,32 @@ func of(ctx context.Context, src source, accounts []account, p Period) (Report, 
 	// days.
 	total.StartNotes, total.EndNotes = restsOn(starts...), restsOn(ends...)
 	rep.Total = total
+	rep.Benchmark = periodBenchmark(b, p, benchmarkNoDaysWhy(p, refs))
 	return rep, nil
 }
 
 // row works out the row of the account of the id, or of the total when it
-// is 0, over p, once ctx is checked; a command in a text of the row names
-// -account with refs, when there are any.
-func row(ctx context.Context, src source, id int64, label string, p Period, noDays Why, refs []string) (Result, error) {
+// is 0, over p, once ctx is checked, with the price return of b beside it
+// when b is not nil; a command in a text of the row names -account with
+// refs, when there are any.
+func row(ctx context.Context, src source, id int64, label string, p Period, noDays Why, refs []string, b benchmark) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
 	in := src.Returns(id, p.From, p.To)
 	r := Result{AccountID: id, Label: label, In: in}
 	r.StartNotes, r.EndNotes = restsOn(in.Start.Notes), restsOn(in.End.Notes)
+	var counted []returns.Span
 	var err error
-	if r.TWR, r.MWR, err = classify(in, p, noDays, refs); err != nil {
+	if r.TWR, r.MWR, counted, err = classify(in, p, noDays, refs); err != nil {
 		what := ref(id)
 		if id == 0 {
 			what = "the total"
 		}
 		return Result{}, fmt.Errorf("perf: %s from %s to %s: %w", what, p.From, p.To, err)
+	}
+	if b != nil {
+		r.Benchmark = rowBenchmark(b, r.TWR, counted)
 	}
 	return r, nil
 }
@@ -232,11 +253,12 @@ func row(ctx context.Context, src source, id int64, label string, p Period, noDa
 // Large run of days without a value, or loses more than all over one, whose
 // text names the command that says what fills it with -account and refs
 // when there are any, and each figure checked against the bound of a
-// rate, with its rate a year when its span allows one.
-func classify(in valuation.ReturnsInput, p Period, noDays Why, refs []string) (TimeWeighted, MoneyWeighted, error) {
+// rate, with its rate a year when its span allows one; and, when the
+// time-weighted return has a number, the runs of days that it counts.
+func classify(in valuation.ReturnsInput, p Period, noDays Why, refs []string) (TimeWeighted, MoneyWeighted, []returns.Span, error) {
 	if len(in.Refused) > 0 {
 		w := Why{Refused, refusedText}
-		return TimeWeighted{None: &w, AnnualNone: &w}, MoneyWeighted{None: &w, AnnualNone: &w}, nil
+		return TimeWeighted{None: &w, AnnualNone: &w}, MoneyWeighted{None: &w, AnnualNone: &w}, nil, nil
 	}
 	// Over a period of more than one day, a first value on p.From and a
 	// last on p.To are two values.
@@ -246,31 +268,36 @@ func classify(in valuation.ReturnsInput, p Period, noDays Why, refs []string) (T
 		if n > 0 {
 			first, last = in.Values[0].Day, in.Values[n-1].Day
 		}
-		return TimeWeighted{}, MoneyWeighted{}, fmt.Errorf("nothing refuses the return, but it has %s, from %q to %q", plural(n, "value"), first, last)
+		return TimeWeighted{}, MoneyWeighted{}, nil, fmt.Errorf("nothing refuses the return, but it has %s, from %q to %q", plural(n, "value"),
+			first, last)
 	}
 	switch {
 	case p.From == p.To:
-		return TimeWeighted{None: &noDays, AnnualNone: &noDays}, MoneyWeighted{None: &noDays, AnnualNone: &noDays}, nil
+		return TimeWeighted{None: &noDays, AnnualNone: &noDays}, MoneyWeighted{None: &noDays, AnnualNone: &noDays}, nil, nil
 	case in.GainCents == nil:
 		// Nothing refused it, so the gain is nil only because it does not
 		// fit in cents.
 		w := Why{TooLarge, tooLargeText}
-		return TimeWeighted{None: &w, AnnualNone: &w}, MoneyWeighted{None: &w, AnnualNone: &w}, nil
+		return TimeWeighted{None: &w, AnnualNone: &w}, MoneyWeighted{None: &w, AnnualNone: &w}, nil, nil
 	}
 	tw, err := timeWeighted(in.Values, in.Flows)
 	if err != nil {
-		return TimeWeighted{}, MoneyWeighted{}, err
+		return TimeWeighted{}, MoneyWeighted{}, nil, err
 	}
 	mw, err := moneyWeighted(in.Values[0], in.Values[n-1], in.Flows)
 	if err != nil {
-		return TimeWeighted{}, MoneyWeighted{}, err
+		return TimeWeighted{}, MoneyWeighted{}, nil, err
 	}
 	t, err := timeWeightedOf(tw, p, refs)
 	if err != nil {
-		return TimeWeighted{}, MoneyWeighted{}, err
+		return TimeWeighted{}, MoneyWeighted{}, nil, err
 	}
 	m, err := moneyWeightedOf(mw, in.Values[0].Amount == 0)
-	return t, m, err
+	var counted []returns.Span
+	if t.Cumulative != nil {
+		counted = tw.Counted
+	}
+	return t, m, counted, err
 }
 
 // timeWeightedOf returns the time-weighted return that tw, the engine's

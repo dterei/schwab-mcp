@@ -3,6 +3,7 @@ package returns
 import (
 	"errors"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/dterei/schwab-mcp/internal/nytime"
@@ -15,6 +16,43 @@ import (
 
 // near reports whether got is within tol of want.
 func near(got, want, tol float64) bool { return math.Abs(got-want) <= tol }
+
+// timeWeighted is TimeWeighted, and checks that a return's Counted are
+// ordered, disjoint and joined where adjacent, start on Inception or From,
+// end on Through or To and add up to Held, and that there are none when
+// there is no return.
+func timeWeighted(t *testing.T, values []Value, flows []Flow) (TWR, error) {
+	t.Helper()
+	r, err := TimeWeighted(values, flows)
+	if err != nil {
+		return r, err
+	}
+	if r.Undefined != "" {
+		if r.Counted != nil {
+			t.Errorf("no return, but Counted %v", r.Counted)
+		}
+		return r, nil
+	}
+	start, end := r.From, r.To
+	if r.Inception != "" {
+		start = r.Inception
+	}
+	if r.Through != "" {
+		end = r.Through
+	}
+	days := 0
+	for i, s := range r.Counted {
+		n, _ := Days(s.From, s.To)
+		if n <= 0 || i > 0 && s.From <= r.Counted[i-1].To {
+			t.Errorf("Counted %v: %v is no run of days after the one before it", r.Counted, s)
+		}
+		days += n
+	}
+	if k := len(r.Counted); k == 0 || r.Counted[0].From != start || r.Counted[k-1].To != end || days != r.Held {
+		t.Errorf("Counted %v, %d days, are not over (%s, %s] or do not add up to Held %d", r.Counted, days, start, end, r.Held)
+	}
+	return r, nil
+}
 
 // PP's ClientIndexTest.testExcelSample: one account, deposits and
 // removals the flows, interest and fees part of the return; each day's
@@ -43,7 +81,7 @@ func TestTimeWeightedDaily(t *testing.T) {
 		0.079603342934204, 0.092841402965954, 0.033231970141729, -0.056182677550234,
 	}
 	for i, want := range cumulative {
-		r, err := TimeWeighted(values[:i+2], flows)
+		r, err := timeWeighted(t, values[:i+2], flows)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,7 +95,7 @@ func TestTimeWeightedDaily(t *testing.T) {
 // of the opening value (PP's ClientIndexTest, TV-2a and TV-2b).
 func TestTimeWeightedEnds(t *testing.T) {
 	values := []Value{{"2012-01-01", 10000}, {"2012-01-02", 11000}, {"2012-01-09", 11000}, {"2012-01-10", 21000}}
-	r, _ := TimeWeighted(values, []Flow{{"2012-01-01", 10000}, {"2012-01-10", 10000}})
+	r, _ := timeWeighted(t, values, []Flow{{"2012-01-01", 10000}, {"2012-01-10", 10000}})
 	if !near(r.Return, 0.1, 1e-12) || r.Approximate() {
 		t.Errorf("a last day's deposit: %+v", r)
 	}
@@ -76,7 +114,7 @@ func TestTimeWeightedInceptionAndClose(t *testing.T) {
 		{"2024-01-06", 0},
 	}
 	flows := []Flow{{"2024-01-03", 1000}, {"2024-01-05", -1100}}
-	r, err := TimeWeighted(values, flows)
+	r, err := timeWeighted(t, values, flows)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,20 +129,20 @@ func TestTimeWeightedInceptionAndClose(t *testing.T) {
 // exact, not a gap that spreads the day's 1% over the weekend.
 func TestTimeWeightedFromNothingInGap(t *testing.T) {
 	flows := []Flow{{"2024-01-08", 1000}}
-	r, err := TimeWeighted([]Value{{"2024-01-05", 0}, {"2024-01-08", 1010}}, flows)
+	r, err := timeWeighted(t, []Value{{"2024-01-05", 0}, {"2024-01-08", 1010}}, flows)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.Undefined != "" || !near(r.Return, 0.01, 1e-15) || r.Inception != "2024-01-07" || r.Approximate() {
 		t.Errorf("a Monday's deposit: %+v", r)
 	}
-	daily, _ := TimeWeighted([]Value{{"2024-01-05", 0}, {"2024-01-06", 0}, {"2024-01-07", 0}, {"2024-01-08", 1010}}, flows)
+	daily, _ := timeWeighted(t, []Value{{"2024-01-05", 0}, {"2024-01-06", 0}, {"2024-01-07", 0}, {"2024-01-08", 1010}}, flows)
 	if daily.Return != r.Return || daily.Inception != r.Inception {
 		t.Errorf("valued each day: %+v, not %+v", daily, r)
 	}
 	// Twenty days of nothing, then a deposit: Modified Dietz from the day
 	// before it gives 100/1000, where over the whole run it gave 3/11.
-	r, _ = TimeWeighted([]Value{{"2024-01-01", 0}, {"2024-01-31", 1100}}, []Flow{{"2024-01-21", 1000}})
+	r, _ = timeWeighted(t, []Value{{"2024-01-01", 0}, {"2024-01-31", 1100}}, []Flow{{"2024-01-21", 1000}})
 	if r.Undefined != "" || !near(r.Return, 0.1, 1e-15) || r.Inception != "2024-01-20" ||
 		len(r.Gaps) != 1 || r.Gaps[0] != (Gap{From: "2024-01-20", To: "2024-01-31", Large: true}) {
 		t.Errorf("a deposit within a month: %+v", r)
@@ -116,26 +154,26 @@ func TestTimeWeightedFromNothingInGap(t *testing.T) {
 // the run is listed in Gaps for that assumption, however short what is
 // left of it. A last flow in empties nothing.
 func TestTimeWeightedToNothingInGap(t *testing.T) {
-	r, _ := TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-10", -1100}})
+	r, _ := timeWeighted(t, []Value{{"2024-05-31", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-10", -1100}})
 	if r.Undefined != "" || !near(r.Return, 0.1, 1e-15) || len(r.Gaps) != 1 ||
 		r.Gaps[0] != (Gap{From: "2024-05-31", To: "2024-06-30", Large: true}) {
 		t.Errorf("emptied within a month: %+v", r)
 	}
 	// Emptied the day after the last value: the return is that day's, and
 	// the run is still a gap.
-	r, _ = TimeWeighted([]Value{{"2024-06-09", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-10", -1100}})
+	r, _ = timeWeighted(t, []Value{{"2024-06-09", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-10", -1100}})
 	if r.Undefined != "" || !near(r.Return, 0.1, 1e-15) || len(r.Gaps) != 1 ||
 		r.Gaps[0] != (Gap{From: "2024-06-09", To: "2024-06-30", Large: true}) {
 		t.Errorf("emptied the next day: %+v", r)
 	}
 	// MD-D's 2,000 out of 1,000 is then a gain of 100% in two days, not an
 	// average capital below 0.
-	r, _ = TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-02", -2000}})
+	r, _ = timeWeighted(t, []Value{{"2024-05-31", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-02", -2000}})
 	if r.Undefined != "" || !near(r.Return, 1, 1e-15) || len(r.Gaps) != 1 || !r.Gaps[0].Large {
 		t.Errorf("MD-D: %+v", r)
 	}
 	// A last flow in: Modified Dietz over the whole run, 50/285.
-	r, _ = TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-10", -1100}, {"2024-06-20", 50}})
+	r, _ = timeWeighted(t, []Value{{"2024-05-31", 1000}, {"2024-06-30", 0}}, []Flow{{"2024-06-10", -1100}, {"2024-06-20", 50}})
 	if r.Undefined != "" || !near(r.Return, 10.0/57, 1e-15) || len(r.Gaps) != 1 {
 		t.Errorf("a last flow in: %+v", r)
 	}
@@ -143,7 +181,7 @@ func TestTimeWeightedToNothingInGap(t *testing.T) {
 
 // A period in which nothing was held has no return, not a return of 0.
 func TestTimeWeightedNothingHeld(t *testing.T) {
-	r, err := TimeWeighted([]Value{{"2024-01-01", 0}, {"2024-01-15", 0}, {"2024-01-31", 0}}, nil)
+	r, err := timeWeighted(t, []Value{{"2024-01-01", 0}, {"2024-01-15", 0}, {"2024-01-31", 0}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +193,7 @@ func TestTimeWeightedNothingHeld(t *testing.T) {
 // A value without anything held or put in, as interest on nothing, has no
 // return: PP counts it as 0 with a warning.
 func TestTimeWeightedNoBase(t *testing.T) {
-	r, err := TimeWeighted([]Value{{"2012-01-01", 0}, {"2012-01-02", 100}}, nil)
+	r, err := timeWeighted(t, []Value{{"2012-01-01", 0}, {"2012-01-02", 100}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +206,7 @@ func TestTimeWeightedNoBase(t *testing.T) {
 // and out from its end, as PP counts them (TWR-A: 1/30, where netting them
 // would give 1/26 or 1/20).
 func TestTimeWeightedOneDayTiming(t *testing.T) {
-	r, _ := TimeWeighted([]Value{{"2024-01-01", 1000}, {"2024-01-02", 1350}}, []Flow{{"2024-01-02", 500}, {"2024-01-02", -200}})
+	r, _ := timeWeighted(t, []Value{{"2024-01-01", 1000}, {"2024-01-02", 1350}}, []Flow{{"2024-01-02", 500}, {"2024-01-02", -200}})
 	if !near(r.Return, 1.0/30, 1e-15) {
 		t.Errorf("%+v", r)
 	}
@@ -178,19 +216,19 @@ func TestTimeWeightedOneDayTiming(t *testing.T) {
 // them is exact. A flow among them makes a Modified Dietz sub-period, an
 // approximation, listed, and flagged when the flow is large.
 func TestTimeWeightedGaps(t *testing.T) {
-	r, _ := TimeWeighted([]Value{{"2024-01-05", 1000}, {"2024-01-08", 1100}}, nil)
+	r, _ := timeWeighted(t, []Value{{"2024-01-05", 1000}, {"2024-01-08", 1100}}, nil)
 	if !near(r.Return, 0.1, 1e-15) || r.Approximate() {
 		t.Errorf("a weekend: %+v", r)
 	}
 	// MD-C: 1,000 flat for 29 days, then 100,000 deposited, which earns
 	// 0.495% on the last day. Modified Dietz gives 3/46.
-	r, _ = TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 101500}}, []Flow{{"2024-06-29", 100000}})
+	r, _ = timeWeighted(t, []Value{{"2024-05-31", 1000}, {"2024-06-30", 101500}}, []Flow{{"2024-06-29", 100000}})
 	if !near(r.Return, 3.0/46, 1e-15) || len(r.Gaps) != 1 || !r.Gaps[0].Large ||
 		r.Gaps[0] != (Gap{From: "2024-05-31", To: "2024-06-30", Large: true}) {
 		t.Errorf("a large flow in a gap: %+v", r)
 	}
 	// With a value on the day before the flow, the return is exact.
-	r, _ = TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-28", 1000}, {"2024-06-29", 101000}, {"2024-06-30", 101500}},
+	r, _ = timeWeighted(t, []Value{{"2024-05-31", 1000}, {"2024-06-28", 1000}, {"2024-06-29", 101000}, {"2024-06-30", 101500}},
 		[]Flow{{"2024-06-29", 100000}})
 	if !near(r.Return, 101500.0/101000-1, 1e-15) || r.Approximate() {
 		t.Errorf("valued at the flow: %+v", r)
@@ -201,7 +239,7 @@ func TestTimeWeightedGaps(t *testing.T) {
 // neither has the period (MD-D with 100 left at its end, which is then no
 // close: Modified Dietz would give -127%); its run is not in Gaps.
 func TestTimeWeightedNegativeCapital(t *testing.T) {
-	r, _ := TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 100}}, []Flow{{"2024-06-02", -2000}})
+	r, _ := timeWeighted(t, []Value{{"2024-05-31", 1000}, {"2024-06-30", 100}}, []Flow{{"2024-06-02", -2000}})
 	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" || len(r.Gaps) != 0 {
 		t.Errorf("%+v", r)
 	}
@@ -213,18 +251,18 @@ func TestTimeWeightedNegativeCapital(t *testing.T) {
 // ends on UndefinedOn. A loss of all there was, -100%, is a return.
 func TestTimeWeightedLossOfMoreThanAll(t *testing.T) {
 	// 1,000 to -100 is -110%; the next day's 10% does not count.
-	r, _ := TimeWeighted([]Value{{"2024-01-01", 1000}, {"2024-01-02", -100}, {"2024-01-03", 1100}}, []Flow{{"2024-01-03", 1100}})
+	r, _ := timeWeighted(t, []Value{{"2024-01-01", 1000}, {"2024-01-02", -100}, {"2024-01-03", 1100}}, []Flow{{"2024-01-03", 1100}})
 	if r.Undefined == "" || r.UndefinedOn != "2024-01-02" {
 		t.Errorf("a day: %+v", r)
 	}
 	// A large deposit and a loss within a month: Modified Dietz gives
 	// -7000/6333.33, -110.5%, and the next day's 50% does not count.
-	r, _ = TimeWeighted([]Value{{"2024-05-31", 1000}, {"2024-06-30", 4000}, {"2024-07-01", 6000}}, []Flow{{"2024-06-15", 10000}})
+	r, _ = timeWeighted(t, []Value{{"2024-05-31", 1000}, {"2024-06-30", 4000}, {"2024-07-01", 6000}}, []Flow{{"2024-06-15", 10000}})
 	if r.Undefined == "" || r.UndefinedOn != "2024-06-30" || len(r.Gaps) != 1 ||
 		r.Gaps[0] != (Gap{From: "2024-05-31", To: "2024-06-30", Large: true}) {
 		t.Errorf("a sub-period: %+v", r)
 	}
-	r, _ = TimeWeighted([]Value{{"2024-01-01", 1000}, {"2024-01-02", 0}}, nil)
+	r, _ = timeWeighted(t, []Value{{"2024-01-01", 1000}, {"2024-01-02", 0}}, nil)
 	if r.Undefined != "" || r.Return != -1 {
 		t.Errorf("a loss of all: %+v", r)
 	}
@@ -324,10 +362,66 @@ func TestTimeWeightedCauses(t *testing.T) {
 			"from 2026-03-01 to 2026-03-07 the portfolio lost 192.00% of its capital, more than all of it, so the return has no meaning",
 		},
 	} {
-		r, err := TimeWeighted(tc.values, tc.flows)
+		r, err := timeWeighted(t, tc.values, tc.flows)
 		if err != nil || r.Cause != tc.cause || r.UndefinedFrom != tc.from || r.UndefinedTo != tc.to ||
 			r.UndefinedOn != tc.on || r.Undefined != tc.undefined || r.Inception != "" || r.Through != "" || r.Held != 0 {
 			t.Errorf("%s: %+v, %v", tc.name, r, err)
+		}
+	}
+}
+
+// Counted are the runs of days that a time-weighted return counts: from its
+// Inception, to its Through, and around the days on which nothing was held,
+// valued or not.
+func TestTimeWeightedCounted(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		values  []Value
+		flows   []Flow
+		counted []Span
+	}{
+		{
+			"an inception",
+			[]Value{{"2024-01-01", 0}, {"2024-01-02", 0}, {"2024-01-03", 1000}, {"2024-01-04", 1100}},
+			[]Flow{{"2024-01-03", 1000}},
+			[]Span{{"2024-01-02", "2024-01-04"}},
+		},
+		{
+			"a through",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-05", 0}, {"2024-01-09", 0}},
+			[]Flow{{"2024-01-03", -1050}},
+			[]Span{{"2024-01-01", "2024-01-03"}},
+		},
+		{
+			"a through that ends a joined run",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-02", 1100}, {"2024-01-10", 0}},
+			[]Flow{{"2024-01-05", -100}},
+			[]Span{{"2024-01-01", "2024-01-05"}},
+		},
+		{
+			"nothing held on some days",
+			[]Value{
+				{"2024-01-01", 1000},
+				{"2024-01-02", 1100},
+				{"2024-01-03", 0},
+				{"2024-01-04", 0},
+				{"2024-01-05", 0},
+				{"2024-01-06", 500},
+				{"2024-01-07", 550},
+			},
+			[]Flow{{"2024-01-03", -1100}, {"2024-01-06", 500}},
+			[]Span{{"2024-01-01", "2024-01-03"}, {"2024-01-05", "2024-01-07"}},
+		},
+		{
+			"nothing held on some days without a value",
+			[]Value{{"2024-01-01", 1000}, {"2024-01-10", 0}, {"2024-01-20", 1100}},
+			[]Flow{{"2024-01-03", -1050}, {"2024-01-15", 1000}},
+			[]Span{{"2024-01-01", "2024-01-03"}, {"2024-01-14", "2024-01-20"}},
+		},
+	} {
+		r, err := timeWeighted(t, tc.values, tc.flows)
+		if err != nil || r.Undefined != "" || !slices.Equal(r.Counted, tc.counted) {
+			t.Errorf("%s: %+v, %v; want Counted %v", tc.name, r, err, tc.counted)
 		}
 	}
 }
@@ -724,8 +818,8 @@ func TestAnnualized(t *testing.T) {
 // (Inception or From, Through or To], Inception set when the portfolio
 // held nothing until a day after From, Through set when it held nothing
 // after a day before To, and counts Held of those days: all of them, or
-// fewer, without saying which, when it held nothing on some. One that has
-// no number sets none of the three, and names the days of its sub-period
+// fewer, its Counted saying which, when it held nothing on some. One that
+// has no number sets none of them, and names the days of its sub-period
 // that has none. Days on which nothing was held do not make a
 // time-weighted return approximate; only its Gaps do. A money-weighted
 // return is over (Base, Last], the first and the last day of its cash,
@@ -800,8 +894,8 @@ func TestSpans(t *testing.T) {
 			twr{through: "2024-01-03", span: 2, held: 2, approximate: true},
 			mwr{base: "2024-01-01", last: "2024-01-03"},
 		},
-		// Held counts 4 of the 6 days, and nothing says which 2 it leaves
-		// out: the 4th and the 5th, on which nothing was held between the
+		// Held counts 4 of the 6 days, and Counted leave out the other 2:
+		// the 4th and the 5th, on which nothing was held between the
 		// withdrawal and the deposit.
 		{
 			"emptied and refilled",
@@ -882,7 +976,7 @@ func TestSpans(t *testing.T) {
 			mwr{cause: NoCash},
 		},
 	} {
-		r, err := TimeWeighted(tc.values, tc.flows)
+		r, err := timeWeighted(t, tc.values, tc.flows)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}

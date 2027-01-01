@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/dterei/schwab-mcp/internal/history"
@@ -28,7 +30,8 @@ import (
 // refused. Under the table, values' summary of each row says what its
 // return runs between, and why a return that the store does not support
 // is refused; -json prints the same as JSON, with values' summary of each
-// row as values -json writes it.
+// row as values -json writes it. -benchmark adds a symbol's price return,
+// from the store's closes, over the period and beside each row.
 func runPerf(ctx context.Context, args []string, stdout, stderr io.Writer) (err error) {
 	fl := flag.NewFlagSet("schwabtx perf", flag.ContinueOnError)
 	fl.SetOutput(stderr)
@@ -38,12 +41,14 @@ func runPerf(ctx context.Context, args []string, stdout, stderr io.Writer) (err 
 		"that the total has a value, or else the first day that a snapshot's holdings reach)")
 	to := fl.String("to", "", "the last day (default: the last day that the total has a value, or else the last day that has ended; never a day "+
 		"that has not ended)")
+	benchmark := fl.String("benchmark", "", "a symbol to compare with, an ETF such as SPY or a $ index such as '$SPX': its price "+
+		"return over the period and beside each row's time-weighted return, from the closes that schwabtx prices -symbols keeps")
 	asJSON := fl.Bool("json", false, "print the returns as JSON")
 	fl.Usage = func() {
 		fmt.Fprint(fl.Output(), "Usage of schwabtx perf:\n\n  schwabtx perf [flags]\n\nPrints each account's return over a period, and "+
 			"the total's: time-weighted,\nwhich leaves aside when money came in or went out, and money-weighted, which\ncounts it; "+
-			"with the gain and the values it runs between. A return that the\nstore does not support has no number, and says why. "+
-			"It reads the store only.\n\n")
+			"with the gain and the values it runs between. With -benchmark, an\nETF's or an index's price return beside them, from "+
+			"the store's closes. A\nreturn that the store does not support has no number, and says why. It reads\nthe store only.\n\n")
 		fl.PrintDefaults()
 	}
 	rest, err := parseInterspersed(fl, args)
@@ -77,6 +82,20 @@ func runPerf(ctx context.Context, args []string, stdout, stderr io.Writer) (err 
 		return fmt.Errorf("-from %s has not ended yet: the last day that has is %s", o.From, last)
 	case o.To > last:
 		return fmt.Errorf("-to %s has not ended yet: the last day that has is %s", o.To, last)
+	}
+	// A shell reads $SPX as a variable, so that -benchmark "$SPX", or
+	// -benchmark=$SPX, gives it nothing: given empty, it is refused rather
+	// than taken as none.
+	given := false
+	fl.Visit(func(f *flag.Flag) { given = given || f.Name == "benchmark" })
+	if sym := strings.ToUpper(strings.TrimSpace(*benchmark)); given {
+		switch {
+		case sym == "":
+			return errors.New("-benchmark is empty: a shell may have read an index's $ as a variable; write it '$SPX'")
+		case !history.IsPriceSymbol(sym):
+			return fmt.Errorf("-benchmark: %q is neither a ticker nor a $ index", plainCell(mask.Text(sym)))
+		}
+		q.Benchmark = sym
 	}
 	path, err := storePath(*store)
 	if err != nil {
@@ -131,7 +150,8 @@ const basisText = "returns after the fees and taxes the accounts paid, with divi
 // under 365, and why a period of no days has no return; and then values'
 // summary of each row over the period (writeSummaryRows), with perf's
 // lines under each row's sentence (perfLines), so that every - of the
-// table has a line that says why.
+// table has a line that says why. A benchmark's block, when rep has one,
+// comes between the table and the summary (writePerfBlock).
 func writePerf(b *strings.Builder, rep perf.Report) error {
 	p := rep.Period
 	fmt.Fprintf(b, "%s\n%s\n\n", p.Line(), basisText)
@@ -163,13 +183,18 @@ func writePerf(b *strings.Builder, rep perf.Report) error {
 	}
 	// A period of no days has no return, which a row that is refused says
 	// in its own way, by what refused says.
+	noReturn := ""
 	for _, r := range results {
 		if w := r.TWR.None; w != nil && w.Code == perf.NoDays {
+			noReturn = w.Text
 			fmt.Fprintf(b, "no return: %s\n", w.Text)
 			break
 		}
 	}
 	b.WriteString("\n")
+	if err := writePerfBlock(b, rep, noReturn); err != nil {
+		return err
+	}
 	// A command of an account's row names the account by its ref; one of
 	// the total's names the set's accounts only when -account chose them.
 	var summary []summaryRow
@@ -183,6 +208,117 @@ func writePerf(b *strings.Builder, rep perf.Report) error {
 	}
 	summary = append(summary, summaryRow{label: "total", in: rep.Total.In, total: true, lines: perfLines(rep.Total, p, refs)})
 	writeSummaryRows(b, p.From, p.To, summary)
+	return nil
+}
+
+// writePerfBlock writes rep's benchmark, when it has one, as a paragraph
+// of its own: its price return over the period, with the closes it rests
+// on, and over 365 days or more its rate a year; what kind of return it
+// is; and a table of its price return beside each row, over the days of
+// the row's time-weighted return. Under the table, each once: why a figure
+// has none, but when it carries its row's own reason, which the row's line
+// says, or noReturn's, which the line under the main table says; over 365
+// days or more, why a figure's rate a year has none, but when its row's
+// own has none for the same reason; that it counts no growth on the days
+// that a row held nothing; and what the closes of its figures rest on. So
+// every - of it has a line that says why.
+func writePerfBlock(b *strings.Builder, rep perf.Report, noReturn string) error {
+	bm := rep.Benchmark
+	if bm == nil {
+		return nil
+	}
+	p, sym := rep.Period, bm.Symbol
+	if x := bm.Price.Cumulative; x != nil {
+		fmt.Fprintf(b, "%s over the period: %s, from its close of %s, %s, to that of %s, %s, as %s served them", sym, perf.PctText(*x),
+			bm.Start.Session, priceText(bm.Start.Price.PerUnit), bm.End.Session, priceText(bm.End.Price.PerUnit), bm.Read)
+		if p.Days >= 365 {
+			b.WriteString(", a year " + rateCell(bm.Price.Annual, ""))
+		}
+		b.WriteString("\n")
+	} else {
+		fmt.Fprintf(b, "%s over the period: -\n", sym)
+	}
+	if strings.HasPrefix(sym, "$") {
+		fmt.Fprintf(b, "a price return: %s is an index's level, which counts no dividends, while the accounts' returns count theirs\n", sym)
+	} else {
+		fmt.Fprintf(b, "a price return, taking Schwab's daily closes to be adjusted for splits alone (open question Q8): %s's dividends are "+
+			"not counted, while the accounts' returns count theirs\n", sym)
+	}
+	b.WriteString("beside each row, over the days of its time-weighted return:\n")
+	results := append(append([]perf.Result(nil), rep.Accounts...), rep.Total)
+	cols := []column{{head: "account"}, {head: sym + " price return", right: true}, {head: "a year", right: true}}
+	var rows [][]string
+	for _, r := range results {
+		var x perf.BenchmarkReturn
+		if r.Benchmark != nil {
+			x = r.Benchmark.Price
+		}
+		rows = append(rows, []string{plainCell(r.Label), rateCell(x.Cumulative, ""), rateCell(x.Annual, "")})
+	}
+	if err := writeTable(b, cols, rows); err != nil {
+		return err
+	}
+	// none and annual are the texts of each - of the block, each once,
+	// in the order of the rows, the period's first; held is whether a row
+	// that held nothing on some of its days has a figure; and notes are
+	// those of the closes that its figures rest on.
+	var none, annual []string
+	var held bool
+	var notes []valuation.Reason
+	add := func(texts []string, w *perf.Why) []string {
+		if w == nil || slices.Contains(texts, w.Text) {
+			return texts
+		}
+		return append(texts, w.Text)
+	}
+	if w := bm.Price.None; w != nil && w.Text != noReturn {
+		none = add(none, w)
+	}
+	if bm.Price.Cumulative != nil && p.Days >= 365 {
+		annual = add(annual, bm.Price.AnnualNone)
+	}
+	if bm.Price.Cumulative != nil {
+		notes = append(append(notes, bm.Start.Notes...), bm.End.Notes...)
+	}
+	for _, r := range results {
+		if r.Benchmark == nil {
+			continue
+		}
+		x, tw := r.Benchmark.Price, r.TWR
+		switch w := x.None; {
+		case w == nil:
+		case tw.None != nil && *tw.None == *w, w.Text == noReturn:
+		default:
+			none = add(none, w)
+		}
+		if x.Cumulative == nil {
+			continue
+		}
+		if w := x.AnnualNone; p.Days >= 365 && w != nil && (tw.AnnualNone == nil || *tw.AnnualNone != *w) {
+			annual = add(annual, w)
+		}
+		held = held || tw.Held < tw.Days
+		notes = append(notes, r.Benchmark.Notes...)
+	}
+	for _, text := range none {
+		fmt.Fprintf(b, "no %s price return: %s\n", sym, text)
+	}
+	for _, text := range annual {
+		fmt.Fprintf(b, "no %s rate a year: %s\n", sym, text)
+	}
+	if held {
+		fmt.Fprintf(b, "beside a row that held nothing on some of its days, %s counts no growth on them, as its time-weighted return does\n", sym)
+	}
+	var once []valuation.Reason
+	for _, n := range notes {
+		if !slices.ContainsFunc(once, func(o valuation.Reason) bool { return o.Code == n.Code && o.Text == n.Text }) {
+			once = append(once, n)
+		}
+	}
+	for _, l := range notesLines(sym+"'s closes rest on:", once) {
+		b.WriteString(l + "\n")
+	}
+	b.WriteString("\n")
 	return nil
 }
 
@@ -339,10 +475,12 @@ func andList(words []string) string {
 // the days of its cash; and the runs of days without a value that a
 // time-weighted return bridges are given when it has a figure, and when
 // it has none for a large one among them, which is then not approximate.
-// A report of no account, of a store that holds none, has no row, not
-// even the total's. A command in a text names the store with -store, as
-// withStore writes it. Its field names are documented in docs/store.md
-// ("perf -json").
+// A benchmark's price return over the period, with the closes it rests on,
+// is at the top, and its price return beside each row in the row, each
+// null when none is asked. A report of no account, of a store that holds
+// none, has no row, not even the total's, and no benchmark. A command in
+// a text names the store with -store, as withStore writes it. Its field
+// names are documented in docs/store.md ("perf -json").
 func writePerfJSON(w io.Writer, path string, in *history.ValuationInput, s *valuation.Series, rep perf.Report, lastEnded nytime.Date) error {
 	type whyJSON struct {
 		Code string `json:"code"`
@@ -378,12 +516,38 @@ func writePerfJSON(w io.Writer, path string, in *history.ValuationInput, s *valu
 		RootsCumulative []json.Number `json:"roots_cumulative_pct"`
 		RootsAnnual     []json.Number `json:"roots_annual_pct"`
 	}
+	type priceReturnJSON struct {
+		Cumulative *json.Number `json:"cumulative_pct"`
+		Annual     *json.Number `json:"annual_pct"`
+		None       *whyJSON     `json:"none"`
+		AnnualNone *whyJSON     `json:"annual_none"`
+	}
+	type rowBenchmarkJSON struct {
+		PriceReturn priceReturnJSON `json:"price_return"`
+		Notes       []reasonJSON    `json:"notes"`
+	}
 	type resultJSON struct {
 		summaryJSON
 		StartNotes    []reasonJSON      `json:"start_notes"`
 		EndNotes      []reasonJSON      `json:"end_notes"`
 		TimeWeighted  timeWeightedJSON  `json:"time_weighted"`
 		MoneyWeighted moneyWeightedJSON `json:"money_weighted"`
+		Benchmark     *rowBenchmarkJSON `json:"benchmark"`
+	}
+	// A closeJSON is a close that a benchmark's figure over the period
+	// rests on, of its session.
+	type closeJSON struct {
+		Session string      `json:"session"`
+		Close   json.Number `json:"close"`
+	}
+	type benchmarkJSON struct {
+		Symbol      string          `json:"symbol"`
+		Read        *string         `json:"read"`
+		Start       *closeJSON      `json:"start"`
+		End         *closeJSON      `json:"end"`
+		StartNotes  []reasonJSON    `json:"start_notes"`
+		EndNotes    []reasonJSON    `json:"end_notes"`
+		PriceReturn priceReturnJSON `json:"price_return"`
 	}
 	type accountJSON struct {
 		ID      int64  `json:"account_id"`
@@ -417,6 +581,20 @@ func writePerfJSON(w io.Writer, path string, in *history.ValuationInput, s *valu
 		}
 		return &whyJSON{Code: w.Code, Text: withStore(path, w.Text)}
 	}
+	priceReturn := func(x perf.BenchmarkReturn) priceReturnJSON {
+		return priceReturnJSON{Cumulative: rate(x.Cumulative), Annual: rate(x.Annual), None: why(x.None), AnnualNone: why(x.AnnualNone)}
+	}
+	// closeOf returns c's close, nil when it has none, and its notes.
+	closeOf := func(c *valuation.BenchmarkClose) (*closeJSON, []reasonJSON) {
+		if c == nil {
+			return nil, reasons(path, nil)
+		}
+		notes := reasons(path, c.Notes)
+		if c.Price == nil {
+			return nil, notes
+		}
+		return &closeJSON{Session: string(c.Session), Close: json.Number(priceText(c.Price.PerUnit))}, notes
+	}
 	// span returns the days of a measure, each nil when it has none.
 	span := func(from, to nytime.Date, days int) (*string, *string, *int) {
 		if from == "" {
@@ -431,16 +609,17 @@ func writePerfJSON(w io.Writer, path string, in *history.ValuationInput, s *valu
 	}
 	p := rep.Period
 	out := struct {
-		Rules       int           `json:"rules"`
-		ReturnRules int           `json:"return_rules"`
-		From        string        `json:"from"`
-		To          string        `json:"to"`
-		Days        int           `json:"days"`
-		FromIs      string        `json:"from_is"`
-		ToIs        string        `json:"to_is"`
-		LastEnded   string        `json:"last_ended"`
-		Accounts    []accountJSON `json:"accounts"`
-		Results     []resultJSON  `json:"results"`
+		Rules       int            `json:"rules"`
+		ReturnRules int            `json:"return_rules"`
+		From        string         `json:"from"`
+		To          string         `json:"to"`
+		Days        int            `json:"days"`
+		FromIs      string         `json:"from_is"`
+		ToIs        string         `json:"to_is"`
+		LastEnded   string         `json:"last_ended"`
+		Accounts    []accountJSON  `json:"accounts"`
+		Results     []resultJSON   `json:"results"`
+		Benchmark   *benchmarkJSON `json:"benchmark"`
 	}{
 		Rules: s.Version, ReturnRules: perf.Version, From: string(p.From), To: string(p.To), Days: p.Days, FromIs: p.FromIs, ToIs: p.ToIs,
 		LastEnded: string(lastEnded), Accounts: []accountJSON{}, Results: []resultJSON{},
@@ -473,7 +652,18 @@ func writePerfJSON(w io.Writer, path string, in *history.ValuationInput, s *valu
 			j.TimeWeighted.Gaps = append(j.TimeWeighted.Gaps, gapJSON{From: string(g.From), To: string(g.To), Large: g.Large})
 		}
 		j.MoneyWeighted.From, j.MoneyWeighted.To, j.MoneyWeighted.Days = span(mw.From, mw.To, mw.Days)
+		if x := r.Benchmark; x != nil {
+			j.Benchmark = &rowBenchmarkJSON{PriceReturn: priceReturn(x.Price), Notes: reasons(path, x.Notes)}
+		}
 		out.Results = append(out.Results, j)
+	}
+	if x := rep.Benchmark; x != nil {
+		out.Benchmark = &benchmarkJSON{Symbol: x.Symbol, PriceReturn: priceReturn(x.Price)}
+		if x.Read != "" {
+			out.Benchmark.Read = &x.Read
+		}
+		out.Benchmark.Start, out.Benchmark.StartNotes = closeOf(x.Start)
+		out.Benchmark.End, out.Benchmark.EndNotes = closeOf(x.End)
 	}
 	if bad != nil {
 		return bad

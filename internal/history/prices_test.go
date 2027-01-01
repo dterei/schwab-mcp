@@ -379,7 +379,12 @@ func TestPriceAnswer(t *testing.T) {
 // between 0.9 and 1, and else a revision of that factor; any other change,
 // and every change after such a run, is a revision without one. Closes
 // that differ only by Schwab's rounding are one factor; closes further
-// apart than 1e-5 are not.
+// apart than 1e-5 are not. A revision without one is Stacked when its days
+// are every common day before a day, in two or more runs of one factor, as
+// two or three adjustments for dividends between the reads give: not of a
+// correction of the first common day alone, which is one run, nor of runs
+// whose last factor, or one's over the next's, is not between 0.9 and 1,
+// nor when a common day before its last changed day did not change.
 func TestCompareCloses(t *testing.T) {
 	t.Parallel()
 	days := []nytime.Date{"2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"}
@@ -460,6 +465,38 @@ func TestCompareCloses(t *testing.T) {
 			"an old close of 0", bars(0, 20, 30), bars(5, 10, 30),
 			[]PriceAdjustment{{Kind: "revision", Before: days[2], Days: 2}},
 		},
+		{
+			"two dividends' adjustments", bars(100, 100, 100, 100, 100), bars(97.02, 97.02, 99, 100, 100),
+			[]PriceAdjustment{{Kind: "revision", Before: days[3], Days: 3, Stacked: true}},
+		},
+		{
+			"three dividends' adjustments", bars(100, 100, 100, 100, 100), bars(96.5349, 98.505, 99.5, 100, 100),
+			[]PriceAdjustment{{Kind: "revision", Before: days[3], Days: 3, Stacked: true}},
+		},
+		{
+			"two dividends' adjustments of every day", bars(100, 100, 100, 100, 100), bars(97.02, 97.02, 99, 99, 99),
+			[]PriceAdjustment{{Kind: "revision", Before: "", Days: 5, Stacked: true}},
+		},
+		{
+			"a correction of the first common day alone", bars(100, 100, 100, 100), bars(99, 100, 100, 100),
+			[]PriceAdjustment{{Kind: "dividend", Before: days[1], Factor: 0.99, Days: 1}},
+		},
+		{
+			"two runs, the earlier over the later above 1", bars(100, 100, 100, 100), bars(99, 98, 100, 100),
+			[]PriceAdjustment{{Kind: "revision", Before: days[2], Days: 2}},
+		},
+		{
+			"two runs, the earlier over the later below 0.9", bars(100, 100, 100, 100), bars(85, 99, 100, 100),
+			[]PriceAdjustment{{Kind: "revision", Before: days[2], Days: 2}},
+		},
+		{
+			"two runs, the later above 1", bars(100, 100, 100, 100), bars(98, 101, 100, 100),
+			[]PriceAdjustment{{Kind: "revision", Before: days[2], Days: 2}},
+		},
+		{
+			"changed days after an unchanged one", bars(100, 100, 100, 100, 100), bars(98.01, 99, 100, 99, 100),
+			[]PriceAdjustment{{Kind: "revision", Before: days[4], Days: 3}},
+		},
 	} {
 		backward := slices.Clone(c.young)
 		slices.Reverse(backward)
@@ -468,13 +505,18 @@ func TestCompareCloses(t *testing.T) {
 			ok := len(got) == len(c.want)
 			for i := 0; ok && i < len(got); i++ {
 				g, w := got[i], c.want[i]
-				ok = g.Kind == w.Kind && g.Before == w.Before && g.P == w.P && g.Q == w.Q && g.Days == w.Days &&
+				ok = g.Kind == w.Kind && g.Before == w.Before && g.P == w.P && g.Q == w.Q && g.Days == w.Days && g.Stacked == w.Stacked &&
 					(w.Factor == 0 && g.Factor == 0 || math.Abs(g.Factor/w.Factor-1) < 1e-6)
 			}
 			if !ok {
 				t.Errorf("%s: %+v\nwant %+v", c.name, got, c.want)
 			}
 		}
+	}
+	// One run, which CompareCloses gives as an adjustment of one factor, is
+	// not Stacked.
+	if stacked([]commonDay{{factor: 0.98, changed: true}, {factor: 0.98, changed: true, at: 1}}) {
+		t.Error("one run of 0.98 is Stacked")
 	}
 }
 

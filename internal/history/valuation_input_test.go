@@ -1,6 +1,8 @@
 package history
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dterei/schwab-mcp/internal/mask"
 	"github.com/dterei/schwab-mcp/internal/nytime"
 	"github.com/dterei/schwab-mcp/internal/schwab"
 )
@@ -176,6 +179,21 @@ func valSQL(t *testing.T, s *Store, symbols []string) map[string][]string {
 	slices.Sort(out["figures"])
 	out["coverage"] = joinedRows(t, s, `SELECT account_id, account, source, from_date, to_date FROM coverages
 		ORDER BY account_id, source, from_date`)
+	maps.Copy(out, valPricesSQL(t, s, symbols))
+	out["keys"] = joinedRows(t, s, `SELECT l.security_key FROM legs l JOIN entries e ON e.account_id = l.account_id AND e.ref = l.ref
+		WHERE (`+valCounted+` OR `+valUncounted+`) AND l.asset_type IS NOT 'CURRENCY' AND l.quantity_micros IS NOT 0
+		  AND l.security_key IS NOT NULL
+		UNION SELECT e.security_key FROM entries e WHERE (`+valCounted+` OR `+valUncounted+`) AND e.security_key IS NOT NULL
+		UNION SELECT security_key FROM positions WHERE security_key IS NOT NULL
+		ORDER BY 1`)
+	return out
+}
+
+// valPricesSQL returns, as valLines writes them, the reads, candles and
+// revisions of symbols as the store's views hold them.
+func valPricesSQL(t *testing.T, s *Store, symbols []string) map[string][]string {
+	t.Helper()
+	out := map[string][]string{}
 	listed := "'" + strings.Join(symbols, "', '") + "'"
 	out["reads"] = joinedRows(t, s, `SELECT ref, symbol, first_day, last_day, sent_at, answered_at, outcome, coalesce(http_status, 0),
 		coalesce(answered_symbol, ''), coalesce(empty, 0), candles FROM price_reads WHERE symbol IN (`+listed+`)
@@ -186,12 +204,6 @@ func valSQL(t *testing.T, s *Store, symbols []string) map[string][]string {
 		'P' || v.read_id, r.answered_at FROM price_bar v JOIN price_read r ON r.price_read_id = v.read_id
 		WHERE v.symbol IN (`+listed+`) AND (SELECT count(*) FROM price_bar o WHERE o.symbol = v.symbol AND o.day = v.day) > 1
 		ORDER BY v.symbol, v.day, v.read_id`)
-	out["keys"] = joinedRows(t, s, `SELECT l.security_key FROM legs l JOIN entries e ON e.account_id = l.account_id AND e.ref = l.ref
-		WHERE (`+valCounted+` OR `+valUncounted+`) AND l.asset_type IS NOT 'CURRENCY' AND l.quantity_micros IS NOT 0
-		  AND l.security_key IS NOT NULL
-		UNION SELECT e.security_key FROM entries e WHERE (`+valCounted+` OR `+valUncounted+`) AND e.security_key IS NOT NULL
-		UNION SELECT security_key FROM positions WHERE security_key IS NOT NULL
-		ORDER BY 1`)
 	return out
 }
 
@@ -241,8 +253,17 @@ func sameInstruments(t *testing.T, what string, part, whole *ValuationInput) {
 // snapshots and coverage of those two accounts, and holds the instruments
 // that they name, and their prices, as the whole input holds them, and
 // each account's start and end as your latest decisions of them say, none
-// when withdrawn (auto). A Reader reads what the Store reads, and the
-// input's flows are what Store.Flows gives of the same accounts.
+// when withdrawn (auto). A benchmark is read whatever accounts hold it:
+// SPY, which no row or position names, with the reads, candles and
+// revisions that the store holds of it and no asset type, while the
+// input's prices still hold its tickers' alone; XYZ, which the input of
+// ...135 and ...398 names, with that input's prices of it and the asset
+// types of its securities; and VTI, which the input of ...783 does not
+// name, with the asset types of its securities and of their positions in
+// any account, a position's that its security lacks among them. A Reader
+// reads what the Store reads, and the input's flows are what Store.Flows
+// gives of the same accounts. A benchmark that is no ticker is refused
+// before the read begins, its symbol masked.
 func TestValuationInput(t *testing.T) {
 	t.Parallel()
 	s := openStoreAt(t, readerCopy(t))
@@ -274,6 +295,7 @@ func TestValuationInput(t *testing.T) {
 	recordPrices(t, s, refused)
 	late := read("XYZ", at(9, 18), week(10.5, 11.5, 12, 13, 14))
 	read("AAPL", at(9, 13), week(230, 231, 232, 233, 234))
+	spy := read("SPY", at(9, 14), week(600, 601, 602, 603, 604))
 	if len(split.Adjustments) != 1 || split.Adjustments[0].Kind != "split" || split.Absent != 1 {
 		t.Fatalf("the split read of XYZ: %+v", split)
 	}
@@ -291,7 +313,8 @@ func TestValuationInput(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	in := valuationInput(t, s, ValuationQuery{})
+	whole := ValuationQuery{Benchmark: "SPY"}
+	in := valuationInput(t, s, whole)
 	got, want := valLines(in), valSQL(t, s, slices.Sorted(maps.Keys(in.Prices)))
 	for _, part := range slices.Sorted(maps.Keys(want)) {
 		if len(want[part]) == 0 && part != "uncounted moves" {
@@ -352,6 +375,17 @@ func TestValuationInput(t *testing.T) {
 	if v := in.Prices["VTI"]; v == nil || v.Basis.Ref != "" || len(v.Reads)+len(v.Bars)+len(v.Revisions)+len(v.Adjustments) > 0 {
 		t.Errorf("VTI, which the store has read none of: %+v", v)
 	}
+	if b := in.Benchmark; b == nil || b.Symbol != "SPY" || b.Prices == nil || b.Prices.Basis.Ref != spy.Ref || b.AssetTypes != nil {
+		t.Errorf("the benchmark SPY, which no row or position names: %+v", b)
+	} else {
+		got, want := valLines(&ValuationInput{Prices: map[string]*ValPrices{"SPY": b.Prices}}), valPricesSQL(t, s, []string{"SPY"})
+		for _, part := range []string{"reads", "bars", "revisions"} {
+			inOrder(t, "the benchmark SPY's "+part, got[part], want[part])
+		}
+		if len(want["bars"]) != 5 {
+			t.Errorf("the store holds %d candles of SPY, want its week's 5", len(want["bars"]))
+		}
+	}
 	var offGrid []ValMove
 	for _, x := range in.Rows {
 		if x.Kind == "Buy" && x.Day == "2026-09-15" {
@@ -387,7 +421,7 @@ func TestValuationInput(t *testing.T) {
 	}
 	sameInstruments(t, "the whole input", in, in)
 
-	two := ValuationQuery{Accounts: []string{"...135", "...398"}}
+	two := ValuationQuery{Accounts: []string{"...135", "...398"}, Benchmark: "XYZ"}
 	part := valuationInput(t, s, two)
 	set := map[int64]bool{}
 	for _, a := range part.Accounts {
@@ -415,13 +449,19 @@ func TestValuationInput(t *testing.T) {
 			len(in.Rows), len(in.Coverage))
 	}
 	sameInstruments(t, "the input of ...135 and ...398", part, in)
+	types := storeStrings(t, s, `SELECT DISTINCT asset_type FROM securities WHERE asset_type IS NOT NULL
+		AND security_key IN (SELECT security_key FROM security_names WHERE kind = 'symbol' AND value = 'XYZ') ORDER BY 1`)
+	if b := part.Benchmark; b == nil || b.Symbol != "XYZ" || b.Prices == nil || b.Prices != part.Prices["XYZ"] || len(types) == 0 ||
+		!slices.Equal(b.AssetTypes, types) {
+		t.Errorf("the benchmark XYZ, which ...135 and ...398 name: %+v, want the input's prices of it and the asset types %q", b, types)
+	}
 
 	// The store has not changed since the Store read in and part.
 	r := openReader(t, s.Path())
 	for _, c := range []struct {
 		q    ValuationQuery
 		want *ValuationInput
-	}{{ValuationQuery{}, in}, {two, part}} {
+	}{{whole, in}, {two, part}} {
 		q, want := c.q, c.want
 		got, err := r.ValuationInput(t.Context(), q)
 		if err != nil {
@@ -436,6 +476,37 @@ func TestValuationInput(t *testing.T) {
 		}
 		if flows := flowsOfStore(t, s, FlowQuery{Accounts: q.Accounts}); !reflect.DeepEqual(want.Flows, flows) {
 			t.Errorf("%v: the input's flows are\n%+v\nnot Store.Flows'\n%+v", q.Accounts, want.Flows, flows)
+		}
+	}
+
+	// VTI's asset types are its security's and its positions', of any
+	// account, though ...783 names none of it: a position of ...135 made a
+	// MUTUAL_FUND, which its security is not.
+	if err := s.withWrite(t.Context(), "typing a position of VTI", func(w *wtx) error {
+		_, err := w.exec("UPDATE snapshot_position SET asset_type = 'MUTUAL_FUND' WHERE symbol = 'VTI'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	other := valuationInput(t, s, ValuationQuery{Accounts: []string{"...783"}, Benchmark: "VTI"})
+	if b := other.Benchmark; b == nil || b.Prices == nil || b.Prices.Basis.Ref != "" || len(b.Prices.Reads) > 0 ||
+		!slices.Equal(b.AssetTypes, []string{"COLLECTIVE_INVESTMENT", "MUTUAL_FUND"}) || other.Prices["VTI"] != nil {
+		t.Errorf("the benchmark VTI, which ...783 does not name: %+v, want no read and the asset types COLLECTIVE_INVESTMENT and MUTUAL_FUND", b)
+	}
+	if _, ok := other.Instruments["VTI"]; ok || len(other.Accounts) != 1 {
+		t.Errorf("the input of ...783 holds %d accounts and VTI %v, want 1 and not", len(other.Accounts), ok)
+	}
+
+	// A context that has ended would end a read that began.
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	for what, read := range map[string]func(context.Context, ValuationQuery) (*ValuationInput, error){
+		"the Store": s.ValuationInput, "the Reader": r.ValuationInput,
+	} {
+		got, err := read(ended, ValuationQuery{Benchmark: "29470135"})
+		if got != nil || err == nil || errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "29470135") ||
+			!strings.Contains(err.Error(), "is neither a ticker nor a $ index") {
+			t.Errorf("%s reads the input of the benchmark ...135 as %v, %s; want it refused, masked, before the read begins", what, got != nil, mask.Text(fmt.Sprint(err)))
 		}
 	}
 }
@@ -471,6 +542,9 @@ func TestValuationInputJoinsByID(t *testing.T) {
 	t.Parallel()
 	s := portableDemo(t)
 	in := valuationInput(t, s, ValuationQuery{})
+	if in.Benchmark != nil {
+		t.Errorf("the input of no benchmark holds one: %+v", in.Benchmark)
+	}
 	aapl := in.Instruments["AAPL"]
 	for _, key := range []string{"c:037833100", "i:1973757747", "s:FILE:AAPL@2022-11-01"} {
 		if security := storeStrings(t, s, "SELECT security_key FROM security_keys WHERE key = '"+key+"'"); len(security) != 1 ||

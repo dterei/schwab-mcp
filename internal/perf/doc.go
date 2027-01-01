@@ -85,6 +85,19 @@
 // day's value may yet change, close_provisional and unconfirmed, and the
 // total's on its accounts' days.
 //
+// A benchmark, when the series holds one, has a price return from the
+// closes that the valuation gives of it: over the period, the close of To
+// over that of From, less 1, none over a period of no days (no_days); and
+// beside each row's time-weighted return, over exactly the days that it
+// counts, the product of that ratio over each run of them, so that a row
+// is set against no day before its first deposit, after it emptied, or on
+// which it held nothing, and none for the row's own reason when the
+// time-weighted return has none. A figure has none for the first reason
+// that the valuation gives of the closes it rests on, or too_large; its
+// rate a year follows a time-weighted return's rules over the same days.
+// The figures are never approximate, and their notes, close_provisional,
+// are those of the closes they rest on, apart from the row's own.
+//
 // A rate is a percent, rounded in one place, Pct: to 6 places, written
 // with no exponent, and given only when it is finite and under 1e7 as a
 // fraction. PctText writes it to 2 places from the integer that Pct rounds
@@ -92,7 +105,9 @@
 //
 // The texts that perf composes, every Why's and the period's line, hold
 // codes, dates, refs and percents only: no label, no dollars and nothing
-// as the caller gave it. Every command they name is schwabtx values.
+// as the caller gave it. Every command they name is schwabtx values. A
+// benchmark's none of a close, of a change of its closes or of a jump in
+// them is the valuation's reason, passed on as it gives it.
 //
 // The package is pure: it reads no store, no clock and no network. Of this
 // module it imports no package but internal/nytime, internal/returns and

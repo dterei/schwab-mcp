@@ -172,7 +172,7 @@ its next call, with no restart.
 | `get_market_hours` | Schwab's trading hours by New York date, from 7 days back to a year ahead, today unless asked: for each market and product (equity's `EQ`; option's `EQO`, stock and ETF options, and `IND`, index options; bond, future, forex), whether it has a session that date and its pre-market, regular and post-market intervals, and for today which session is on now, beside the NYSE calendar's session. `detail: "full"` adds Schwab's product name and type. | "Is the market open on the day after Thanksgiving, and until when?" |
 | `get_movers` | The top movers of an index (`$DJI`, `$COMPX`, `$SPX`), an exchange (`NYSE`, `NASDAQ`, `OTCBB`) or all of a kind, at most ten: each one's symbol, name, last price, change and change in percent from the previous close, volume, trades and share of the index's volume, an option's contract, and the index's total volume. `sort` orders them by volume, trades or change. | "Which Dow stocks are trading the most today?" |
 | `get_value_history` | Each calendar day's value of each account and of their total, from the local history alone, at each day's closing prices: each day exact (a snapshot stands for it), rebuilt (from a snapshot through the transactions between) or missing, null, with why and what fills it in `gaps`. `summary` gives each account's and the total's value at either end of the days, the deposits and withdrawals between and the gain, or why a gain would be refused. `every` picks the rows; `detail: "full"` adds each day's cash, the snapshot and path its holdings come from, its notes, Schwab's own figures beside it and its holdings, each with its price. | "How much did my accounts gain this year, net of what I put in?" |
-| `get_performance` | Each account's and the total's time-weighted and money-weighted return over one period, from the local history alone, as `schwabtx perf -json` gives them: each a percent rounded to 6 places, with its rate a year over 365 days or more, or null with a code and a text that say why, beside the values at either end, the flows between and the gain. `from` and `to`, left out, are the first and the last day on which the total has a value, or else the series' own ends, as `from_is` and `to_is` say. | "What did my accounts return this year, time-weighted and money-weighted?" |
+| `get_performance` | Each account's and the total's time-weighted and money-weighted return over one period, from the local history alone, as `schwabtx perf -json` gives them: each a percent rounded to 6 places, with its rate a year over 365 days or more, or null with a code and a text that say why, beside the values at either end, the flows between, the gain and, asked, a benchmark's price return. `from` and `to`, left out, are the first and the last day on which the total has a value, or else the series' own ends, as `from_is` and `to_is` say. | "What did my accounts return this year, time-weighted and money-weighted?" |
 
 `get_transactions` reads each account from the local history when the
 history holds every asked day of it whole, and else from Schwab, but never
@@ -454,8 +454,29 @@ time-weighted figure alone, and its `gaps` give the days without a
 value. A text's `schwabtx values -account A1 -from F -to T -gaps` is
 `get_value_history` with `accounts` `["A1"]`, `from` F and `to` T, whose
 `gaps` say what fills those days, and a text's `-from` and `-to` are
-this tool's `from` and `to`. A call that runs out of time fails with
-`timed_out`, as `get_value_history`'s does.
+this tool's `from` and `to`, but in a `schwabtx prices` command (below).
+A call that runs out of time fails with `timed_out`, as
+`get_value_history`'s does.
+
+`benchmark`, one ticker or a `$` index in any case, such as SPY or
+`$SPX`, sets a benchmark's price return beside the returns, as
+`perf -benchmark` does (Benchmark in [the rules of a
+return](store.md#the-rules-of-a-return)): beside each row, over the days
+of its time-weighted return, in the row's `benchmark`, with the notes of
+the closes it rests on; and over the period, in the answer's
+`benchmark`, with the closes of `from` and `to`, each of its session,
+the read that served them and their notes. The closes are those that the
+user's `schwabtx prices -symbols SYM` keeps in the local history; the
+tool never fetches them, and a text's
+`schwabtx prices -symbols SYM -from DAY` is the user's to run, whose
+`-from` is that command's own. Name an ETF or an index, not a mutual
+fund, whose closes are not verified. The figure is a price return,
+taking Schwab's daily closes to be adjusted for splits alone, which is
+open question Q8 of the roadmap, so it counts no dividends, while the
+accounts' returns count theirs; an index's level counts none whatever
+Q8's answer. A figure that the history does not support is null, never
+0, with a code and a text, and a `benchmark` that is no ticker or index
+is refused without being quoted.
 
 ## Arguments and answers
 
@@ -525,7 +546,7 @@ this tool's `from` and `to`. A call that runs out of time fails with
   `cut` names each list, with how many items it shows of how many, and
   the warning `list_cut` says so. The accounts but `get_performance`'s,
   the coverage, the totals and the days of `get_value_history` are never
-  cut; `get_performance`'s total and period never are.
+  cut; `get_performance`'s total, period and benchmark never are.
 - **Missing figures.** A figure Schwab did not send is null, never 0, and
   a total with a missing part is null; a warning says which.
 - **Times and money.** Times are New York time with their offset; dates

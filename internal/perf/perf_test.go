@@ -75,21 +75,11 @@ func (s *inputs) Returns(account int64, from, to nytime.Date) valuation.ReturnsI
 }
 
 // report returns the report over p of one account, A1, whose input, and
-// the total's, is in, over in's days when p is nil, checking each row as
-// check does.
+// the total's, is in, over in's days when p is nil, of no benchmark,
+// checking each row as check does.
 func report(t *testing.T, in valuation.ReturnsInput, p *Period) Report {
 	t.Helper()
-	if p == nil {
-		p = new(asked(in.From, in.To))
-	}
-	rep, err := of(context.Background(), &inputs{of: map[int64]valuation.ReturnsInput{1: in, 0: in}}, []account{{1, label}}, *p)
-	if err != nil {
-		t.Fatalf("of: %v", err)
-	}
-	for _, r := range append(slices.Clone(rep.Accounts), rep.Total) {
-		check(t, r)
-	}
-	return rep
+	return benched(t, in, p, nil)
 }
 
 // check fails the test unless r keeps the rules that every row keeps:
@@ -100,8 +90,9 @@ func report(t *testing.T, in valuation.ReturnsInput, p *Period) Report {
 // large_gap, which it keeps, and the span of a money-weighted return that
 // no rate fits, or several do, and those rates; a time-weighted return
 // that has a number over no Large gap, and is approximate exactly when it
-// has gaps; and texts that hold no figure, label or command that they may
-// not.
+// has gaps; texts that hold no figure, label or command that they may
+// not; and a benchmark beside the row, when there is one, as
+// checkBenchmark checks it.
 func check(t *testing.T, r Result) {
 	t.Helper()
 	tw, mw := r.TWR, r.MWR
@@ -133,6 +124,9 @@ func check(t *testing.T, r Result) {
 				t.Errorf("%s: %s: %q %s", ref(r.AccountID), w.Code, w.Text, why)
 			}
 		}
+	}
+	if r.Benchmark != nil {
+		checkBenchmark(t, r)
 	}
 }
 
@@ -446,7 +440,7 @@ func TestCauses(t *testing.T) {
 
 	for _, tc := range noDaysCases() {
 		rep, err := of(context.Background(), &inputs{of: map[int64]valuation.ReturnsInput{1: tc.in, 3: tc.in, 0: tc.in}},
-			[]account{{1, label}, {3, "Schwab ...003"}}, tc.p)
+			[]account{{1, label}, {3, "Schwab ...003"}}, tc.p, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -928,7 +922,7 @@ func TestLargeGap(t *testing.T) {
 	p := asked("2026-03-01", "2026-03-31")
 	p.Narrowed = true
 	rep, err := of(context.Background(), &inputs{of: map[int64]valuation.ReturnsInput{1: mdc, 3: mdc, 0: mdc}},
-		[]account{{1, label}, {3, "Schwab ...003"}}, p)
+		[]account{{1, label}, {3, "Schwab ...003"}}, p, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1045,7 +1039,7 @@ func TestOfRows(t *testing.T) {
 	good := inputOf([]returns.Value{v("2026-03-01", 1000), v("2026-03-10", 1100)}, nil)
 	set := []account{{3, "Schwab ...003"}, {1, label}, {2, "Schwab ...002"}}
 	src := &inputs{of: map[int64]valuation.ReturnsInput{1: good, 2: good, 3: good, 0: good}}
-	rep, err := of(context.Background(), src, set, p)
+	rep, err := of(context.Background(), src, set, p, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1062,11 +1056,11 @@ func TestOfRows(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	src = &inputs{of: src.of, after: cancel}
-	if _, err := of(ctx, src, set, p); !errors.Is(err, context.Canceled) || len(src.asked) != 1 {
+	if _, err := of(ctx, src, set, p, nil); !errors.Is(err, context.Canceled) || len(src.asked) != 1 {
 		t.Errorf("canceled after the first row: %v, asked %v", err, src.asked)
 	}
 	src = &inputs{of: src.of}
-	if _, err := of(ctx, src, set, p); !errors.Is(err, context.Canceled) || len(src.asked) != 0 {
+	if _, err := of(ctx, src, set, p, nil); !errors.Is(err, context.Canceled) || len(src.asked) != 0 {
 		t.Errorf("canceled before: %v, asked %v", err, src.asked)
 	}
 
@@ -1102,7 +1096,7 @@ func TestOfRows(t *testing.T) {
 	} {
 		inputs := &inputs{of: map[int64]valuation.ReturnsInput{1: fine[tc.p], 2: fine[tc.p], 3: fine[tc.p], 0: fine[tc.p]}}
 		inputs.of[tc.id] = tc.in
-		if rep, err := of(context.Background(), inputs, set, tc.p); err == nil || err.Error() != tc.want || rep.Accounts != nil {
+		if rep, err := of(context.Background(), inputs, set, tc.p, nil); err == nil || err.Error() != tc.want || rep.Accounts != nil {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
@@ -1112,7 +1106,7 @@ func TestOfRows(t *testing.T) {
 	unvalued := good
 	unvalued.Refused, unvalued.GainCents = []valuation.Refusal{{Code: "flow_unvalued"}}, nil
 	two := []account{{1, label}, {2, "Schwab ...002"}}
-	rep, err = of(context.Background(), &inputs{of: map[int64]valuation.ReturnsInput{1: unvalued, 2: unvalued, 0: good}}, two, p)
+	rep, err = of(context.Background(), &inputs{of: map[int64]valuation.ReturnsInput{1: unvalued, 2: unvalued, 0: good}}, two, p, nil)
 	if err != nil || rep.Accounts[0].TWR.None == nil || rep.Accounts[1].MWR.None == nil || rep.Total.TWR.Cumulative == nil ||
 		rep.Total.MWR.Cumulative == nil {
 		t.Errorf("accounts refused, the total answered: %v, %+v", err, rep)
@@ -1129,7 +1123,7 @@ func TestOfRows(t *testing.T) {
 	a1, a2 := good, good
 	a1.Start.Notes, a1.End.Notes = []valuation.Reason{sided, provisional}, []valuation.Reason{unconfirmed, provisional}
 	a2.Start.Notes, a2.End.Notes = []valuation.Reason{provisional}, []valuation.Reason{later, sided, provisional}
-	rep, err = of(context.Background(), &inputs{of: map[int64]valuation.ReturnsInput{1: a1, 2: a2, 0: good}}, two, p)
+	rep, err = of(context.Background(), &inputs{of: map[int64]valuation.ReturnsInput{1: a1, 2: a2, 0: good}}, two, p, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

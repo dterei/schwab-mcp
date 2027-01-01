@@ -123,6 +123,12 @@ type PriceAdjustment struct {
 	P, Q int
 	// Days counts the common days that changed.
 	Days int
+	// Stacked says, of a revision of no one factor, that its days are
+	// every common day before Before, in two or more runs of one factor
+	// each, of which the last's factor, and each one's over the next's,
+	// lies between 0.9 and 1: as two or more adjustments for dividends
+	// between the reads would make them.
+	Stacked bool
 }
 
 // The limits of CompareCloses: sameFactor is how far apart, relatively,
@@ -139,11 +145,13 @@ const (
 // the closes of every common day from the first up to a day that did not
 // change, or up to the last, changed by one factor, an adjustment of that
 // factor (a split, a dividend or a revision); and then one revision of
-// every other day that changed. A split applied to past prices divides
-// every close before its effective day by its ratio, and only those; a
-// dividend adjustment, which Schwab is not known to make, multiplies them by
-// one factor short of 1; a correction changes a day here and there. Neither
-// list need be in order of day; each holds a day once.
+// every other day that changed, Stacked when its days are as successive
+// adjustments for dividends would make them. A split applied to past
+// prices divides every close before its effective day by its ratio, and
+// only those; a dividend adjustment, which Schwab is not known to make,
+// multiplies them by one factor short of 1; a correction changes a day
+// here and there. Neither list need be in order of day; each holds a day
+// once.
 func CompareCloses(older, newer []PriceBar) []PriceAdjustment {
 	was := make(map[nytime.Date]float64, len(older))
 	for _, b := range older {
@@ -154,18 +162,13 @@ func CompareCloses(older, newer []PriceBar) []PriceAdjustment {
 	bars := slices.SortedFunc(slices.Values(newer), func(a, b PriceBar) int { return cmp.Compare(a.Day, b.Day) })
 	// The common days, in order, with the factor of each and where it is
 	// in bars.
-	type common struct {
-		factor  float64
-		changed bool
-		at      int
-	}
-	var days []common
+	var days []commonDay
 	for i, b := range bars {
 		if c, ok := was[b.Day]; ok && !math.IsNaN(b.Close) {
-			days = append(days, common{factor: b.Close / c, changed: b.Close != c, at: i})
+			days = append(days, commonDay{factor: b.Close / c, changed: b.Close != c, at: i})
 		}
 	}
-	after := func(d common) nytime.Date {
+	after := func(d commonDay) nytime.Date {
 		if d.at+1 < len(bars) {
 			return bars[d.at+1].Day
 		}
@@ -193,16 +196,54 @@ func CompareCloses(older, newer []PriceBar) []PriceAdjustment {
 		rest = days[n:]
 	}
 	changed := 0
-	var last common
+	var last commonDay
 	for _, d := range rest {
 		if d.changed {
 			changed, last = changed+1, d
 		}
 	}
 	if changed > 0 {
-		out = append(out, PriceAdjustment{Kind: "revision", Before: after(last), Days: changed})
+		out = append(out, PriceAdjustment{Kind: "revision", Before: after(last), Days: changed, Stacked: len(out) == 0 && stacked(days[:changed])})
 	}
 	return out
+}
+
+// A commonDay is a day that two reads served a close of: the newer close
+// over the older, whether they differ, and where the day is in the newer
+// read's candles, in order of day.
+type commonDay struct {
+	factor  float64
+	changed bool
+	at      int
+}
+
+// stacked reports whether days, common days in order, all changed and fall
+// into two or more runs of one factor each, of which the last's factor,
+// and each one's over the next's, lies between 0.9 and 1.
+func stacked(days []commonDay) bool {
+	var runs []float64
+	for i := 0; i < len(days); {
+		if !days[i].changed {
+			return false
+		}
+		lo, hi := days[i].factor, days[i].factor
+		j := i + 1
+		for j < len(days) && days[j].changed && math.Abs(days[j].factor/days[i].factor-1) <= sameFactor {
+			lo, hi = min(lo, days[j].factor), max(hi, days[j].factor)
+			j++
+		}
+		runs, i = append(runs, (lo+hi)/2), j
+	}
+	dividend := func(f float64) bool { return f > 0.9 && f < 1 }
+	if len(runs) < 2 || !dividend(runs[len(runs)-1]) {
+		return false
+	}
+	for k := 1; k < len(runs); k++ {
+		if !dividend(runs[k-1] / runs[k]) {
+			return false
+		}
+	}
+	return true
 }
 
 // splitRatio returns the split of p new shares for q old, each from 1 to

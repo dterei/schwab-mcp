@@ -671,9 +671,10 @@ func TestClassifyOverride(t *testing.T) {
 // a key's worthless day too, which edit says back with what it means, an
 // error that says back text after K: of no key's form, the exports,
 // Portfolio Performance's and Ghostfolio's too, values, its table, a day
-// of it, its gaps and its JSON, perf and its JSON, and the store's own
-// commands. An export with -show-accounts to a file is readable only by
-// you, and says that it holds full numbers.
+// of it, its gaps and its JSON, perf and its JSON, a number given to
+// perf -benchmark, and the store's own commands. An export with
+// -show-accounts to a file is readable only by you, and says that it holds
+// full numbers.
 func TestStoreCommandsMaskNumbers(t *testing.T) {
 	offline(t)
 	store := newStoreFile(t)
@@ -749,6 +750,12 @@ func TestStoreCommandsMaskNumbers(t *testing.T) {
 			t.Errorf("%q: %v", args, err)
 		}
 		outputs = append(outputs, fmt.Sprint(err))
+	}
+	// So is one given as a benchmark, which is no ticker.
+	if out, errs, err := runTx(t, "perf", "-benchmark", other); err == nil || err.Error() != `-benchmark: "...135" is neither a ticker nor a $ index` {
+		t.Errorf("perf -benchmark ...135: %v", err)
+	} else {
+		outputs = append(outputs, out+errs+err.Error())
 	}
 	for _, folder := range []string{"export", "pp", "ghostfolio"} {
 		entries, err := os.ReadDir(filepath.Join(dir, folder))

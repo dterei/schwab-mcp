@@ -162,6 +162,13 @@ type place struct {
 	decided string
 }
 
+// beforeCalendar is why a day before the NYSE calendar's first session has
+// no value, and no close.
+var beforeCalendar = Reason{
+	Code: "before_calendar",
+	Text: "no session's closes price a day before the NYSE calendar's first session, on 2000-01-03",
+}
+
 // place returns where a's holdings at the end of the day c come from
 // (D16-D18, D30):
 //
@@ -282,10 +289,7 @@ func (a *account) byPaths(c calendarDay) place {
 	case c.session == "":
 		// One text of every such day, which names their one cause and no
 		// day, so that it says the issue of their days too.
-		p.reasons = []Reason{{
-			Code: "before_calendar",
-			Text: "no session's closes price a day before the NYSE calendar's first session, on 2000-01-03",
-		}}
+		p.reasons = []Reason{beforeCalendar}
 		return p
 	case len(a.chain) == 0:
 		p.reasons = []Reason{a.noAnchor()}

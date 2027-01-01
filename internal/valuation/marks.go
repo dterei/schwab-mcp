@@ -633,7 +633,7 @@ func compute(in *history.ValuationInput, o Options, pr *prices) (*Series, []*acc
 			a.endOf(ends[i], pr, in.Instruments)
 		}
 	}
-	s := &Series{Version: Version, From: from, To: to}
+	s := &Series{Version: Version, From: from, To: to, Benchmark: benchmarkOf(in.Benchmark)}
 	for i, a := range accounts {
 		as := AccountSeries{AccountID: a.ID, Label: a.Label, Type: a.Type, Splits: pr.splits[a.ID], Days: make([]Day, 0, len(days))}
 		// A zero anchor is listed among the snapshots by when it was

@@ -13,6 +13,12 @@
       "description": "Only these accounts of the local history, each by its store ref (A1), the last 3 or more digits of its number (135 or ...135), its nickname, or its account_hash, as list_accounts gives them; every account when left out. The total is theirs, and has a value only on a day on which each of them has one.",
       "maxItems": 50
     },
+    "benchmark": {
+      "type": "string",
+      "description": "One symbol to compare with, in any case: an ETF, such as SPY, or an index with its $, such as $SPX, whose daily closes the user's schwabtx prices -symbols keeps in the local history; not a mutual fund, whose closes are not verified. Its price return over the period and beside each row over the days of its time-weighted return, taking Schwab's daily closes to be adjusted for splits alone (open question Q8 of the roadmap), so that its dividends are not counted; an index's level counts none. Null with a code and a text when the history does not support a figure. Left out, none.",
+      "minLength": 1,
+      "maxLength": 32
+    },
     "from": {
       "type": "string",
       "description": "The base day, a New York date, YYYY-MM-DD: the return runs from the value at the end of this day, so this year's runs from the last day of last year. Left out, the first day on which the total has a value (the first before to, when to is given), or else the first day that a snapshot's holdings reach: when there is no such day, or when to is left out too and the total has a value on fewer than two days. from_is says which. From 2000-01-01 on; never a day that has not ended.",

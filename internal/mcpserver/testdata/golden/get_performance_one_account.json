@@ -72,7 +72,8 @@
         "days": 15,
         "roots_cumulative_pct": [],
         "roots_annual_pct": []
-      }
+      },
+      "benchmark": null
     }
   ],
   "total": {
@@ -131,6 +132,8 @@
       "days": 15,
       "roots_cumulative_pct": [],
       "roots_annual_pct": []
-    }
-  }
+    },
+    "benchmark": null
+  },
+  "benchmark": null
 }
