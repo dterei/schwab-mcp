@@ -143,6 +143,14 @@ func TestFlowsDays(t *testing.T) {
 	if _, err := s.Flows(t.Context(), FlowQuery{Accounts: []string{"A99"}}); err == nil {
 		t.Error("an account the store does not hold")
 	}
+	r = &FlowReport{From: "2026-02-12", To: "2026-02-20", Accounts: []FlowAccount{{ID: 1}}}
+	p := &portable{rows: []LedgerRow{{AccountID: 1, Day: "2026-02-19"}}}
+	for source, want := range map[string]int{"api": 0, "file": 0, "file_unknown": 1} {
+		w := coverageWarnings(r, []ExportCoverage{{AccountID: 1, Source: source, From: "2026-02-01", To: "2026-02-28"}}, p)
+		if len(w) != want || want == 1 && w[0].From != r.From {
+			t.Errorf("days that %s covers: %+v", source, w)
+		}
+	}
 }
 
 // flowsYear bounds the API reads of the tests below: the year 2025.

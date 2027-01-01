@@ -1374,8 +1374,9 @@ func TestTransactionsStoreStates(t *testing.T) {
 // With source store, an account that the local history does not know, as
 // one opened since the last import, holds none of the answer's rows, and
 // the warning store_coverage_partial says so, naming it; under auto it is
-// read from Schwab, with no such warning. Here the store knows ...135
-// alone.
+// read from Schwab, with no such warning. get_income, which reads the store
+// alone, says so of every account, and not of those asked. Here the store
+// knows ...135 alone.
 func TestStoreDoesNotKnowAnAccount(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "history.db")
@@ -1406,6 +1407,14 @@ func TestStoreDoesNotKnowAnAccount(t *testing.T) {
 	r = e.call("get_transactions", `{"from":"2025-01-01","to":"2025-12-31"}`)
 	if r.isError || txnCoverageOf(r, "...398")["read_from"] != "schwab" || strings.Contains(r.text, "does not know") {
 		t.Errorf("auto: %.600s", r.text)
+	}
+	if r := e.call("get_income", `{}`); r.isError || strings.Contains(r.text, "does not know ...135") ||
+		!strings.Contains(r.text, "The local history does not know ...398, so this answer holds none of its rows.") ||
+		!strings.Contains(r.text, "does not know ...783") {
+		t.Errorf("the income of every account: %.600s", r.text)
+	}
+	if r := e.call("get_income", `{"accounts":["135"]}`); r.isError || strings.Contains(r.text, "does not know") {
+		t.Errorf("the income of the account that the store knows: %.600s", r.text)
 	}
 }
 
