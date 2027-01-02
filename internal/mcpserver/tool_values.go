@@ -530,8 +530,9 @@ func (c *call) valueQueryOf(ctx context.Context, in getValueHistoryIn) (valueQue
 }
 
 // storeAccountsOf returns the accounts of the store that args name, by
-// store id, all of them when args is empty, which the account directory
-// names as list_accounts does.
+// store id, which the account directory names as list_accounts does. When
+// args is empty it returns all of them, and warns of each account that
+// Schwab shares and the store lacks, unless the store holds none.
 func (c *call) storeAccountsOf(ctx context.Context, args []string) (picked []dirAccount, err error) {
 	v, err := c.accounts.learn(ctx, c)
 	if err != nil {
@@ -555,6 +556,12 @@ func (c *call) storeAccountsOf(ctx context.Context, args []string) (picked []dir
 	slices.SortFunc(accounts, byID)
 	if len(args) == 0 {
 		picked = accounts
+		for _, a := range v.accounts {
+			if a.storeID == 0 && len(accounts) > 0 {
+				c.warn("store_coverage_partial", "The local history does not know %s (account_hash %s), so this answer and its "+
+					"totals leave it out.", c.mask.masked(a.number), Ident(a.hash))
+			}
+		}
 	}
 	for _, arg := range args {
 		got, err := c.valueAccountOf(accounts, arg)

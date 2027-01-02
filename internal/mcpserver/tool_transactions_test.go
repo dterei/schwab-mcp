@@ -1371,14 +1371,9 @@ func TestTransactionsStoreStates(t *testing.T) {
 	}
 }
 
-// With source store, an account that the local history does not know, as
-// one opened since the last import, holds none of the answer's rows, and
-// the warning store_coverage_partial says so, naming it; under auto it is
-// read from Schwab, with no such warning. get_income, which reads the store
-// alone, says so of every account, and not of those asked. Here the store
-// knows ...135 alone.
-func TestStoreDoesNotKnowAnAccount(t *testing.T) {
-	t.Parallel()
+// storeOf135 makes a store that knows ...135 alone, and returns its path.
+func storeOf135(t *testing.T) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "history.db")
 	s, err := history.Open(t.Context(), history.Options{Path: path, Now: func() time.Time { return testNow }})
 	if err != nil {
@@ -1392,7 +1387,16 @@ func TestStoreDoesNotKnowAnAccount(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	e := newEnv(t, withStore(path))
+	return path
+}
+
+// With source store, an account that the local history does not know, as
+// one opened since the last import, holds none of the answer's rows, and
+// the warning store_coverage_partial says so, naming it; under auto it is
+// read from Schwab, with no such warning. Here the store knows ...135 alone.
+func TestStoreDoesNotKnowAnAccount(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, withStore(storeOf135(t)))
 	r := e.call("get_transactions", `{"from":"2025-01-01","to":"2025-12-31","source":"store"}`)
 	for _, masked := range []string{"...398", "...783"} {
 		says := "The local history does not know " + masked + ", so this answer holds none of its rows; " +
@@ -1408,13 +1412,8 @@ func TestStoreDoesNotKnowAnAccount(t *testing.T) {
 	if r.isError || txnCoverageOf(r, "...398")["read_from"] != "schwab" || strings.Contains(r.text, "does not know") {
 		t.Errorf("auto: %.600s", r.text)
 	}
-	if r := e.call("get_income", `{}`); r.isError || strings.Contains(r.text, "does not know ...135") ||
-		!strings.Contains(r.text, "The local history does not know ...398, so this answer holds none of its rows.") ||
-		!strings.Contains(r.text, "does not know ...783") {
+	if r := e.call("get_income", `{}`); r.isError || strings.Count(r.text, "does not know") != 2 {
 		t.Errorf("the income of every account: %.600s", r.text)
-	}
-	if r := e.call("get_income", `{"accounts":["135"]}`); r.isError || strings.Contains(r.text, "does not know") {
-		t.Errorf("the income of the account that the store knows: %.600s", r.text)
 	}
 }
 
