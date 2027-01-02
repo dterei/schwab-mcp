@@ -1807,10 +1807,10 @@ func TestLoginGatewayRefusal(t *testing.T) {
 // quitOn503 makes a renewal through a, for rejected, end without an answer:
 // the token endpoint answers 503 with a Retry-After longer than the
 // caller's deadline, so a wait is carried.
-func quitOn503(t *testing.T, f *fakeOAuth, a *Auth, rejected, retryAfter string) {
+func quitOn503(t *testing.T, f *fakeOAuth, a *Auth, rejected string) {
 	t.Helper()
-	f.FailTokens(schwabtest.Failure{Status: http.StatusServiceUnavailable, RetryAfter: retryAfter})
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	f.FailTokens(schwabtest.Failure{Status: http.StatusServiceUnavailable, RetryAfter: "30"})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	var err error
 	if rejected == "" {
@@ -1829,7 +1829,7 @@ func quitOn503(t *testing.T, f *fakeOAuth, a *Auth, rejected, retryAfter string)
 func TestRefreshCarryTakesTheFilesAnswer(t *testing.T) {
 	f := newFakeOAuth(t)
 	a := loggedInAuth(t, f)
-	quitOn503(t, f, a, "", "30")
+	quitOn503(t, f, a, "")
 	if err := os.Remove(a.tokenFile); err != nil {
 		t.Fatal(err)
 	}
@@ -1842,7 +1842,7 @@ func TestRefreshCarryTakesTheFilesAnswer(t *testing.T) {
 	f = newFakeOAuth(t)
 	a = loggedInAuth(t, f)
 	a.cfg.LockWait = 500 * time.Millisecond
-	quitOn503(t, f, a, "", "30")
+	quitOn503(t, f, a, "")
 	l, ok, err := filelock.TryAcquire(a.tokenFile + ".lock")
 	if err != nil || !ok {
 		t.Fatalf("taking the lock: %v, %v", ok, err)
@@ -1866,7 +1866,7 @@ func TestRefreshCarryTakesTheFilesAnswer(t *testing.T) {
 	var w waits
 	a.sleep = w.sleep
 	c.advance(2 * freshTokenAge)
-	quitOn503(t, f, a, schwabtest.AccessToken(1), "30") // a Refresh after a 401 for access-1
+	quitOn503(t, f, a, schwabtest.AccessToken(1)) // a Refresh after a 401 for access-1
 	// The login then lapses, and a renewal finds out and remembers.
 	f.EndLogin()
 	c.advance(time.Hour)
@@ -1908,7 +1908,7 @@ func TestRefreshCarryIsPruned(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.advance(2 * freshTokenAge)
-		quitOn503(t, f, a, tok, "1") // a Refresh after a 401 for tok, carried
+		quitOn503(t, f, a, tok) // a Refresh after a 401 for tok, carried
 		c.advance(time.Hour)
 		if _, err := a.AccessToken(t.Context()); err != nil { // and tok is retired
 			t.Fatal(err)
@@ -1916,11 +1916,14 @@ func TestRefreshCarryIsPruned(t *testing.T) {
 	}
 	a.mu.Lock()
 	n = len(a.carry)
+	for tok, s := range a.carry {
+		s.due = time.Now().Add(-time.Second) // its wait is over
+		a.carry[tok] = s
+	}
 	a.mu.Unlock()
 	if n != 5 {
 		t.Fatalf("%d waits carried, want 5 while they are due", n)
 	}
-	time.Sleep(1100 * time.Millisecond)
 	c.advance(time.Hour)
 	if _, err := a.AccessToken(t.Context()); err != nil {
 		t.Fatal(err)

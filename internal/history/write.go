@@ -294,13 +294,13 @@ func (s *Store) retry(ctx context.Context, op string, attempt func() error) erro
 			testHookRetry()
 		}
 		waited := time.Since(start)
-		if waited >= s.o.LockWait {
-			return &storeError{kind: ErrBusy, err: err, msg: fmt.Sprintf("the store at %s stayed locked by another process for %v while %s; "+
-				"nothing was saved; is a sync or an import running?", s.path, s.o.LockWait, op)}
-		}
 		if !told && waited >= 2*time.Second {
 			told = true
 			s.o.Waiting(op)
+		}
+		if waited >= s.o.LockWait {
+			return &storeError{kind: ErrBusy, err: err, msg: fmt.Sprintf("the store at %s stayed locked by another process for %v while %s; "+
+				"nothing was saved; is a sync or an import running?", s.path, s.o.LockWait, op)}
 		}
 		d := min(pause/2+rand.N(pause/2+1), s.o.LockWait-waited) //nolint:gosec // G404: the pauses need to differ, not to be secret.
 		if !told {

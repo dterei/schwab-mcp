@@ -99,9 +99,9 @@ between windows.
 
 ## Why CI never runs it
 
-- CI's command, `go test -race -shuffle=on ./...`, has no `-live`. A test run
-  with a flag is never served from the test cache, and `GOFLAGS` cannot carry
-  `-live`.
+- CI's command, `go test -race -shuffle=on -timeout 20m ./...`, has no
+  `-live`. A test run with `-live` is never served from the test cache, and
+  `GOFLAGS` cannot carry it.
 - `go test ./... -live` does reach `internal/schwab`: every other package
   fails on the unknown flag, but this one runs `TestLive`. So `TestLive`
   first refuses to run where `CI`, `GITHUB_ACTIONS` or `SCHWAB_BASE_URL` is

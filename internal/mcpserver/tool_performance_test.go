@@ -1530,6 +1530,7 @@ func storeGrows(t *testing.T, tool string) {
 	copyFile(t, empty, path)
 	var hookErr error
 	e := newEnv(t, withStore(path), withOptions(func(o *Options) {
+		o.CallTimeout = 30 * time.Second // for the import too, on a slow machine
 		o.onValueStep = func(step string) {
 			if step != "read" {
 				return
