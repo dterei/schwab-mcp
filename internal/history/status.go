@@ -788,8 +788,9 @@ func reviewHeldOut(w *wtx, only sql.NullInt64, q func(string) string) ([]ReviewG
 }
 
 // flagCommands are the commands that settle a flag on an entry or a file,
-// beside any its detail gives, with REF for its ref. A flag that no edit
-// settles (a file's missing dates, legs that do not add up) has none.
+// beside any its detail gives, with REF for its ref; empty's is emptyCommand.
+// A flag that no edit settles (a file's missing dates, legs that do not add
+// up) has none.
 var flagCommands = map[string][]string{
 	"absent_earlier":     {"if it was cancelled: schwabtx edit REF -count no"},
 	"ambiguous_journal":  {"schwabtx edit REF -pair TRANSACTION, or -category CATEGORY"},
@@ -811,10 +812,30 @@ var flagCommands = map[string][]string{
 	"zero_amount":        {"schwabtx edit REF -category CATEGORY"},
 }
 
+// emptyCommand says what settles the empty flag of ref, an export of kind.
+// Completeness is not said of a Realized Gain/Loss export: it is set aside
+// whether its range had activity or not.
+func emptyCommand(kind, ref string) string {
+	if kind == "realized_csv" {
+		return "if lots were closed in the range, export it again as shorter ranges and import those; either way, set this " +
+			"file aside, which loses nothing: schwabtx import -forget " + ref
+	}
+	return "if the range had activity, export it again as shorter ranges and import those, then set this file aside: " +
+		"schwabtx import -forget " + ref + "; if it really had none: schwabtx edit " + ref + " -completeness complete"
+}
+
 // settledFlags is a condition on the flags view that leaves out the flags
-// your decisions settled: late_start on a file you decided, or the store
-// found, is filtered, whose oldest row may well be late.
-const settledFlags = `NOT (code = 'late_start' AND subject_ref IN (SELECT ref FROM file_fields WHERE completeness = 'filtered'))`
+// your decisions settled: each of a file you set aside, which takes no part
+// in the derivation; late_start on a file you decided, or the store found, is
+// filtered, whose oldest row may well be late; and empty on a file you said
+// is complete, but not at its import, as -all-types does not say that the
+// range had no activity. It leaves out completeness_unknown on a file without
+// a row too, whose command is empty's.
+const settledFlags = `NOT EXISTS (SELECT 1 FROM file_fields f JOIN import_file i ON i.file_id = f.file_id
+	WHERE f.ref = subject_ref AND (f.forgotten = 1 OR code = 'late_start' AND f.completeness = 'filtered'
+		OR code = 'completeness_unknown' AND f.row_count = 0
+		OR code = 'empty' AND f.completeness = 'complete' AND EXISTS (SELECT 1 FROM decision d WHERE d.kind = 'completeness'
+			AND d.subject = 'f:' || lower(hex(i.sha256)) AND d.made_at <> i.imported_at)))`
 
 // reviewFlag returns the things flagged with d's code.
 func reviewFlag(w *wtx, only sql.NullInt64, d flagDef, q func(string) string) (ReviewGroup, error) {
@@ -850,10 +871,14 @@ func reviewFlag(w *wtx, only sql.NullInt64, d flagDef, q func(string) string) (R
 		}
 		if strings.HasPrefix(f.ref, "F") {
 			var label sql.NullString
-			if err := w.tx.QueryRowContext(w.ctx, "SELECT label FROM files WHERE ref = ?", f.ref).Scan(&label); err != nil {
+			var kind string
+			if err := w.tx.QueryRowContext(w.ctx, "SELECT label, kind FROM files WHERE ref = ?", f.ref).Scan(&label, &kind); err != nil {
 				return g, err
 			}
 			it.Fields = []string{label.String}
+			if d.code == "empty" && kind != "api_json" { // no decision settles an API file's
+				it.Commands = append(it.Commands, emptyCommand(kind, q(f.ref)))
+			}
 		}
 		if strings.HasPrefix(f.ref, "T") || strings.HasPrefix(f.ref, "C") || strings.HasPrefix(f.ref, "F") {
 			for _, c := range flagCommands[d.code] {
@@ -1197,7 +1222,10 @@ func lookupFile(w *wtx, d *Detail) error {
 	if err := w.tx.QueryRowContext(w.ctx, "SELECT file_id FROM file_fields WHERE ref = ?", d.Target.Ref).Scan(&id); err != nil {
 		return err
 	}
-	if err := d.section(w, "Flags", "SELECT code || coalesce(': ' || detail, '') FROM flag WHERE file_id = ? ORDER BY code", id); err != nil {
+	// A file without a row is not asked for its completeness, as an import
+	// does not ask (fileReport).
+	if err := d.section(w, "Flags", `SELECT code || coalesce(': ' || detail, '') FROM flag JOIN file_fields USING (file_id)
+		WHERE file_id = ? AND NOT (code = 'completeness_unknown' AND row_count = 0) ORDER BY code`, id); err != nil {
 		return err
 	}
 	if err := d.section(w, "Coverage of its account", `SELECT source, from_date || ' to ' || to_date FROM coverage

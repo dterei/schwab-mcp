@@ -691,6 +691,105 @@ func TestForgetCounts(t *testing.T) {
 	}
 }
 
+// Nothing of a file set aside waits for you, whatever its content and its
+// name are flagged with, until you bring it back. Nor does the empty flag of
+// a file that you said is complete, until you withdraw that; the file's other
+// flags do, and so does the empty flag of one that you said is filtered, or
+// said is complete only as you imported it. What Status, a Reader and an
+// import count is what Review lists. Of a file without a row, no other flag
+// asks for its completeness: not in Review, an import or Lookup.
+func TestSettledFiles(t *testing.T) {
+	t.Parallel()
+	s := newStore(t, Options{Now: tickingNow()})
+	r := openReader(t, s.Path())
+	const wrong = "_XXX456_Transactions_20261101-090000.json" // gives another account's digits
+	empty, other := historyJSON("01/01/2026", "01/31/2026", nil), historyJSON("02/01/2026", "02/28/2026", nil)
+	lots := strings.Replace(realizedCSV("Sun Mar 01 09:00:00 EST 2026", "01/01/2026", "02/28/2026"), "Individual", "Caf\xe9", 1) // not UTF-8, flagged for information
+	rows := strings.Replace(historyJSON("01/01/2024", "10/31/2026", nil,
+		csvRow{"pending", "Credit Interest", "", "SCHWAB1 INT", "", "", "", "$0.05"},
+		csvRow{"11/04/2024", "Credit Interest", "", "SCHWAB1 INT", "", "", "", "$0.07"}), "{", `{"TotalTransactionsAmount": "$5.00", `, 1)
+	files := importFiles(t, s, ImportOptions{Account: fileAccount, Force: true}, "empty"+wrong, empty, "lots.csv", lots, "rows"+wrong, rows).Files
+	asks := func(w string) bool { return strings.HasPrefix(w, "completeness: unknown; ") }
+	if slices.ContainsFunc(files[0].Warnings, asks) || !slices.ContainsFunc(files[2].Warnings, asks) {
+		t.Errorf("the import warns %q of the empty file, and %q of the one with rows", files[0].Warnings, files[2].Warnings)
+	}
+	for i, want := range map[int]bool{0: false, 2: true} {
+		d, err := s.Lookup(t.Context(), files[i].Ref, "")
+		if got := fmt.Sprint(d.Sections); err != nil || strings.Contains(got, "completeness_unknown") != want {
+			t.Errorf("Lookup gives %s of %s, %v; want completeness_unknown there: %t", got, files[i].Name, err, want)
+		}
+	}
+	importFiles(t, s, ImportOptions{Account: fileAccount, Completeness: "complete"}, "other.json", other)
+	all := []string{
+		"empty" + wrong + " empty", "empty" + wrong + " name_mismatch", "lots.csv empty", "other.json empty", "rows" + wrong + " late_start",
+		"rows" + wrong + " name_mismatch", "rows" + wrong + " total_mismatch", "rows" + wrong + " two_years", "rows" + wrong + " undated_rows",
+	}
+	// check checks that all waits but what starts with one of settled, of
+	// which Review lists no flag for information either, and returns the
+	// files on which it lists completeness_unknown.
+	check := func(when string, settled ...string) (unknown []string) {
+		t.Helper()
+		isSettled := func(item string) bool {
+			return slices.ContainsFunc(settled, func(start string) bool { return strings.HasPrefix(item, start) })
+		}
+		want := slices.DeleteFunc(slices.Clone(all), isSettled)
+		groups, err := s.Review(t.Context(), ReviewOptions{All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, g := range groups {
+			for _, it := range g.Items {
+				if item := strings.Join(it.Fields, " ") + " " + g.Title; flagSeverity(g.Title) == attention || isSettled(item) {
+					got = append(got, item)
+				}
+				if g.Title == "completeness_unknown" {
+					unknown = append(unknown, it.Fields...)
+				}
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s, Review lists %q, want %q", when, got, want)
+		}
+		st, err := s.Status(t.Context(), StatusOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waits, err := r.Waiting(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		again := importFiles(t, s, ImportOptions{}, "other.json", other)
+		if n := len(want); st.Waiting() != n || len(waits) != 1 || waits[0].Attention != n || again.Waiting != n {
+			t.Errorf("%s, Status counts %d, a Reader %+v and an import %d, want %d", when, st.Waiting(), waits, again.Waiting, n)
+		}
+		return unknown
+	}
+	say := func(kind, value string, contents ...string) {
+		t.Helper()
+		var ds []Decision
+		for _, c := range contents {
+			ds = append(ds, Decision{Kind: kind, Subject: "f:" + fileHex([]byte(c)), Value: value})
+		}
+		if _, err := s.DecideAll(t.Context(), ds); err != nil {
+			t.Fatal(err)
+		}
+	}
+	say("file_account", "acct:1", other) // which says nothing of its completeness
+	say("completeness", "complete", empty, rows)
+	check("said to be complete", "empty"+wrong+" empty")
+	say("completeness", "filtered", empty, rows)
+	check("said to be filtered", "rows"+wrong+" late_start")
+	say("forget", "yes", empty, lots, rows)
+	check("set aside", "empty", "lots", "rows")
+	say("forget", "no", empty, lots, rows)
+	say("completeness", "auto", empty, rows)
+	if got := check("taken back"); !slices.Equal(got, []string{"rows" + wrong}) {
+		t.Errorf("taken back, Review lists completeness_unknown on %q, want it on the file with rows", got)
+	}
+}
+
 // A file can be moved to another account, and given another range, by
 // your decisions (14.7 of the design): its transactions leave the one and
 // join the other, both derived again, and a name whose digits are not the

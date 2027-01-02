@@ -104,7 +104,8 @@ type FileReport struct {
 	// Snapshots says what the store made of a snapshot file's snapshots.
 	Snapshots SnapshotsRecorded
 	// Warnings say what the file's owner should know: of an export, each
-	// of its flags with its detail; of a snapshot file, lines skipped and
+	// of its flags with its detail, but completeness_unknown beside empty,
+	// which gives the same command; of a snapshot file, lines skipped and
 	// snapshots that could not be attributed or that differ; of `-json`
 	// output, rows that name no account or that differ from the store's.
 	Warnings []string
@@ -279,19 +280,24 @@ func fileReport(w *wtx, id int64, r *FileReport) error {
 		if err := rows.Scan(&code, &detail); err != nil {
 			return err
 		}
-		r.Warnings = append(r.Warnings, fileWarning(code, detail.String, r.Ref))
+		if code == "completeness_unknown" && r.Rows == 0 {
+			return nil // empty gives the same command, and says what it means of a file without a row
+		}
+		r.Warnings = append(r.Warnings, fileWarning(code, detail.String, r.Kind, r.Ref))
 		return nil
 	}, "SELECT code, detail FROM flag WHERE file_id = ? ORDER BY code", id)
 }
 
 // fileWarning says what a file's flag means for you, as an import reports
 // it (20 of the design).
-func fileWarning(code, detail, ref string) string {
+func fileWarning(code, detail, kind, ref string) string {
 	switch code {
 	case "empty":
-		return "empty: it holds no transactions; if the range had activity, the export may have exceeded a limit, reported to " +
-			"give an empty file over 1,500 rows; export a shorter range; if the range really had none: schwabtx edit " + ref +
-			" -completeness complete"
+		if kind == string(schwabfile.KindRealized) {
+			return "empty: it holds no lots; the export may have exceeded a limit; " + emptyCommand(kind, ref)
+		}
+		return "empty: it holds no transactions; the export may have exceeded a limit, reported to give an empty file over " +
+			"1,500 rows; " + emptyCommand(kind, ref)
 	case "at_cap":
 		return "at_cap: " + detail + ": its oldest days may be missing, since rows come newest first; export the earlier dates separately"
 	case "completeness_unknown":

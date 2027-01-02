@@ -130,6 +130,8 @@
 // views and, beside them, of tables' columns that hold no account number:
 // every read reads the store's versions (store); Ledger, EntryByRef, Income
 // and Gains each entry's status (entry and txn); Ledger and Waiting which
+// files are set aside, when you said that one is complete (decision and
+// import_file), and which
 // files are filtered (file_fields); Income, Gains and ValuationInput your
 // decisions (decision) and the securities with their keys and names
 // (security, instrument_key and key_name); Gains the closed lots and their
