@@ -832,8 +832,8 @@ the range it states, else what you gave with `-from` and `-to`, else its
 rows' oldest to newest date (`coverage_from_rows`); widened by rows outside
 it (`rows_outside_coverage`). Then: an empty file covers nothing (`empty`),
 since an export over a limit is reported to come back empty, until you say
-the range had no activity (`edit F… -completeness complete`); a file at a
-row cap, or whose oldest row is long after its start (`at_cap`,
+it is complete (`import -all-types`, or `edit F… -completeness complete`); a
+file at a row cap, or whose oldest row is long after its start (`at_cap`,
 `late_start`, `two_years`), starts the day after its oldest row, since rows
 come newest first and a cut loses the oldest; and a range that ends on the
 day of the export ends the day before, which was not over. Each clipping is
@@ -872,7 +872,8 @@ Completeness changes flags and coverage, never a count.
 
 `status -review` lists everything of severity `attention`, grouped, each
 with the command that settles it where an edit does (a file's missing dates
-need another export), and `-all` adds the `info` flags. The usual ones:
+need another export), and `-all` adds the `info` flags; neither lists those
+of a file that you set aside (`import -forget F…`). The usual ones:
 
 | Flag | What to do |
 | --- | --- |
@@ -890,7 +891,8 @@ need another export), and `-all` adds the `info` flags. The usual ones:
 | `unpaired_journal`, `ambiguous_journal` | `edit REF -pair REF2`, or `-category` |
 | `completeness_unknown`, `looks_filtered`, `lacks_rows` | `edit F… -completeness complete` or `filtered` |
 | `stale_decision` | decide again (the same command), or withdraw it with `auto` |
-| `empty`, `at_cap`, `late_start`, `two_years` | export the missing dates again, as a shorter range; a late start of a file filtered by type or symbol is no gap: `edit F… -completeness filtered`, and it waits no more |
+| `empty` | if its dates had activity, export them again as shorter ranges and import those, then `import -forget F…`; if they had none, `edit F… -completeness complete`, which `-all-types` at the import does not replace, or for a Realized export `import -forget F…`. Nothing settles that of a `-json` file |
+| `at_cap`, `late_start`, `two_years` | export the missing dates again, as a shorter range; a late start of a file filtered by type or symbol is no gap: `edit F… -completeness filtered`, and it waits no more |
 | snapshot gaps | none: a missed session cannot be taken later; keep the scheduled snapshot running |
 
 ## Your decisions
@@ -3008,7 +3010,8 @@ Each column is `free`, text masked when it was stored, or `id`, which cannot
 hold an account number.
 
 A `history.Reader` reads these views and, beside them, only columns of the
-tables that hold no account number: the store's versions, each entry's
+tables that hold no account number: the store's versions, which files are set
+aside, when you said that one is complete, each entry's
 status, which files are filtered; for `Reader.Income`, `Reader.Gains` and
 `Reader.ValuationInput`, your decisions; for `Reader.Gains`, the closed lots,
 their flags and the exports that hold them; and for `Reader.ValuationInput`,

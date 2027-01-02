@@ -993,6 +993,62 @@ func TestImportRefusesAndSelects(t *testing.T) {
 	}
 }
 
+// Each command in the warning of an export without a row, which status
+// -review gives too, settles it, run as printed: it sets the export aside,
+// or says that a History export is complete. Said at the import, by
+// -all-types, that settles nothing, though the export then covers its dates.
+// A transactions -json file without a row, which no decision settles, comes
+// with no command, and waits on.
+func TestEmptyExports(t *testing.T) {
+	offline(t)
+	newStoreFile(t)
+	dir := t.TempDir()
+	out, _ := mustRun(t, "import", "-account", "61803398", "-all-types",
+		writeFile(t, dir, "history.json", historyJSON("09/01/2026", "09/30/2026")),
+		writeFile(t, dir, "history.csv", historyCSV()),
+		writeFile(t, dir, "lots.csv", lotsCSV("XXXX-3398 as of Thu Oct 01  10:47:11 EDT 2026 from 09/01/2026 to 09/30/2026")),
+		writeFile(t, dir, "transactions.json", cliJSON(t)))
+	const (
+		history = "it holds no transactions; the export may have exceeded a limit, reported to give an empty file over 1,500 rows; " +
+			"if the range had activity, export it again as shorter ranges and import those, then set this file aside: " +
+			"schwabtx import -forget REF; if it really had none: schwabtx edit REF -completeness complete"
+		realized = "it holds no lots; the export may have exceeded a limit; if lots were closed in the range, export it again " +
+			"as shorter ranges and import those; either way, set this file aside, which loses nothing: schwabtx import -forget REF"
+	)
+	ref := regexp.MustCompile(`F[0-9a-f]{8,}`)
+	var warnings []string
+	for line := range strings.Lines(out) {
+		if w, ok := strings.CutPrefix(line, "  warning: empty: "); ok {
+			warnings = append(warnings, strings.TrimSpace(w))
+		}
+	}
+	want := strings.Join([]string{history, history, realized}, "\n")
+	if ref.ReplaceAllString(strings.Join(warnings, "\n"), "REF") != want || !strings.Contains(out, "\n    2026-09-01 to 2026-09-30 (as the file states), 0 rows\n") ||
+		strings.Count(out, "\n  completeness: complete, as you said\n") != 2 || !strings.HasSuffix(out, "; 4 items wait for you: schwabtx status -review\n") {
+		t.Fatalf("the import printed\n%s\nwant September covered, two complete exports, 4 items to wait and the warnings\n%s", out, want)
+	}
+	timeNow = func() time.Time { return testNow.Add(time.Minute) } // you decide after the import
+	review, _ := mustRun(t, "status", "-review")
+	for i, c := range []struct{ name, verb string }{{"history.json", "import"}, {"history.csv", "edit"}, {"lots.csv", "import"}} {
+		_, advice, _ := strings.Cut(warnings[i], "; if ")
+		item := "\n  " + ref.FindString(advice) + "  A1 ...398  " + c.name + "\n      no rows\n      if " + advice + "\n"
+		if !strings.Contains(review, item) {
+			t.Errorf("status -review printed\n%s\nwithout%s", review, item)
+		}
+		_, command, _ := strings.Cut(advice, ": schwabtx "+c.verb)
+		command, _, _ = strings.Cut(command, ";")
+		mustRun(t, shellWords(t, c.verb+command)...)
+	}
+	out, _ = mustRun(t, "status", "-review")
+	want = "empty (1): the file holds no transactions\n  REF  transactions.json\n      no transactions\n"
+	if ref.ReplaceAllString(out, "REF") != want {
+		t.Errorf("status -review then printed\n%s\nwant\n%s", out, want)
+	}
+	if out, _ = mustRun(t, "status"); !strings.HasSuffix(out, "\nto review: 1 flagged for attention\n  (schwabtx status -review)\n") {
+		t.Errorf("status then printed\n%s\nwant 1 to review", out)
+	}
+}
+
 // withStore puts -store after the first word of each command of schwabtx
 // that acts on a store, in any message, and only when the store is not
 // the default one.
