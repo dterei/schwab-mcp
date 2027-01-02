@@ -1103,6 +1103,58 @@ func TestStoreToolsPickAccounts(t *testing.T) {
 	})
 }
 
+// A store tool over every account of the local history, here one ...135
+// alone, warns of each account of the login that the history does not know,
+// here another ...135 too, masked and with its hash, after the account
+// directory's warnings and on every page, without asking Schwab again. It
+// warns of none when accounts are asked; nor over an empty store, nor when
+// the history knows every account of the login, as the cases' empty and
+// full hold.
+func TestStoreToolsWarnOfUnknownAccounts(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, withStore(storeOf135(t)), withOptions(func(o *Options) { o.PageBytes = 1 }),
+		withFake(func(f *schwabtest.Server) {
+			f.Override(schwabtest.UserPreferenceRoute, schwabtest.Unavailable)
+			f.AddAccount(schwabtest.Account{Number: "16180135", Details: `{}`})
+		}))
+	e.plant("16180135")
+	unknown := func(n string) string {
+		return `,{"code":"store_coverage_partial","message":"The local history does not know ` + mask.Number(n) + ` (account_hash ` +
+			schwabtest.HashFor(n) + `), so this answer and its totals leave it out."}`
+	}
+	warned := `so every nickname is null."}` + unknown(options) + unknown(empty) + unknown("16180135")
+	for _, tool := range []string{"get_value_history", "get_performance", "get_income", "get_realized_gains"} {
+		pages := e.txnPages(tool, `{"from":"2026-11-12"}`, 2)
+		if tool == "get_value_history" && len(pages) != 2 {
+			t.Errorf("%s answers on %d pages, want a page a day", tool, len(pages))
+		}
+		for i, p := range pages {
+			if !strings.Contains(p.text, warned) || strings.Count(p.text, "does not know") != 3 {
+				t.Errorf("%s, page %d: the warnings are %v", tool, i+1, p.value["warnings"])
+			}
+		}
+		if r := e.call(tool, `{"accounts":["135"],"from":"2026-11-12"}`); r.isError || strings.Contains(r.text, "does not know") {
+			t.Errorf("%s of ...135: %.600s", tool, r.text)
+		}
+	}
+	if n := asked(e, schwabtest.AccountNumbersRoute); n != 1 {
+		t.Errorf("Schwab was asked for the accounts %d times, want once", n)
+	}
+}
+
+// Without a login, a store tool answers all the same, with no warning of
+// accounts that the local history does not know.
+func TestStoreToolsWithoutLogin(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, withStore(storeOf135(t)), withoutLogin())
+	for _, tool := range []string{"get_value_history", "get_performance", "get_income", "get_realized_gains"} {
+		r := e.call(tool, `{"from":"2026-11-12"}`)
+		if r.isError || len(listOf(r.value, "accounts")) != 1 || strings.Contains(r.text, "does not know") {
+			t.Errorf("%s: %.600s", tool, r.text)
+		}
+	}
+}
+
 // Of the many store, of 26 accounts, an account that Schwab lists and the
 // local history does not hold is account_not_found; accounts that the
 // digits their numbers end in match are account_ambiguous, each named by

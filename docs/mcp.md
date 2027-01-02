@@ -409,7 +409,10 @@ its days missing, and the warning `prices_missing` names the symbols and
 `schwabtx prices`, which fetches them; a call never fetches them itself,
 so that two calls agree with each other and with `schwabtx values`.
 `accounts` takes the accounts of the local history, every one unless
-asked; `to` is the last day that has ended unless asked, and never
+asked. The totals leave out an account of the login that the local
+history does not know: with no accounts asked, the warning
+`store_coverage_partial` names it and its hash, if Schwab's account list
+can be read. `to` is the last day that has ended unless asked, and never
 later, and `from` 365 days before it; one call values at most 7,320
 days. `every` picks the rows: `day`, `week` (each Sunday) or `month`
 (each month's last day), `from` and `to` always rows; left out, `day` up
@@ -458,7 +461,9 @@ value. A text's `schwabtx values -account A1 -from F -to T -gaps` is
 `gaps` say what fills those days, and a text's `-from` and `-to` are
 this tool's `from` and `to`, but in a `schwabtx prices` command (below).
 A call that runs out of time fails with `timed_out`, as
-`get_value_history`'s does.
+`get_value_history`'s does. The total leaves out the accounts that the
+warning `store_coverage_partial` names, as `get_value_history`'s totals
+do.
 
 `benchmark`, one ticker or a `$` index in any case, such as SPY or
 `$SPX`, sets a benchmark's price return beside the returns, as
@@ -676,7 +681,7 @@ answers the first one's error.
 | `store_newer_rules` | A newer `schwabtx` derived the local history: install `schwab-mcp` of the same version. |
 | `store_waiting` | Rows of the local history in these days wait for your decision in `schwabtx status`, and are not counted. |
 | `rows_to_check` | Rows of the local history that `get_income` counts though your sources disagree about them or their category is a guess; that it leaves out, as they have no date or nothing classifies their cash; or whose amount or fee it cannot read, so that their figures are null. Lots that `get_realized_gains` counts though a newer export lacks them, your exports disagree about them, or their export gives another gain; or that are in no sum, as they have no date or no known gain. The message names the rows or lots, or their file, and says why. |
-| `store_coverage_partial` | The local history does not hold every asked day of an account whole, or does not know the account at all, so rows of those days may be missing. `get_income` asks the same of the 5 days after, on which Schwab may still post their rows. Of `get_realized_gains`: no Realized Gain/Loss export covers days on which a holding may have closed, so lots of those days may be missing. |
+| `store_coverage_partial` | The local history does not hold every asked day of an account whole, or does not know the account at all, so rows of those days may be missing. `get_income` asks the same of the 5 days after, on which Schwab may still post their rows. Of `get_realized_gains`: no Realized Gain/Loss export covers days on which a holding may have closed, so lots of those days may be missing. Of `get_value_history` and `get_performance`: the login shares an account that the local history does not know, so the totals leave it out. |
 | `store_covers_some` | An account was read from Schwab: the local history holds some of the asked days, but not every one whole. |
 | `before_decisions` | Rows read from Schwab carry the rules' category, before your decisions and the local history's pairing. |
 | `empty_not_proof` | Schwab refused an older window as too old, or sent nothing for it, which does not show that there is nothing older. |

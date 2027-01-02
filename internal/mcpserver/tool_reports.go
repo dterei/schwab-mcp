@@ -56,11 +56,6 @@ func readReport[R any](ctx context.Context, c *call, in reportIn,
 	if err != nil {
 		return r, nil, err
 	}
-	if len(in.Accounts) == 0 && len(picked) > 0 {
-		if err := c.warnNotHeld(ctx, picked); err != nil {
-			return r, nil, err
-		}
-	}
 	for _, a := range picked {
 		q.Accounts = append(q.Accounts, a.storeRef)
 	}
@@ -77,21 +72,6 @@ func readReport[R any](ctx context.Context, c *call, in reportIn,
 		c.warn("store_newer_rules", "A newer schwabtx derived the local history; ask the user to update schwab-mcp to the same version.")
 	}
 	return r, picked, nil
-}
-
-// warnNotHeld warns of each account that Schwab shares and the store does
-// not hold; picked are all that it holds.
-func (c *call) warnNotHeld(ctx context.Context, picked []dirAccount) error {
-	v, err := c.accounts.learn(ctx, c)
-	if err != nil {
-		return err
-	}
-	for _, a := range v.shared() {
-		if !slices.ContainsFunc(picked, func(p dirAccount) bool { return p.number == a.number }) {
-			c.warn("store_coverage_partial", "The local history does not know %s, so this answer holds none of its rows.", c.mask.masked(a.number))
-		}
-	}
-	return nil
 }
 
 // reportAccount returns the account of picked whose id in the store is id.
