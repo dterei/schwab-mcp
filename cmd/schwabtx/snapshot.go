@@ -27,11 +27,11 @@ func runSnapshot(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	fs := flag.NewFlagSet("schwabtx snapshot", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	file := fs.String("file", "", "JSON Lines file to append to (default: $SCHWAB_SNAPSHOT_FILE, else snapshots.jsonl in your config directory)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+		return unexpectedArgument(fs.Arg(0))
 	}
 	path, err := snapshotPath(*file)
 	if err != nil {

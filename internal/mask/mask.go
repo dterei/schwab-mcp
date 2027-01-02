@@ -25,6 +25,7 @@ package mask
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -102,6 +103,19 @@ func Text(s string) string {
 	}
 	b.WriteString(s[done:])
 	return b.String()
+}
+
+// Quoted masks text that holds a value as %q writes it, such as an error of
+// the flag package. It masks the value as it was before it was quoted: %q
+// writes a tab as \t and a no-break space as \u00a0, which join nothing.
+func Quoted(s string) string {
+	if i := strings.IndexByte(s, '"'); i >= 0 {
+		q, _ := strconv.QuotedPrefix(s[i:])
+		if v, err := strconv.Unquote(q); err == nil && Text(v) != v {
+			s = s[:i] + strconv.Quote(Text(v)) + s[i+len(q):]
+		}
+	}
+	return Text(s)
 }
 
 // joiner returns the length of the separator at the start of s that joins

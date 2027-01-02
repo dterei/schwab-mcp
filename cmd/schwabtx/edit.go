@@ -128,7 +128,7 @@ withdraws a decision.
 		fl.Usage()
 		return errors.New("edit needs a REF and an option, or -action and -policy")
 	case len(rest) > 1:
-		return fmt.Errorf("unexpected argument %q: edit takes one REF", plainCell(rest[1]))
+		return fmt.Errorf("unexpected argument %q: edit takes one REF", plainCell(history.ShownRef(rest[1])))
 	}
 	ref := rest[0]
 	var given []editOption
@@ -139,7 +139,7 @@ withdraws a decision.
 	}
 	isFile := strings.HasPrefix(strings.ToLower(strings.TrimSpace(ref)), "f")
 	if len(given) == 0 && (!isFile || !set["account"]) {
-		return fmt.Errorf("edit %s needs an option that says what you decide; schwabtx edit -h lists them", plainCell(ref))
+		return fmt.Errorf("edit %s needs an option that says what you decide; schwabtx edit -h lists them", plainCell(history.ShownRef(ref)))
 	}
 
 	s, err := openStore(ctx, path, stderr)

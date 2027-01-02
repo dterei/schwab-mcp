@@ -580,6 +580,10 @@ func TestForgetByRef(t *testing.T) {
 	if _, err := s.Forget(t.Context(), "F00000000", false); err == nil || !strings.Contains(err.Error(), "no file F00000000 in the store") {
 		t.Errorf("a ref of no file: %v", err)
 	}
+	// Without the F it may be an account number.
+	if _, err := s.Forget(t.Context(), "61803398", false); err == nil || err.Error() != "no file F...398 in the store" {
+		t.Errorf("a number of no file: %v", err)
+	}
 }
 
 // A file set aside takes no part in the derivation (14.7 of the design):

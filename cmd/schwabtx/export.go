@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/dterei/schwab-mcp/internal/history"
+	"github.com/dterei/schwab-mcp/internal/mask"
 )
 
 // runExport writes views of the store as CSV or JSON Lines (18 of the
@@ -56,7 +57,7 @@ func runExport(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 		return err
 	}
 	if len(rest) > 0 {
-		return fmt.Errorf("unexpected argument %q", plainCell(rest[0]))
+		return unexpectedArgument(rest[0])
 	}
 	if *out != "" && *dir != "" {
 		return errors.New("-o and -dir name two places to write; give one")
@@ -82,7 +83,7 @@ func runExport(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 		}
 	}
 	if portable == nil && *dir == "" && (len(o.What) > 1 || slices.Contains(o.What, "all")) {
-		return fmt.Errorf("-what %s needs -dir", strings.Join(o.What, ","))
+		return fmt.Errorf("-what %s needs -dir", mask.Text(strings.Join(o.What, ",")))
 	}
 	if o.From, err = parseDay("-from", *from); err != nil {
 		return err

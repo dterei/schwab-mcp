@@ -57,7 +57,7 @@ func runPrices(ctx context.Context, args []string, stdout, stderr io.Writer) (er
 		return err
 	}
 	if len(rest) > 0 {
-		return fmt.Errorf("unexpected argument %q", plainCell(mask.Text(rest[0])))
+		return unexpectedArgument(rest[0])
 	}
 	var q history.PriceWantsQuery
 	for sym := range strings.SplitSeq(*symbols, ",") {

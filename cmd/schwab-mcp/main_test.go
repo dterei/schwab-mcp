@@ -760,6 +760,9 @@ func TestUsageInATerminal(t *testing.T) {
 		{[]string{"--call-timeout", "241s"}, 2, "takes a duration from 5s to 240s"},
 		{[]string{"--log-level", "loud"}, 2, "takes debug, info, warn or error"},
 		{[]string{"--secret", "x"}, 2, "flag provided but not defined"},
+		{[]string{"61803398"}, 2, `the argument "...398" is no flag; quote a path that holds a space`},
+		{[]string{"--6180-3398=1"}, 2, "flag provided but not defined: -...398\n"},
+		{[]string{"--max-calls", "61803398"}, 2, `invalid value "...398" for flag -max-calls: takes a number from 1 to 16`},
 		{[]string{"-h"}, 0, ""},
 	} {
 		var stdout, stderr strings.Builder
@@ -771,6 +774,28 @@ func TestUsageInATerminal(t *testing.T) {
 		}
 		if stdout.Len() != 0 {
 			t.Errorf("%q printed on stdout: %s", tc.args, stdout.String())
+		}
+	}
+}
+
+// An account number typed where it does not belong, as an argument, a flag
+// or the value of any flag, in one run or in two groups, is not printed
+// back in full.
+func TestTypedNumbersAreMasked(t *testing.T) {
+	t.Parallel()
+	var given [][]string
+	for _, number := range []string{"61803398", "6180\u00a03398"} {
+		given = append(given, []string{number}, []string{"--check", number},
+			[]string{"-" + number}, []string{"--" + number + "=1"}, []string{"---" + number})
+		flagSet(&options{}).VisitAll(func(f *flag.Flag) {
+			given = append(given, []string{"--" + f.Name, number}, []string{"--" + f.Name + "=" + number + "x"})
+		})
+	}
+	for _, args := range given {
+		var stderr strings.Builder
+		_, err := parseArgs(args, &stderr, func() bool { return true })
+		if strings.Contains(stderr.String()+fmt.Sprint(err), "3398") {
+			t.Errorf("%q: %v, printed\n%s", args, err, stderr.String())
 		}
 	}
 }

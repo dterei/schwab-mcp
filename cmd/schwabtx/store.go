@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -164,13 +165,33 @@ func openStore(ctx context.Context, path string, stderr io.Writer) (*history.Sto
 	return history.Open(ctx, storeOptions(path, true, stderr))
 }
 
+// parseFlags parses args with fs as fs.Parse does, but prints and returns
+// what fs refuses with an account number in it masked. That message of the
+// flag package holds only what was typed and names of flags, so it may be
+// masked whole; the usage after it, which names refs, may not.
+func parseFlags(fs *flag.FlagSet, args []string) error {
+	out := fs.Output()
+	fs.SetOutput(io.Discard)
+	err := fs.Parse(args)
+	fs.SetOutput(out)
+	switch {
+	case err == nil:
+		return nil
+	case !errors.Is(err, flag.ErrHelp):
+		err = errors.New(mask.Quoted(err.Error()))
+		fmt.Fprintln(out, err)
+	}
+	fs.Usage()
+	return err
+}
+
 // parseInterspersed parses args with fs, flags before or after the other
 // arguments, as in `schwabtx edit T73508261949 -category fee`, and returns
 // the other arguments in order. After "--" every argument is another.
 func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 	var rest []string
 	for {
-		if err := fs.Parse(args); err != nil {
+		if err := parseFlags(fs, args); err != nil {
 			return nil, err
 		}
 		left := fs.Args()
@@ -182,6 +203,11 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 		}
 		rest, args = append(rest, left[0]), left[1:]
 	}
+}
+
+// unexpectedArgument is the error of arg, which a command does not take.
+func unexpectedArgument(arg string) error {
+	return fmt.Errorf("unexpected argument %q", plainCell(mask.Text(arg)))
 }
 
 // parseDay reads a date given to a flag: YYYY-MM-DD, or MM/DD/YYYY as

@@ -78,11 +78,11 @@ func runLookup(ctx context.Context, name string, args []string, stdout, stderr i
 	account := fs.String("account", "", "only this account: the last digits of its number, or its nickname")
 	asJSON := fs.Bool("json", false, "print Schwab's raw JSON instead of a table (includes full account numbers)")
 	showAccounts := fs.Bool("show-accounts", false, "print full account numbers in the table instead of the last 3 digits, and nicknames and descriptions as Schwab sent them")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+		return unexpectedArgument(fs.Arg(0))
 	}
 	sel := lookup.ParseSelector(*account)
 

@@ -49,11 +49,11 @@ extension each take to start the MCP server with that file.
 `)
 		fl.PrintDefaults()
 	}
-	if err := fl.Parse(args); err != nil {
+	if err := parseFlags(fl, args); err != nil {
 		return err
 	}
 	if fl.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", plainCell(fl.Arg(0)))
+		return unexpectedArgument(fl.Arg(0))
 	}
 	path, err := configfile.DefaultFile()
 	if err != nil {

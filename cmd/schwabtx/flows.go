@@ -36,7 +36,7 @@ func runFlows(ctx context.Context, args []string, stdout, stderr io.Writer) (err
 		return err
 	}
 	if len(rest) > 0 {
-		return fmt.Errorf("unexpected argument %q", plainCell(rest[0]))
+		return unexpectedArgument(rest[0])
 	}
 	q := history.FlowQuery{}
 	for a := range strings.SplitSeq(*account, ",") {
