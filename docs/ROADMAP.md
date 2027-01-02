@@ -84,7 +84,8 @@ current as of October 2026.
 
 ```
 cmd/schwabtx/            CLI: login, snapshot, import, sync, status, edit,
-                         export, flows, prices, values, income, quick lookups
+                         export, flows, prices, values, income, gains, quick
+                         lookups
 cmd/schwab-mcp/          MCP server (stdio; streamable HTTP later)
 
 internal/filelock/       file locks across processes, for the token file
@@ -95,7 +96,7 @@ internal/schwab/schwabtest/
                          the fake Schwab server that the tests run against,
                          and its fixtures
 internal/history/        local SQLite store, sync, cash-flow classification,
-                         income, CSV import, export
+                         income, realized gains, CSV import, export
 internal/nyse/           the NYSE's sessions, for the market date of each
                          snapshot
 internal/valuation/      each account's value at the end of each day, exact,
@@ -514,15 +515,18 @@ comes once `schwabtx sync` exists.
       latest one. Unless daily bars turn out to be dividend-adjusted,
       dividends come from quotes recorded at each sync or from a file you
       import, and a comparison without them is labeled price return
-- [ ] Income (dividends and interest by month and symbol), fees and
-      commissions, realized gains from imported lot data, unrealized gains
-      from positions
+- [x] Income (dividends and interest by month and symbol), fees and
+      commissions (`schwabtx income`, `get_income`), realized gains from
+      imported lot data (`schwabtx gains`, `get_realized_gains`), unrealized
+      gains from positions (`schwabtx positions`, `get_positions`)
 - [ ] `schwabtx perf` and MCP tools for all of the above, with prompts for an
       income report and a performance report; CSV and JSON output for
       external dashboards. `get_value_history` serves the valuation series
       and the gain over its days, as `schwabtx values` prints them.
       `get_performance` serves the returns of a period, as `schwabtx perf`
-      prints them
+      prints them, `get_income` its income and fees, as `schwabtx income`
+      does, and `get_realized_gains` its realized gains, as `schwabtx gains`
+      does
 - [ ] Read-only SQL over the local store, for the CLI and as an MCP tool. The
       MCP tool's SQL runs in a private in-memory database holding copies of
       views that leave out the raw JSON and show accounts by nickname, hash
@@ -700,7 +704,8 @@ Everything planned, by area.
 | Returns | Per-account and whole-portfolio cash flows | done |
 | Returns | Daily valuation series, exact or rebuilt, with gaps reported | done |
 | Returns | TWR, MWR/XIRR, Modified Dietz, per account and in total | M4 |
-| Returns | Benchmarks, income, fees, realized and unrealized gains | M4 |
+| Returns | Income, fees, realized and unrealized gains | done |
+| Returns | Benchmarks | M4 |
 | Returns | Read-only SQL over the store | M4 |
 | Trading | Preview-then-place with single-use preview IDs, replacements included | M5 |
 | Trading | Your confirmation for every order; account, value and asset limits | M5 |

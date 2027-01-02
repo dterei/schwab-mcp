@@ -370,6 +370,7 @@ schwabtx values                    # what each account was worth at the end of e
 schwabtx values -gaps              # why a day has no value, each with the command that fills it
 schwabtx perf                      # each account's return over a period, and the total's
 schwabtx income                    # dividends, interest, taxes and fees, by account, month and symbol
+schwabtx gains                     # realized gains, by account, term and symbol
 schwabtx store backup ~/history-backup.db
 ```
 
@@ -727,6 +728,35 @@ schwabtx income -to 2025-12-31                              # the whole of 2025
 schwabtx income -account A3 -from 2026-06-01 -to 2026-06-30 # A3's June
 ```
 
+### schwabtx gains
+
+```
+schwabtx gains [-store PATH] [-account ACCOUNTS] [-from DATE] [-to DATE] [-json]
+```
+
+Prints the gains that your accounts realized on the lots closed over a period,
+from your Realized Gain/Loss exports: by account, by term, by symbol, an
+option under its underlying, and in total. A gain is the proceeds less the
+cost, plus the loss that wash sales disallow. A lot whose gain is not known is
+counted, but in no sum, and a sum that is not known is `-`, never 0.00. The
+warnings under the table name the days that may lack lots, and the lots in
+doubt. The open profit or loss of what you hold now is in
+`schwabtx positions`: do not add the two.
+[docs/store.md](../../docs/store.md#realized-gains) has the rules.
+
+```
+-store PATH       the store's file
+-account ACCOUNTS only these accounts, comma-separated (default: all)
+-from DATE        the first day (default: 1 January of the last day's year)
+-to DATE          the last day (default: yesterday; a later day is taken as yesterday)
+-json             print the figures and the warnings as JSON
+```
+
+```sh
+schwabtx gains                # this year, to yesterday
+schwabtx gains -to 2025-12-31 # the whole of 2025
+```
+
 ### schwabtx prices
 
 ```
@@ -850,9 +880,9 @@ History exports, what status reviews and edit settles, exports, backups and
 restores, the store's own files refused as inputs and outputs, `prices`
 against the fake's daily bars and refusals, `values` of a consistent store
 and of the demo store to the cent, `perf` of the consistent store, `income`
-of two accounts, and no full account number in their output. They also run the
-scheduler scripts as a scheduler would: `snapshot.sh` on Linux and macOS,
-`snapshot.ps1` with each PowerShell on Windows.
+and `gains` of two accounts, and no full account number in their output. They
+also run the scheduler scripts as a scheduler would: `snapshot.sh` on Linux and
+macOS, `snapshot.ps1` with each PowerShell on Windows.
 
 ## Open questions
 

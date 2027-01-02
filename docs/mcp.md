@@ -3,10 +3,10 @@
 `schwab-mcp` is an [MCP](https://modelcontextprotocol.io) server that lets
 a model read your Charles Schwab accounts: their balances, positions,
 transactions and orders, and what they were worth each day, their
-returns and their income, from Schwab's Trader API and from the local
-history that `schwabtx` keeps. A client starts it on your computer and
-speaks the protocol on its stdin and stdout: a desktop client, a
-command-line agent or an editor extension.
+returns, income and realized gains, from Schwab's Trader API and from
+the local history that `schwabtx` keeps. A client starts it on your
+computer and speaks the protocol on its stdin and stdout: a desktop
+client, a command-line agent or an editor extension.
 
 It only reads. It never places, changes or cancels an order, never writes
 the local history, and never logs in: you log in with `schwabtx login` in
@@ -174,6 +174,7 @@ its next call, with no restart.
 | `get_value_history` | Each calendar day's value of each account and of their total, from the local history alone, at each day's closing prices: each day exact (a snapshot stands for it), rebuilt (from a snapshot through the transactions between) or missing, null, with why and what fills it in `gaps`. `summary` gives each account's and the total's value at either end of the days, the deposits and withdrawals between and the gain, or why a gain would be refused. `every` picks the rows; `detail: "full"` adds each day's cash, the snapshot and path its holdings come from, its notes, Schwab's own figures beside it and its holdings, each with its price. | "How much did my accounts gain this year, net of what I put in?" |
 | `get_performance` | Each account's and the total's time-weighted and money-weighted return over one period, from the local history alone, as `schwabtx perf -json` gives them: each a percent rounded to 6 places, with its rate a year over 365 days or more, or null with a code and a text that say why, beside the values at either end, the flows between, the gain and, asked, a benchmark's price return. `from` and `to`, left out, are the first and the last day on which the total has a value, or else the series' own ends, as `from_is` and `to_is` say. | "What did my accounts return this year, time-weighted and money-weighted?" |
 | `get_income` | The dividends and interest that each account received over a period, and the interest, taxes, fees and trade commissions it paid, by account, month and symbol and in total, from the local history alone, as `schwabtx income -json` gives them: each figure null, never 0, when it is not known. | "What did my accounts earn each month this year, and which symbols paid the most?" |
+| `get_realized_gains` | The gains that each account realized on the lots closed over a period, by account, term and symbol and in total, from the Realized Gain/Loss exports in the local history alone, as `schwabtx gains -json` gives them: how many lots, how many of them are not known, and the proceeds, cost, disallowed loss and gain of the others, each null, never 0, when it is not known. | "How much did I realize in short-term and in long-term gains this year?" |
 
 `get_transactions` reads each account from the local history when the
 history holds every asked day of it whole, and else from Schwab, but never
@@ -493,6 +494,18 @@ figures before it. `symbols` has the largest net first, whatever its
 sign, and null for the rows that name none. The commands that a warning
 names are for you to run in your terminal.
 
+`get_realized_gains` adds up the lots closed over a period, with
+`get_income`'s `from` and `to`, by the rules of `schwabtx gains`
+([Realized gains](store.md#realized-gains)), and gives the same figures.
+`gain` is `proceeds` less `cost`, both after trade fees, plus
+`disallowed_loss`, the loss that wash sales disallow. `lots` counts every
+lot, and `lots_not_known` those that are in no sum, such as one without a
+cost. `terms` has `short`, `long` or `not_said`, by the export's word, and
+`symbols` the largest gain first, whatever its sign.
+`store_coverage_partial` names the days that may lack lots: only an export
+that you import fills them, as Schwab's API gives no lots. `get_positions`
+gives the open profit or loss of what is held now: do not add the two.
+
 ## Arguments and answers
 
 - **Accounts.** `account` takes an account's `account_hash`, from
@@ -501,11 +514,11 @@ names are for you to run in your terminal.
   its nickname. Left out, a tool reads every account. An account is never
   guessed: an argument that matches none is `account_not_found`, which
   lists the accounts, and one that matches several is
-  `account_ambiguous`. `get_value_history`, `get_performance` and
-  `get_income` take a list, `accounts`, of the local history's accounts,
-  each as `account` takes one, and name them by their store refs, when
-  one matches none or several: two accounts whose numbers end in the same
-  digits are told apart by those.
+  `account_ambiguous`. `get_value_history`, `get_performance`,
+  `get_income` and `get_realized_gains` take a list, `accounts`, of the
+  local history's accounts, each as `account` takes one, and name them by
+  their store refs, when one matches none or several: two accounts whose
+  numbers end in the same digits are told apart by those.
 - **Detail.** Answers are compact; `detail: "full"` adds fields.
 - **Pages.** `get_positions`, `get_transactions`, `get_orders`,
   `get_quotes`, `get_price_history`, `get_option_chain`,
@@ -556,18 +569,19 @@ names are for you to run in your terminal.
   `detail: "full"` each account's holdings, notes and `window_refs` of a
   day; the accounts of `get_performance`, each one's and the total's
   refusals, notes, start and end notes and `time_weighted` gaps, and each
-  refusal's refs; and the symbols of `get_income`, the smallest net, or
-  one that is not known, first. A list whose items hold lists is measured
-  by its items alone, so that a gap of many runs has its runs cut, not the
-  other gaps. `cut` names each list, with how many items it shows of how
-  many, and the warning `list_cut` says so. The accounts but
-  `get_performance`'s, the coverage, the totals, the days of
-  `get_value_history` and the months of `get_income` are never cut;
+  refusal's refs; and the symbols of `get_income` and
+  `get_realized_gains`, the smallest net or gain, or one that is not
+  known, first. A list whose items hold lists is measured by its items
+  alone, so that a gap of many runs has its runs cut, not the other gaps.
+  `cut` names each list, with how many items it shows of how many, and
+  the warning `list_cut` says so. The accounts but `get_performance`'s,
+  the coverage, the totals, the days of `get_value_history`, the months of
+  `get_income` and the terms of `get_realized_gains` are never cut;
   `get_performance`'s total, period and benchmark never are.
 - **Missing figures.** A figure Schwab did not send is null, never 0, and
-  a total with a missing part is null, but for those of `get_income`,
-  which add up the rows that the local history holds; a warning says
-  which.
+  a total with a missing part is null, but for those of `get_income` and
+  `get_realized_gains`, which add up the rows, or the lots, that the local
+  history holds; a warning says which.
 - **Times and money.** Times are New York time with their offset; dates
   are New York dates. Money is in dollars, positive into the account.
 - **Warnings.** Every answer has a list of warnings, empty when there are
@@ -636,7 +650,7 @@ codes are fixed; their sentences may change.
 | `no_store` | There is no local history yet; `schwabtx import` makes one. |
 | `store_newer` | A newer `schwabtx` wrote the local history: install `schwab-mcp` of the same version, and restart it. |
 | `store_needs_update` | An older `schwabtx` last wrote the local history: run `schwabtx status` once in your terminal, which brings it up to date; the server never changes it. |
-| `store_busy` | Another `schwabtx` kept the local history locked, or added an account while `get_performance` or `get_income` read it. Try again shortly. |
+| `store_busy` | Another `schwabtx` kept the local history locked, or added an account while `get_performance`, `get_income` or `get_realized_gains` read it. Try again shortly. |
 | `store_unusable` | The local history cannot be read: it is damaged, on a network drive, or not a `schwabtx` store; `schwabtx status` says what to do. |
 | `internal` | A bug of the server's; it is still running. |
 
@@ -661,8 +675,8 @@ answers the first one's error.
 | `store_unavailable` | The local history could not be read, so what the answer would take from it is left out, or read from Schwab; the reason follows. |
 | `store_newer_rules` | A newer `schwabtx` derived the local history: install `schwab-mcp` of the same version. |
 | `store_waiting` | Rows of the local history in these days wait for your decision in `schwabtx status`, and are not counted. |
-| `rows_to_check` | Rows of the local history that `get_income` counts though your sources disagree about them or their category is a guess; that it leaves out, as they have no date or nothing classifies their cash; or whose amount or fee it cannot read, so that their figures are null. The message names the rows, or their file, and says why. |
-| `store_coverage_partial` | The local history does not hold every asked day of an account whole, or does not know the account at all, so rows of those days may be missing. `get_income` asks the same of the 5 days after, on which Schwab may still post their rows. |
+| `rows_to_check` | Rows of the local history that `get_income` counts though your sources disagree about them or their category is a guess; that it leaves out, as they have no date or nothing classifies their cash; or whose amount or fee it cannot read, so that their figures are null. Lots that `get_realized_gains` counts though a newer export lacks them, your exports disagree about them, or their export gives another gain; or that are in no sum, as they have no date or no known gain. The message names the rows or lots, or their file, and says why. |
+| `store_coverage_partial` | The local history does not hold every asked day of an account whole, or does not know the account at all, so rows of those days may be missing. `get_income` asks the same of the 5 days after, on which Schwab may still post their rows. Of `get_realized_gains`: no Realized Gain/Loss export covers days on which a holding may have closed, so lots of those days may be missing. |
 | `store_covers_some` | An account was read from Schwab: the local history holds some of the asked days, but not every one whole. |
 | `before_decisions` | Rows read from Schwab carry the rules' category, before your decisions and the local history's pairing. |
 | `empty_not_proof` | Schwab refused an older window as too old, or sent nothing for it, which does not show that there is nothing older. |
@@ -771,6 +785,8 @@ bug report.
   `accounts` names at most 50.
 - One call of `get_income` has room for the months of about ten years,
   fewer with many warnings, and `accounts` names at most 50.
+- One call of `get_realized_gains` takes a period of any length, unless
+  many warnings fill the answer, and `accounts` names at most 50.
 
 ## Troubleshooting
 

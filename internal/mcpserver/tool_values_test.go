@@ -1070,7 +1070,7 @@ func TestValueHistoryAccounts(t *testing.T) {
 // store while the server without a store starts.
 func TestStoreToolsPickAccounts(t *testing.T) {
 	t.Parallel()
-	tools := []string{"get_value_history", "get_performance", "get_income"}
+	tools := []string{"get_value_history", "get_performance", "get_income", "get_realized_gains"}
 	t.Run("store", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, withValuesStore(fullValues), withFake(func(f *schwabtest.Server) {
