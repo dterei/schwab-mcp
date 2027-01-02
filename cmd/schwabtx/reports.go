@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/dterei/schwab-mcp/internal/history"
-	"github.com/dterei/schwab-mcp/internal/mask"
 )
 
 // A reportCommand is a command that prints a report R of the store over a
@@ -39,7 +38,7 @@ func (c reportCommand[R]) run(ctx context.Context, args []string, stdout, stderr
 		return err
 	}
 	if len(rest) > 0 {
-		return fmt.Errorf("unexpected argument %q", plainCell(mask.Text(rest[0])))
+		return unexpectedArgument(rest[0])
 	}
 	var q history.ReportQuery
 	for a := range strings.SplitSeq(*account, ",") {

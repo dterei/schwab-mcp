@@ -90,11 +90,7 @@ func find(w *wtx, ref, account string) (Target, error) {
 		only = sql.NullInt64{Int64: id, Valid: true}
 	}
 	lower := strings.ToLower(given)
-	// shown is the ref as a message shows it: as given, once it reads as a
-	// ref, since refs are identifiers, never masked (5.3 of the design);
-	// but the free text of a key of a symbol, and what is not a ref, are
-	// masked.
-	shown := given
+	shown := ShownRef(given)
 	var targets []Target
 	// add appends the targets that query returns, each its ref, subject and
 	// account, of the account asked for.
@@ -119,7 +115,6 @@ func find(w *wtx, ref, account string) (Target, error) {
 	case strings.HasPrefix(lower, "k:"):
 		what = "instrument key"
 		key := given[2:]
-		shown = given[:2] + shownKey(key)
 		err = add(TargetKey, `SELECT 'K:' || key, 'k:' || key, NULL FROM instrument_key WHERE key = ?1
 			UNION SELECT 'K:' || key, 'k:' || key, NULL FROM instrument_key WHERE lower(key) = lower(?1)
 				AND NOT EXISTS (SELECT 1 FROM instrument_key WHERE key = ?1) ORDER BY 1`, key)
@@ -155,7 +150,7 @@ func find(w *wtx, ref, account string) (Target, error) {
 		}
 		err = add(TargetFile, "SELECT ?, ?, account_id FROM file_fields WHERE file_id = ?", fref, "f:"+sha, id)
 	default:
-		return Target{}, fmt.Errorf("%q is not a ref: a ref is A3, T73508261941, C3a9e21b0.17, F3a9e21b0, L5c1d2e3f.4, S812 or K:i:1973757747", mask.Text(given))
+		return Target{}, fmt.Errorf("%q is not a ref: a ref is A3, T73508261941, C3a9e21b0.17, F3a9e21b0, L5c1d2e3f.4, S812 or K:i:1973757747", shown)
 	}
 	if err != nil {
 		return Target{}, err
@@ -189,6 +184,26 @@ func find(w *wtx, ref, account string) (Target, error) {
 		return Target{}, fmt.Errorf("%s fits several %ss, %s; say which account with -account", shown, what, joinAnd(names))
 	}
 	return Target{}, fmt.Errorf("%s fits several %ss, %s; give more of it", shown, what, joinAnd(names))
+}
+
+// wholeRef is a ref that a message shows whole, in lower case: of every
+// kind but an instrument key, which may hold free text.
+var wholeRef = regexp.MustCompile(`^([ast][0-9]+|t~.*|f[0-9a-f]+|[cl][0-9a-f]+\.[1-9][0-9]*)$`)
+
+// ShownRef returns what you gave for a ref, without the space around it, as
+// a message shows it: as given, once it reads as a ref, since refs are
+// identifiers, never masked (5.3 of the design); but the free text of a key
+// of a symbol, and what is not a ref, are masked.
+func ShownRef(given string) string {
+	given = strings.TrimSpace(given)
+	lower := strings.ToLower(given)
+	switch {
+	case wholeRef.MatchString(lower):
+		return given
+	case strings.HasPrefix(lower, "k:"):
+		return given[:2] + shownKey(given[2:])
+	}
+	return mask.Text(given)
 }
 
 // idKey is an instrument key of an id, in any case: i: and Schwab's

@@ -56,7 +56,7 @@ func runPerf(ctx context.Context, args []string, stdout, stderr io.Writer) (err 
 		return err
 	}
 	if len(rest) > 0 {
-		return fmt.Errorf("unexpected argument %q", plainCell(mask.Text(rest[0])))
+		return unexpectedArgument(rest[0])
 	}
 	var q history.ValuationQuery
 	for a := range strings.SplitSeq(*account, ",") {

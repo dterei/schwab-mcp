@@ -15,6 +15,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/dterei/schwab-mcp/internal/filelock"
+	"github.com/dterei/schwab-mcp/internal/mask"
 )
 
 // Backup copies the store, as of its last commit, to file, a new file
@@ -142,6 +143,11 @@ func Restore(ctx context.Context, o Options, backup string, dryRun bool) (Restor
 	st, err := os.Stat(backup) //nolint:gosec // G703: the backup is yours to name; only its metadata is read here.
 	switch {
 	case err != nil:
+		// What is no file may be an account number.
+		if pe, ok := errors.AsType[*fs.PathError](err); ok {
+			dir, name := filepath.Split(pe.Path)
+			pe.Path = dir + mask.FileName(name)
+		}
 		return r, fmt.Errorf("reading the backup: %w", err)
 	case !st.Mode().IsRegular():
 		return r, fmt.Errorf("%s is not a file, so not a backup of the store", backup)

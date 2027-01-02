@@ -46,7 +46,7 @@ that one thing in full.
 	}
 	switch {
 	case len(rest) > 1:
-		return fmt.Errorf("unexpected argument %q", plainCell(rest[1]))
+		return fmt.Errorf("unexpected argument %q", plainCell(history.ShownRef(rest[1]))) // a second REF, most often
 	case len(rest) == 1 && *review:
 		return errors.New("give -review or a REF, not both")
 	case *all && !*review:

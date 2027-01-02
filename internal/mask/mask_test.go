@@ -114,6 +114,27 @@ func TestMaskText(t *testing.T) {
 	}
 }
 
+// A quoted value is masked as Text masks it before it is quoted, so that a
+// space of any kind joins its groups, and the text around it is masked too.
+// What holds no number stays as it was.
+func TestMaskQuoted(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{`invalid value "1234\t5678" for flag -n`, `invalid value "...678" for flag -n`},
+		{`invalid value "1234\u00a05678x" for flag -n`, `invalid value "...678x" for flag -n`},
+		{`invalid value "1234-5678" for flag -n`, `invalid value "...678" for flag -n`},
+		{`invalid value "a\tb\u00a0\"c\"" for flag -n`, `invalid value "a\tb\u00a0\"c\"" for flag -n`},
+		{`no flag -"a\x41"`, `no flag -"a\x41"`},
+		{`no flag -12345678`, `no flag -...678`},
+		{`no flag -"12345678`, `no flag -"...678`},
+		{`no flag -12345678: "a"`, `no flag -...678: "a"`},
+		{``, ``},
+	} {
+		if got := Quoted(tc.in); got != tc.want {
+			t.Errorf("Quoted(%s) = %s, want %s", tc.in, got, tc.want)
+		}
+	}
+}
+
 // FileName keeps the export stamp of a name that schwab.com gives a file,
 // and the masked digits in it, and masks the rest as Text does: a nickname
 // that holds 8 digits, or a stamp that is not a valid date and time.

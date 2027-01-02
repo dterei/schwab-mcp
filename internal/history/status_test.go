@@ -17,10 +17,13 @@ func TestFindSaysRefsBack(t *testing.T) {
 	for ref, want := range map[string]string{
 		"T73508261999":                     "no transaction T73508261999 in the store",
 		"t73508261999":                     "no transaction t73508261999 in the store",
+		" T73508261999 ":                   "no transaction T73508261999 in the store",
+		"T~20261101T120000.012345678901":   "no transaction T~20261101T120000.012345678901 in the store",
 		"C12345678.1":                      "no file transaction C12345678.1 in the store",
 		"L12345678.2":                      "no lot L12345678.2 in the store",
 		"S12345678":                        "no snapshot S12345678 in the store",
 		"A12345678":                        "no account A12345678 in the store",
+		"F12345678":                        "no file F12345678 in the store",
 		"K:i:12345678901":                  "no instrument key K:i:12345678901 in the store",
 		"K:s:FILE:XYZ 12345678@2026-10-01": "no instrument key K:s:FILE:XYZ ...678@2026-10-01 in the store",
 		"K:s:EQUITY:12345678":              "no instrument key K:s:EQUITY:...678 in the store",
@@ -28,9 +31,15 @@ func TestFindSaysRefsBack(t *testing.T) {
 		"K:XYZ 12345678":                   "no instrument key K:XYZ ...678 in the store",
 		"K:i:my acct 12345678":             "no instrument key K:i:my acct ...678 in the store",
 		"12345678":                         `"...678" is not a ref: a ref is A3, T73508261941, C3a9e21b0.17, F3a9e21b0, L5c1d2e3f.4, S812 or K:i:1973757747`,
+		"Joint12345678":                    `"Joint...678" is not a ref: a ref is A3, T73508261941, C3a9e21b0.17, F3a9e21b0, L5c1d2e3f.4, S812 or K:i:1973757747`,
+		"C12345678":                        `"C...678" is not a ref: a ref is A3, T73508261941, C3a9e21b0.17, F3a9e21b0, L5c1d2e3f.4, S812 or K:i:1973757747`,
+		"T12345678x":                       `"T...678x" is not a ref: a ref is A3, T73508261941, C3a9e21b0.17, F3a9e21b0, L5c1d2e3f.4, S812 or K:i:1973757747`,
 	} {
 		if _, err := s.Find(t.Context(), ref, ""); err == nil || err.Error() != want {
 			t.Errorf("Find(%q): %v, want %s", ref, err, want)
+		}
+		if shown := ShownRef(ref); !strings.Contains(want, shown) {
+			t.Errorf("ShownRef(%q) = %s, want it as in %s", ref, shown, want)
 		}
 	}
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/dterei/schwab-mcp/internal/history"
 	"github.com/dterei/schwab-mcp/internal/history/schwabfile"
+	"github.com/dterei/schwab-mcp/internal/mask"
 )
 
 // runImport imports files into the store: snapshot files, History and
@@ -123,6 +124,10 @@ file that schwabtx snapshot writes. Importing a file again adds nothing.
 		case defaulted && errors.Is(err, fs.ErrNotExist):
 			return fmt.Errorf("there is no snapshot file at %s yet; name the files to import", f)
 		case err != nil:
+			// What is no file may be an account number.
+			if pe, ok := errors.AsType[*fs.PathError](err); ok {
+				pe.Path = mask.FileName(pe.Path)
+			}
 			return fmt.Errorf("reading %w; nothing was imported", err)
 		}
 		// A file that is none of those an import reads is refused before

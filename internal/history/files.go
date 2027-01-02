@@ -858,7 +858,11 @@ func findFile(w *wtx, given string) (id int64, sha, kind, ref string, err error)
 	case err != nil:
 		return 0, "", "", "", err
 	case len(refs) == 0:
-		return 0, "", "", "", fmt.Errorf("no file F%s in the store", prefixes[0])
+		shown := prefixes[0]
+		if !strings.HasPrefix(lower, "f") {
+			shown = mask.Text(shown) // it may be an account number
+		}
+		return 0, "", "", "", fmt.Errorf("no file F%s in the store", shown)
 	case len(refs) > 1:
 		return 0, "", "", "", fmt.Errorf("the ref F%s fits several files, %s; give more of it", prefixes[0], joinAnd(refs))
 	}

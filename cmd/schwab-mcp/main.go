@@ -38,6 +38,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/dterei/schwab-mcp/internal/config"
+	"github.com/dterei/schwab-mcp/internal/mask"
 	"github.com/dterei/schwab-mcp/internal/mcpserver"
 )
 
@@ -216,7 +217,8 @@ func parseArgs(args []string, stderr io.Writer, terminal func() bool) (options, 
 			fmt.Fprint(stderr, usage)
 			return o, flag.ErrHelp
 		case err != nil:
-			if err := wrong(err.Error()); err != nil {
+			// err holds only what was typed and the flags' own words.
+			if err := wrong(mask.Quoted(err.Error())); err != nil {
 				return o, err
 			}
 			setting := "arguments"
@@ -227,7 +229,7 @@ func parseArgs(args []string, stderr io.Writer, terminal func() bool) (options, 
 			}
 			bad[setting] = true
 		case len(rest) > 0:
-			if err := wrong(fmt.Sprintf("the argument %q is no flag; quote a path that holds a space", rest[0])); err != nil {
+			if err := wrong(fmt.Sprintf("the argument %q is no flag; quote a path that holds a space", mask.Text(rest[0]))); err != nil {
 				return o, err
 			}
 			stray = true

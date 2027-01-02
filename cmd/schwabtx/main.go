@@ -39,6 +39,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dterei/schwab-mcp/internal/mask"
 	"github.com/dterei/schwab-mcp/internal/schwab"
 )
 
@@ -129,7 +130,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				"Schwab and tick the accounts to share, then asks for the address that your\n"+
 				"browser lands on.\n")
 		}
-		if err := fs.Parse(args); err != nil {
+		if err := parseFlags(fs, args); err != nil {
 			return err
 		}
 		if fs.NArg() > 0 {
@@ -183,7 +184,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return nil
 	default:
 		usage(stderr)
-		return fmt.Errorf("unknown command %q", cmd)
+		return fmt.Errorf("unknown command %q", mask.Text(cmd))
 	}
 }
 
@@ -238,11 +239,11 @@ func runTransactions(ctx context.Context, args []string, stdout, stderr io.Write
 	types := fs.String("types", "", "comma-separated transaction types (default: all)")
 	asJSON := fs.Bool("json", false, "print Schwab's raw JSON instead of a table (includes full account numbers)")
 	showAccounts := fs.Bool("show-accounts", false, "print full account numbers in the table instead of the last 3 digits")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+		return unexpectedArgument(fs.Arg(0))
 	}
 	if *n < 1 || *lookback < 1 || *window < 1 {
 		return errors.New("-n, -lookback and -window must be at least 1")
@@ -332,7 +333,7 @@ func parseTypes(flagValue string) ([]schwab.TransactionType, error) {
 			for i, a := range all {
 				names[i] = string(a)
 			}
-			return nil, fmt.Errorf("unknown transaction type %q in -types; valid types: %s", t, strings.Join(names, ", "))
+			return nil, fmt.Errorf("unknown transaction type %q in -types; valid types: %s", mask.Text(string(t)), strings.Join(names, ", "))
 		}
 		list = append(list, t)
 	}

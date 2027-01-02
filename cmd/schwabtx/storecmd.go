@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/dterei/schwab-mcp/internal/history"
+	"github.com/dterei/schwab-mcp/internal/mask"
 )
 
 // runStoreCommand looks after the store itself: it checks it, derives
@@ -50,11 +51,11 @@ file alone can damage.
 	n, ok := want[sub]
 	switch {
 	case !ok:
-		return fmt.Errorf("unknown store command %q; it is check, rebuild, backup FILE or restore BACKUP", plainCell(sub))
+		return fmt.Errorf("unknown store command %q; it is check, rebuild, backup FILE or restore BACKUP", plainCell(mask.Text(sub)))
 	case len(rest) < n:
 		return fmt.Errorf("store %s needs a file: schwabtx store %s %s", sub, sub, strings.ToUpper(map[string]string{"backup": "file", "restore": "backup"}[sub]))
 	case len(rest) > n:
-		return fmt.Errorf("unexpected argument %q", plainCell(rest[n]))
+		return unexpectedArgument(rest[n])
 	case *dryRun && sub != "restore":
 		return errors.New("-dry-run goes with store restore")
 	}
