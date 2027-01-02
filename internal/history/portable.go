@@ -231,6 +231,20 @@ func scanLeg(rows *sql.Rows) (portableKey, LegRow, error) {
 	return k, l, nil
 }
 
+// securitiesQuery gives the columns of the securities view that a
+// portableSecurity holds. For each security, the view goes through every
+// symbol, CUSIP and description in the store; here CROSS JOIN has SQLite
+// start from the security's own keys.
+const securitiesQuery = `SELECT s.canonical_key, s.asset_type, s.type,
+	(SELECT n.value FROM instrument_key k CROSS JOIN key_name n ON n.key = k.key
+		WHERE k.security_id = s.security_id AND n.kind = 'symbol' ORDER BY n.last_seen_at DESC, n.value LIMIT 1),
+	(SELECT n.value FROM instrument_key k CROSS JOIN key_name n ON n.key = k.key
+		WHERE k.security_id = s.security_id AND n.kind = 'cusip' ORDER BY n.last_seen_at DESC, n.value LIMIT 1),
+	(SELECT n.value FROM instrument_key k CROSS JOIN key_name n ON n.key = k.key
+		WHERE k.security_id = s.security_id AND n.kind = 'description' ORDER BY n.last_seen_at DESC, n.value LIMIT 1),
+	s.put_call, s.strike, s.expiration_day, s.multiplier, s.underlying_symbol
+	FROM security s`
+
 // readSecurities returns every security of the store, by key, as
 // instrumentOf reads them.
 func readSecurities(w *wtx) (map[string]portableSecurity, error) {
@@ -248,9 +262,7 @@ func readSecurities(w *wtx) (map[string]portableSecurity, error) {
 		s.expiration, s.underlying = nytime.Date(expiration.String), underlying.String
 		out[s.key] = s
 		return nil
-	}, `SELECT s.security_key, s.asset_type, s.type, s.symbol, s.cusip, s.description, s.put_call, s.strike,
-		s.expiration_day, s.multiplier, s.underlying_symbol
-		FROM securities s`)
+	}, securitiesQuery)
 	return out, err
 }
 

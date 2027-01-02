@@ -3010,11 +3010,12 @@ hold an account number.
 A `history.Reader` reads these views and, beside them, only columns of the
 tables that hold no account number: the store's versions, each entry's
 status, which files are filtered; for `Reader.Income`, `Reader.Gains` and
-`Reader.ValuationInput`, your decisions; for `Reader.Gains`, the closed lots,
-their flags and the exports that hold them; and for `Reader.ValuationInput`,
-the entries' flags and quantities, the securities' keys, the snapshots'
-fields and positions, and the price evidence. It reads the accounts' full
-numbers in one read of its own, for a program that masks them.
+`Reader.ValuationInput`, your decisions and the securities with their keys
+and names; for `Reader.Gains`, the closed lots, their flags and the exports
+that hold them; and for `Reader.ValuationInput`, the entries' flags and
+quantities, the snapshots' fields and positions, and the price evidence. It
+reads the accounts' full numbers in one read of its own, for a program that
+masks them.
 `Reader.Ledger` is the paged read of the ledger: newest first, by day, time,
 ref and account, which is a total order, since a ref is unique within an
 account only, so that a page that starts after the last row of the one
