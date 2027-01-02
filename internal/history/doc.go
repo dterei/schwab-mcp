@@ -131,12 +131,13 @@
 // every read reads the store's versions (store); Ledger, EntryByRef, Income
 // and Gains each entry's status (entry and txn); Ledger and Waiting which
 // files are filtered (file_fields); Income, Gains and ValuationInput your
-// decisions (decision); Gains the closed lots and their exports (realized_lot,
-// lot_member, realized_row, flag, security, import_file and file_fields); and
-// ValuationInput the entries' flags, quantities and status (entry, flag and
-// txn), the securities' keys (security), the snapshots' fields and positions
-// (snapshot_fields and snapshot_position) and the price evidence (price_read,
-// price_bar and price_absent). AccountNumbers is the one read of full account
+// decisions (decision) and the securities with their keys and names
+// (security, instrument_key and key_name); Gains the closed lots and their
+// exports (realized_lot, lot_member, realized_row, flag, import_file and
+// file_fields); and ValuationInput the entries' flags, quantities and status
+// (entry, flag and txn), the snapshots' fields and positions (snapshot_fields
+// and snapshot_position) and the price evidence (price_read, price_bar and
+// price_absent). AccountNumbers is the one read of full account
 // numbers, for a caller that masks them. Ledger reads a page of the ledger,
 // in an order that is total, by day, time, ref and account, and chooses in
 // the same read transaction whose rows it reads, their totals and what waits.

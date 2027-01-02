@@ -2,6 +2,7 @@ package history
 
 import (
 	"bytes"
+	"cmp"
 	"database/sql"
 	"encoding/csv"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1756,6 +1758,91 @@ func TestPPFutureOptionInWKN(t *testing.T) {
 	}
 	if got := csvColumn(t, data, "Ticker Symbol"); !slices.Equal(got, []string{"", ""}) {
 		t.Errorf("the tickers are %q, want none", got)
+	}
+}
+
+// readSecurities gives what the securities view holds, in which a
+// security's symbol, CUSIP and description are each the least of those that
+// its keys had last; but it finds them by the security's keys, rather than
+// going through every one in the store for each security.
+func TestReadSecurities(t *testing.T) {
+	t.Parallel()
+	s := newStore(t, Options{})
+	name := func(kind, value string) nameObservation {
+		return nameObservation{kind: kind, value: value, seenIn: "transaction"}
+	}
+	stock := keyObservation{key: "i:100", assetType: "EQUITY", typ: "COMMON_STOCK"}
+	option := keyObservation{
+		key: "i:200", assetType: "OPTION", typ: "VANILLA", putCall: "CALL", strike: 52.5, expiration: "2026-09-18",
+		multiplier: 100, underlyingSymbol: "NEXTA",
+	}
+	if err := s.withWrite(t.Context(), "observing keys", func(w *wtx) error {
+		return errors.Join(
+			// The stock had its latest names from the start, so that those first seen last are others.
+			observe(w, day(2026, 1, 1), stock, name("symbol", "FIRST"), name("cusip", "100000000"), name("cusip", "300000000"),
+				name("description", "FIRST CORP"), name("symbol", "NEXTA"), name("cusip", "200000000"), name("description", "NEXT CORP A")),
+			observe(w, day(2026, 2, 1), stock, name("symbol", "NEXTA"), name("cusip", "200000000"), name("description", "NEXT CORP A")),
+			// The stock's other key, its CUSIP's, had other names at that time.
+			observe(w, day(2026, 2, 1), keyObservation{key: "c:300000000"}, name("symbol", "NEXTB"), name("cusip", "300000000"),
+				name("description", "NEXT CORP B")),
+			observe(w, day(2026, 3, 1), stock, name("uniform_symbol", "AAA")),
+			// The option's CUSIP and description are its other key's alone.
+			observe(w, day(2026, 4, 1), option, name("symbol", "NEXTA 260918C00052500")),
+			observe(w, day(2026, 4, 1), keyObservation{key: "c:0NEXT..RI60052500"}, name("symbol", "NEXTA 260918C00052500"),
+				name("cusip", "0NEXT..RI60052500"), name("description", "CALL NEXT CORP")),
+			observe(w, day(2026, 4, 1), keyObservation{key: "x:9"}, name("description", "A FUND")),
+			observe(w, day(2026, 4, 1), keyObservation{key: "s:EQUITY:NONE", assetType: "EQUITY"}),
+		)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{"i:100", "EQUITY", "COMMON_STOCK", "NEXTA", "200000000", "NEXT CORP A", "NULL", "NULL", "NULL", "NULL", "NULL"},
+		{
+			"i:200", "OPTION", "VANILLA", "NEXTA 260918C00052500", "0NEXT..RI60052500", "CALL NEXT CORP",
+			"CALL", "52.5", "2026-09-18", "100", "NEXTA",
+		},
+		{"s:EQUITY:NONE", "EQUITY", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL"},
+		{"x:9", "NULL", "NULL", "NULL", "NULL", "A FUND", "NULL", "NULL", "NULL", "NULL", "NULL"},
+	}
+	if view := storeRows(t, s, `SELECT security_key, asset_type, type, symbol, cusip, description, put_call, strike, expiration_day,
+		multiplier, underlying_symbol FROM securities ORDER BY security_key`); !reflect.DeepEqual(view, want) {
+		t.Errorf("the securities view holds\n%q\nwant\n%q", view, want)
+	}
+	plan := strings.Join(planOf(t, &Reader{s: s}, securitiesQuery), "\n")
+	if strings.Count(plan, "SEARCH k USING COVERING INDEX instrument_key_security (security_id=?)") != 3 ||
+		strings.Count(plan, "SEARCH n USING PRIMARY KEY (key=? AND kind=?)") != 3 {
+		t.Errorf("readSecurities does not find each of the three names by the security's keys:\n%s", plan)
+	}
+
+	text := func(s string) string { return cmp.Or(s, "NULL") }
+	number := func(f *float64) string {
+		if f == nil {
+			return "NULL"
+		}
+		return strconv.FormatFloat(*f, 'f', -1, 64)
+	}
+	var got [][]string
+	if err := s.withWrite(t.Context(), "reading without the view", func(w *wtx) error {
+		// So that readSecurities cannot read the view.
+		if _, err := w.exec("DROP VIEW securities"); err != nil {
+			return err
+		}
+		securities, err := readSecurities(w)
+		got = nil
+		for _, key := range slices.Sorted(maps.Keys(securities)) {
+			x := securities[key]
+			got = append(got, []string{
+				x.key, text(x.assetType), text(x.typ), text(x.symbol), text(x.cusip), text(x.description), text(x.putCall),
+				number(x.strike), text(string(x.expiration)), number(x.multiplier), text(x.underlying),
+			})
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("readSecurities gives\n%q\nwant\n%q", got, want)
 	}
 }
 
