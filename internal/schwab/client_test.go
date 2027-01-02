@@ -1848,12 +1848,16 @@ func TestRefreshCarryTakesTheFilesAnswer(t *testing.T) {
 		t.Fatalf("taking the lock: %v, %v", ok, err)
 	}
 	defer l.Release()
-	start := time.Now()
-	if _, err := a.AccessToken(t.Context()); !errors.Is(err, filelock.ErrTimeout) {
-		t.Errorf("with the lock kept: %v, want ErrTimeout", err)
+	var w waits
+	a.sleep = w.sleep
+	lock, asked := a.lock, []time.Duration(nil)
+	a.lock = func(ctx context.Context, path string, wait time.Duration) (*filelock.Lock, error) {
+		asked = append(asked, wait)
+		return lock(ctx, path, wait)
 	}
-	if d := time.Since(start); d > 900*time.Millisecond {
-		t.Errorf("waited %v for a lock wait of %v", d, a.cfg.LockWait)
+	_, err = a.AccessToken(t.Context())
+	if want := []time.Duration{a.cfg.LockWait}; !errors.Is(err, filelock.ErrTimeout) || !slices.Equal(asked, want) || len(w.got()) != 0 {
+		t.Errorf("with the lock kept: %v, after waits of %v for it and others of %v; want ErrTimeout after %v and none", err, asked, w.got(), want)
 	}
 	l.Release()
 
@@ -1863,7 +1867,6 @@ func TestRefreshCarryTakesTheFilesAnswer(t *testing.T) {
 	if err := a.Login(t.Context(), testCode); err != nil {
 		t.Fatal(err)
 	}
-	var w waits
 	a.sleep = w.sleep
 	c.advance(2 * freshTokenAge)
 	quitOn503(t, f, a, schwabtest.AccessToken(1)) // a Refresh after a 401 for access-1

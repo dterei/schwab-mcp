@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -400,33 +402,10 @@ func TestFailTokens(t *testing.T) {
 	}
 }
 
-// grantErr posts form to the token endpoint as postToken does, and returns
-// why the answer is not a grant. Unlike granted it does not end the test,
-// so a goroutine of the test's may call it.
-func grantErr(ctx context.Context, s *Server, form url.Values) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL()+"/v1/oauth/token", strings.NewReader(form.Encode()))
-	if err != nil {
-		return err
-	}
-	req.SetBasicAuth(AppKey, AppSecret)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := s.Client().Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %d", form.Get("grant_type"), resp.StatusCode)
-	}
-	return nil
-}
-
 // OnToken runs as a token request arrives, without the lock; OnGrant as a
-// grant is made, under it, once per grant; SetTokenDelay holds each token
-// request up, without the lock.
+// grant is made, under it, once per grant.
 func TestTokenHooks(t *testing.T) {
-	r := &recorder{TB: t}
-	s := New(r)
+	s := New(t)
 	var mu sync.Mutex
 	var tokens []int
 	grants := 0
@@ -458,34 +437,48 @@ func TestTokenHooks(t *testing.T) {
 	}
 	s.OnToken(nil)
 	s.OnGrant(nil)
-
-	s.SetTokenDelay(50 * time.Millisecond)
-	start := time.Now()
 	granted(t, s, codeForm(Code))
-	if d := time.Since(start); d < 50*time.Millisecond {
-		t.Errorf("a token request took %v with a delay of 50ms", d)
-	}
-	// The delay is slept without the lock, so two requests wait it out
-	// together; one after the other they would take twice as long.
-	const delay = 300 * time.Millisecond
-	s.SetTokenDelay(delay)
-	start = time.Now()
-	errs := make(chan error, 2)
-	for range 2 {
-		go func() { errs <- grantErr(t.Context(), s, codeForm(Code)) }()
-	}
-	for range 2 {
-		if err := <-errs; err != nil {
-			t.Error(err)
-		}
-	}
-	if d := time.Since(start); d >= 2*delay {
-		t.Errorf("two token requests with a delay of %v took %v, as if one waited for the other", delay, d)
-	}
-	wantReported(t, r, "SetTokenDelay(-1ns)", func() { s.SetTokenDelay(-1) })
 	if tokens, grants := seen(); len(tokens) != 3 || grants != 2 {
 		t.Error("a hook set to nil still runs")
 	}
+}
+
+// SetTokenDelay holds each token request up for the delay, without the lock,
+// so that requests wait theirs out together. The clock here is synctest's,
+// which a slow machine does not move.
+func TestTokenDelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &recorder{TB: t}
+		s := newServer(r)
+		const delay = 300 * time.Millisecond
+		s.SetTokenDelay(delay)
+		// ask makes a token request, and sends what came of it and when.
+		ask := func() <-chan string {
+			answered := make(chan string, 1)
+			go func() {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/oauth/token", strings.NewReader(codeForm(Code).Encode()))
+				req.SetBasicAuth(AppKey, AppSecret)
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				rec, start := httptest.NewRecorder(), time.Now()
+				s.handler().ServeHTTP(rec, req)
+				answered <- fmt.Sprint(rec.Code, " after ", time.Since(start))
+			}()
+			return answered
+		}
+		first := ask()
+		time.Sleep(delay / 2)
+		if !s.mu.TryLock() { // a request that waited for it would stop the clock
+			t.Errorf("the delay is slept under the lock: %s", <-first)
+			return
+		}
+		s.mu.Unlock()
+		for _, answered := range []<-chan string{first, ask(), ask()} {
+			if got := <-answered; got != "200 after 300ms" {
+				t.Errorf("a token request got %s, want 200 after 300ms", got)
+			}
+		}
+		wantReported(t, r, "SetTokenDelay(-1ns)", func() { s.SetTokenDelay(-1) })
+	})
 }
 
 // The tokens hold the characters Schwab's do, and an id token is shaped as
