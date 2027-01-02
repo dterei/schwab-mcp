@@ -292,23 +292,38 @@ func TestSlots(t *testing.T) {
 	}
 }
 
+// roundTrip is an http.RoundTripper made of a function.
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 // A request that Schwab never answers ends at the call's budget: the call
-// answers timed_out, within the budget and 200 ms, and its goroutines end.
+// answers timed_out, without asking again, and its goroutines end.
 func TestDeadline(t *testing.T) {
-	e := newEnv(t, withPick(), withOptions(func(o *Options) { o.CallTimeout = 500 * time.Millisecond }))
+	e := newEnv(t, withPick())
 	if r := e.call("pick", `{"account":"135"}`); r.isError {
 		t.Fatal(r.text)
 	}
+	const budget = 500 * time.Millisecond
+	e.srv.o.CallTimeout = budget // not for the first call, which a slow machine may hold up
 	before := runtime.NumGoroutine()
 	e.fake.Override(schwabtest.AccountRoute, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	var left []time.Duration // of the budget, for each request
+	hc := e.srv.o.HTTPClient
+	send := hc.Transport.RoundTrip
+	hc.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		end, _ := r.Context().Deadline()
+		left = append(left, time.Until(end))
+		return send(r)
+	})
 	start := time.Now()
 	r := e.call("pick", `{"account":"135"}`)
 	took := time.Since(start)
-	if r.code() != "timed_out" {
-		t.Errorf("a request never answered: %s, want [timed_out]", r.text)
+	if r.code() != "timed_out" || len(left) > 1 || len(left) == 1 && left[0] > budget {
+		t.Errorf("a request never answered: %s, after requests given %v; want [timed_out] after one given at most %v", r.text, left, budget)
 	}
-	if took > 700*time.Millisecond {
-		t.Errorf("the call took %v, over its budget of 500 ms and 200 ms", took)
+	if took > budget+2*time.Second {
+		t.Errorf("the call took %v, over its budget of %v and 2 s", took, budget)
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
